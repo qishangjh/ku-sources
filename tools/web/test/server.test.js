@@ -49,7 +49,7 @@ test('3 步向导端到端：提取 → 校验 → prompt → 证据登记（全
 
   const rootResp = await fetch(`http://127.0.0.1:${webPort}/`);
   assert.equal(rootResp.status, 200);
-  assert.match(await rootResp.text(), /单条模式/);
+  assert.match(await rootResp.text(), /源库管理/);
 
   const base = `http://127.0.0.1:${sitePort}`;
   const extracted = await post(webPort, '/api/extract', { mode: 'url', url: base + '/' });

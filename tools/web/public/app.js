@@ -1,378 +1,803 @@
 'use strict';
+const ICONS = {
+  filter: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  db: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  empty: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'
+};
 const $ = (id) => document.getElementById(id);
-let state = { source: null, notes: [], result: null, logMd: '', prompt: '' };
-let libState = { items: [], selected: new Set(), days: 3 };
-
-function showStep(step) {
-  for (let i = 1; i <= 4; i++) {
-    $(`panel-${i}`).classList.toggle('hidden', i !== step);
-    const btn = document.querySelector(`.step[data-step="${i}"]`);
-    if (btn) btn.classList.toggle('active', i === step);
-  }
-  if (step === 4) refreshLib();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = (kind === 'ok' ? ICONS.check : '') + '<span>' + esc(msg) + '</span>';
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
 }
-document.querySelectorAll('.step').forEach((btn) => btn.addEventListener('click', () => {
-  const s = Number(btn.dataset.step);
-  if (s === 1 || s === 4 || (s === 2 && state.source) || (s === 3 && state.result)) showStep(s);
-}));
-
-function setStatus(id, text, kind = '') {
-  const el = $(id);
-  el.textContent = text;
-  el.className = 'status' + (kind ? ' ' + kind : '');
-}
-
+function fmt(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '—'; }
+function fmtShort(s) { return s ? String(s).replace('T', ' ').slice(5, 16) : '—'; }
 async function api(path, body) {
-  const resp = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
+  const resp = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await resp.json();
-  if (!resp.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || `HTTP ${resp.status}`);
+  if (!resp.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || ('HTTP ' + resp.status));
   return data;
 }
 
-document.querySelectorAll('input[name="mode"]').forEach((radio) => radio.addEventListener('change', () => {
-  const mode = radio.value;
-  ['url', 'html', 'source'].forEach((m) => $(`input-${m}`).classList.toggle('hidden', m !== mode));
-}));
+const COLS = [
+  { key: 'check', label: '', w: 40, min: 40, fixed: true },
+  { key: 'id', label: 'ID', w: 60, min: 60 },
+  { key: 'name', label: '名称', w: 160, min: 60 },
+  { key: 'group_name', label: '分组（可改）', w: 160, min: 60 },
+  { key: 'type_label', label: '源类型', w: 80, min: 60 },
+  { key: 'error_label', label: '失败类型', w: 140, min: 60 },
+  { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
+  { key: 'last_checked_at', label: '最近校验', w: 150, min: 60 },
+  { key: 'last_validated_at', label: '成功时间', w: 170, min: 60, filter: true },
+  { key: 'action', label: '操作', w: 80, min: 60 }
+];
+const WIDTH_KEY = 'ku-sources.lib.colWidths.v2';
+let widths = {};
+try { widths = JSON.parse(localStorage.getItem(WIDTH_KEY) || '{}'); } catch (_) { widths = {}; }
+COLS.forEach((c) => { if (typeof widths[c.key] !== 'number' || widths[c.key] < c.min) widths[c.key] = c.w; });
 
-$('source-file').addEventListener('change', async (e) => {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  if (file.size > 2 * 1024 * 1024) return setStatus('status-1', '文件超过 2MB 上限', 'err');
-  $('source-text').value = await file.text();
+let items = [];
+let stats = { total: 0, successful: 0, due_not_successful_within_days: 0, days: 3, last_checked_at: null };
+let filter = 'all';
+let days = 3;
+const selected = new Set();
+let currentDetailId = null;
+let detailTab = 'overview';
+let detailItem = null;
+let validating = false;
+let extractNotes = [];
+let step3 = { source: null, result: null, logMd: '', prompt: '' };
+
+async function refreshLib() {
+  const data = await api('/api/library?days=' + activeDays());
+  items = data.items || [];
+  stats = data.stats || stats;
+  const valid = new Set(items.map((x) => x.id));
+  [...selected].forEach((id) => { if (!valid.has(id)) selected.delete(id); });
+  renderAll();
+}
+
+function dueCutoff(d) { return Date.now() - d * 86400000; }
+function isDue(item, d) { return item.last_validated_at === null || Date.parse(item.last_validated_at) < dueCutoff(d); }
+function filtered() {
+  if (filter === 'all') return items;
+  if (filter === 'success') return items.filter((x) => x.successful === true);
+  if (filter === 'null') return items.filter((x) => x.last_validated_at === null);
+  const d = Number(filter.slice(3));
+  return items.filter((x) => isDue(x, d));
+}
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'success', label: '已成功' },
+  { key: 'null', label: '未校验成功（成功时间为空）' },
+  { key: 'due3', label: '3 天前未成功' },
+  { key: 'due7', label: '7 天前未成功' },
+  { key: 'due30', label: '30 天前未成功' }
+];
+function filterCount(key) {
+  if (key === 'all') return items.length;
+  if (key === 'success') return items.filter((x) => x.successful === true).length;
+  if (key === 'null') return items.filter((x) => x.last_validated_at === null).length;
+  return items.filter((x) => isDue(x, Number(key.slice(3)))).length;
+}
+function activeDays() { return filter.startsWith('due') ? Number(filter.slice(3)) : days; }
+
+function renderHead() {
+  $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + widths[c.key] + 'px">').join('');
+  $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
+  const all = filtered();
+  const allSel = all.length > 0 && all.every((x) => selected.has(x.id));
+  const activeFilter = filter !== 'all';
+  $('lib-thead').innerHTML = COLS.map((c) => {
+    let inner;
+    if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前筛选结果"></div>';
+    else if (c.filter) {
+      const label = FILTERS.find((f) => f.key === filter).label.replace('（成功时间为空）', '');
+      inner = '<div class="th-inner"><span class="th-label">成功时间</span><button class="filter-btn ' + (activeFilter ? 'active' : '') + '" id="filter-btn" title="按成功时间筛选">' + ICONS.filter + '</button></div>'
+        + (activeFilter ? '<span class="th-badge">' + esc(label) + '</span>' : '');
+    } else inner = '<div class="th-inner"><span class="th-label">' + esc(c.label) + '</span></div>';
+    return '<th style="width:' + widths[c.key] + 'px">' + inner + (c.fixed ? '' : '<span class="col-resizer" data-col="' + c.key + '" title="拖动调整列宽"></span>') + '</th>';
+  }).join('');
+  const ca = $('check-all');
+  ca.indeterminate = !allSel && all.some((x) => selected.has(x.id));
+  ca.addEventListener('change', (e) => {
+    all.forEach((x) => { if (e.target.checked) selected.add(x.id); else selected.delete(x.id); });
+    renderAll();
+  });
+  const fb = $('filter-btn');
+  if (fb) fb.addEventListener('click', (e) => { e.stopPropagation(); openFilterPopover(fb); });
+  document.querySelectorAll('.col-resizer').forEach(bindResize);
+}
+
+function renderBody() {
+  const rows = filtered();
+  if (!rows.length) {
+    $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换「成功时间」列头筛选条件，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
+    $('empty-clear').addEventListener('click', () => setFilter('all'));
+    return;
+  }
+  $('lib-tbody').innerHTML = rows.map((r) => {
+    const errCls = r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : '');
+    const errText = r.successful ? '—' : esc(r.error_label || '—');
+    return '<tr class="' + (selected.has(r.id) ? 'selected' : '') + '" data-id="' + r.id + '">' +
+      '<td style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" ' + (selected.has(r.id) ? 'checked' : '') + '></td>' +
+      '<td class="id-cell">' + r.id + '</td>' +
+      '<td><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
+      '<td><input class="group-input" data-id="' + r.id + '" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="修改后按 Enter 保存，不影响成功时间"></td>' +
+      '<td><span class="tag">' + esc(r.type_label) + '</span></td>' +
+      '<td><span class="tag ' + errCls + '" title="' + esc(r.error_type || '') + '">' + errText + '</span></td>' +
+      '<td><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
+      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + '</td>' +
+      '<td>' + (r.last_validated_at
+        ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
+        : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
+      '<td><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button></td>' +
+    '</tr>';
+  }).join('');
+  document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
+    const id = Number(box.value);
+    if (box.checked) selected.add(id); else selected.delete(id);
+    renderAll();
+  }));
+  document.querySelectorAll('.group-input').forEach((inp) => {
+    inp.addEventListener('change', () => saveGroup(inp));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inp.blur();
+      if (e.key === 'Escape') { inp.value = items.find((x) => x.id === Number(inp.dataset.id)).group_name || ''; inp.blur(); }
+    });
+  });
+  document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', () => openDetail(Number(btn.dataset.id))));
+}
+async function saveGroup(inp) {
+  const id = Number(inp.dataset.id);
+  try {
+    const data = await api('/api/library/group', { id, group: inp.value.trim() });
+    const idx = items.findIndex((x) => x.id === id);
+    if (idx >= 0) items[idx] = { ...items[idx], ...data.item };
+    inp.value = data.item.group_name || '';
+    toast('✓ 已保存 #' + id + ' 分组「' + (data.item.group_name || '空') + '」，成功时间未变动', 'ok');
+  } catch (e) {
+    const old = items.find((x) => x.id === id);
+    inp.value = old ? (old.group_name || '') : '';
+    toast('保存分组失败：' + e.message, 'err');
+  }
+}
+function renderStats() {
+  const total = stats.total ?? items.length;
+  const ok = stats.successful ?? items.filter((x) => x.successful === true).length;
+  const d = activeDays();
+  const due = d === 3 ? (stats.due_not_successful_within_days ?? items.filter((x) => isDue(x, d)).length)
+    : items.filter((x) => isDue(x, d)).length;
+  const last = stats.last_checked_at || items.reduce((m, x) => (x.last_checked_at && x.last_checked_at > m ? x.last_checked_at : m), '');
+  $('st-total').textContent = total;
+  $('st-success').textContent = ok;
+  $('st-due-label').textContent = d + ' 天前未成功';
+  $('st-due').textContent = due;
+  $('st-due-foot').textContent = '对应统计 days=' + d;
+  $('st-last').textContent = fmt(last).slice(0, 16);
+  $('top-last-check').textContent = '最近校验 ' + fmt(last).slice(0, 16);
+  $('nav-lib-count').textContent = total;
+  $('days-tag').textContent = d + ' 天';
+  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filter === b.dataset.stat));
+}
+function renderCounts() {
+  const f = filtered().length;
+  $('cnt-sel').textContent = selected.size;
+  $('cnt-filtered').textContent = f;
+  $('cnt-total').textContent = stats.total ?? items.length;
+  $('vsel-n').textContent = '(' + selected.size + ')';
+  $('esel-n').textContent = '(' + selected.size + ')';
+  $('dsel-n').textContent = '(' + selected.size + ')';
+  const noSel = selected.size === 0;
+  ['btn-validate-selected','btn-export-selected','btn-delete-selected'].forEach((id) => {
+    $(id).disabled = noSel || validating;
+    $(id).title = noSel ? '请先勾选书源' : '';
+  });
+  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh'].forEach((id) => { $(id).disabled = validating; });
+  const chip = $('filter-chip');
+  chip.classList.toggle('hidden', filter === 'all');
+  $('filter-chip-text').textContent = '筛选：' + FILTERS.find((x) => x.key === filter).label;
+}
+function renderAll() { renderHead(); renderBody(); renderStats(); renderCounts(); }
+async function setFilter(key) {
+  filter = key;
+  if (key.startsWith('due')) days = Number(key.slice(3));
+  renderAll();
+  closePopover();
+  try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
+}
+function openFilterPopover(anchor) {
+  const pop = $('filter-pop');
+  $('filter-options').innerHTML = FILTERS.map((f) => {
+    const active = filter === f.key;
+    return '<button class="pop-opt ' + (active ? 'active' : '') + '" data-key="' + f.key + '"><span class="pop-radio"></span><span>' + esc(f.label) + '</span><span class="pop-count num">' + filterCount(f.key) + '</span></button>';
+  }).join('');
+  pop.querySelectorAll('.pop-opt').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.key)));
+  pop.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.min(window.innerWidth - 300, Math.max(10, r.right - 288)) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 310, r.bottom + 8) + 'px';
+}
+function closePopover() { $('filter-pop').classList.add('hidden'); }
+document.addEventListener('click', (e) => {
+  if (!$('filter-pop').contains(e.target) && !e.target.closest('#filter-btn')) closePopover();
+});
+$('table-scroll').addEventListener('scroll', closePopover);
+$('chip-clear').addEventListener('click', () => setFilter('all'));
+document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.stat)));
+
+function bindResize(el) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const key = el.dataset.col;
+    const col = COLS.find((c) => c.key === key);
+    const startX = e.clientX, startW = widths[key];
+    el.classList.add('dragging');
+    const onMove = (ev) => {
+      widths[key] = Math.max(col.min, startW + ev.clientX - startX);
+      $('lib-cols').querySelectorAll('col')[COLS.indexOf(col)].style.width = widths[key] + 'px';
+      $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
+    };
+    const onUp = () => {
+      el.classList.remove('dragging');
+      try { localStorage.setItem(WIDTH_KEY, JSON.stringify(widths)); } catch (_) {}
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      toast('列宽已保存', 'ok');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+}
+$('btn-reset-width').addEventListener('click', () => {
+  COLS.forEach((c) => { widths[c.key] = c.w; });
+  try { localStorage.removeItem(WIDTH_KEY); } catch (_) {}
+  renderHead();
+  toast('已恢复默认列宽', 'ok');
 });
 
-$('btn-extract').addEventListener('click', async () => {
-  const mode = document.querySelector('input[name="mode"]:checked').value;
+$('btn-select-all').addEventListener('click', () => { filtered().forEach((x) => selected.add(x.id)); renderAll(); toast('已全选当前筛选的 ' + filtered().length + ' 条书源'); });
+$('btn-clear-sel').addEventListener('click', () => { selected.clear(); renderAll(); });
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function toBookSource(x) {
+  return x.source ? x.source : { bookSourceName: x.name, bookSourceUrl: x.url, bookSourceType: x.type, bookSourceGroup: x.group_name };
+}
+$('btn-export-success').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/library/export', { scope: 'successful' });
+    download('sources-successful.json', JSON.stringify(data.items, null, 2) + '\n');
+    toast('✓ 已导出 ' + data.count + ' 条已校验成功书源', 'ok');
+  } catch (e) { toast('导出失败：' + e.message, 'err'); }
+});
+$('btn-export-selected').addEventListener('click', async () => {
+  if (!selected.size) return toast('请先勾选要导出的书源', 'err');
+  try {
+    const data = await api('/api/library/export', { scope: 'selected', ids: [...selected] });
+    download('sources-selected.json', JSON.stringify(data.items, null, 2) + '\n');
+    toast('✓ 已导出选中的 ' + data.count + ' 条书源', 'ok');
+  } catch (e) { toast('导出失败：' + e.message, 'err'); }
+});
+
+async function runValidate(scope) {
+  if (validating) return;
+  const scopeLabel = scope === 'selected' ? '校验选中' : scope === 'due' ? '校验窗口内未成功' : '校验全部';
+  const total = scope === 'all' ? (stats.total ?? items.length)
+    : scope === 'due' ? (stats.due_not_successful_within_days ?? items.filter((x) => isDue(x, activeDays())).length)
+      : selected.size;
+  if (!total) return toast('当前范围没有需要校验的书源');
+  validating = true;
+  renderCounts();
+  $('progress-banner').classList.remove('hidden');
+  $('progress-label').textContent = scopeLabel + '…（礼貌限频 1s/根域）';
+  $('progress-meta').textContent = '已用时 0.0s · 批量校验可能需数分钟；期间按钮禁用';
+  $('progress-fill').style.width = '4%';
+  $('progress-num').textContent = '0 / ' + total;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    $('progress-meta').textContent = '已用时 ' + ((Date.now() - started) / 1000).toFixed(1) + 's · 批量校验可能需数分钟；期间按钮禁用';
+  }, 500);
+  try {
+    const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays() });
+    $('progress-fill').style.width = '100%';
+    $('progress-num').textContent = data.total + ' / ' + data.total;
+    await refreshLib();
+    toast('✓ 校验 ' + data.total + ' 条，成功 ' + data.successful + ' 条；成功时间已自动记录', 'ok');
+  } catch (e) {
+    toast('校验失败：' + e.message, 'err');
+  } finally {
+    clearInterval(timer);
+    validating = false;
+    $('progress-banner').classList.add('hidden');
+    renderCounts();
+  }
+}
+$('btn-validate-all').addEventListener('click', () => runValidate('all'));
+$('btn-validate-due').addEventListener('click', () => runValidate('due'));
+$('btn-validate-selected').addEventListener('click', () => { if (!selected.size) return toast('请先勾选要校验的书源', 'err'); runValidate('selected'); });
+$('btn-refresh').addEventListener('click', async () => { try { await refreshLib(); toast('已刷新源库统计与表格', 'ok'); } catch (e) { toast('刷新失败：' + e.message, 'err'); } });
+
+function closeModals() { $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open'); $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open'); }
+$('btn-delete-selected').addEventListener('click', () => {
+  if (!selected.size) return toast('请先勾选要删除的书源', 'err');
+  $('delete-text').innerHTML = '将从本机源库删除选中的 <strong>' + selected.size + '</strong> 条书源，操作不可撤销；<strong>不会改动 sources/*.json</strong>。';
+  $('drawer-mask').classList.add('open'); $('delete-modal').classList.add('open');
+});
+$('delete-close').addEventListener('click', closeModals);
+$('delete-cancel').addEventListener('click', closeModals);
+$('delete-confirm').addEventListener('click', async () => {
+  const ids = [...selected];
+  try {
+    const data = await api('/api/library/delete', { ids });
+    selected.clear(); closeModals();
+    await refreshLib();
+    toast('✓ 已删除 ' + data.deleted + ' 条，sources/*.json 未改动', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+});
+
+// 详情抽屉（真实数据来自 GET /api/library/:id）
+async function openDetail(id) {
+  try {
+    const data = await api('/api/library/' + id);
+    detailItem = data.item;
+    currentDetailId = id; detailTab = 'overview';
+    const x = detailItem;
+    $('drawer-name').textContent = x.name || '书源详情';
+    $('drawer-sub').innerHTML = '<span class="tag">#' + x.id + '</span><span class="tag ' + (x.successful ? 'ok' : x.disposition === 'QUARANTINE' ? 'danger' : x.disposition === 'REVIEW' ? 'warn' : '') + '">' + esc(x.successful ? '已成功 · ENABLE' : (x.disposition || '未校验')) + '</span><span class="tag">' + esc(x.type_label) + '</span>';
+    document.querySelectorAll('#drawer-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'overview'));
+    renderDrawerBody();
+    $('drawer-mask').classList.add('open'); $('detail-drawer').classList.add('open');
+  } catch (e) { toast('加载详情失败：' + e.message, 'err'); }
+}
+function copyText(text, msg) {
+  navigator.clipboard.writeText(text).then(() => toast(msg, 'ok')).catch(() => toast('复制权限受限，请手动全选复制', 'err'));
+}
+function renderDrawerBody() {
+  const x = detailItem;
+  if (!x) return;
+  if (detailTab === 'overview') {
+    $('drawer-body').innerHTML = '<dl class="kv">' +
+      '<dt>站点地址</dt><dd class="mono">' + esc(x.url) + '</dd>' +
+      '<dt>identity_key</dt><dd class="mono">' + esc(x.identity_key) + '</dd>' +
+      '<dt>分组</dt><dd>' + esc(x.group_name || '—') + '</dd>' +
+      '<dt>来源 / 模板</dt><dd>' + esc(x.origin) + (x.template ? ' · ' + esc(x.template) : '') + '</dd>' +
+      '<dt>最近校验</dt><dd>' + esc(fmt(x.last_checked_at)) + '</dd>' +
+      '<dt>成功时间</dt><dd>' + esc(fmt(x.last_validated_at)) + '</dd>' +
+      '<dt>verdict / disposition</dt><dd class="mono">' + esc(x.verdict || '—') + ' / ' + esc(x.disposition || 'null') + '</dd>' +
+      '<dt>失败类型</dt><dd>' + esc(x.error_label) + (x.error_type ? ' <span class="tag">' + esc(x.error_type) + '</span>' : '') + '</dd>' +
+      '<dt>备注</dt><dd>' + esc(x.notes || '—') + '</dd></dl>' +
+      '<div class="callout">' + ICONS.shield + '<span>此面板显示脱敏后的元数据与逐环节证据；原始书源 JSON 内的站点 API 规则保持规范保真，不在此处展示凭据。</span></div>';
+  } else if (detailTab === 'log') {
+    const text = x.log_md || '尚无校验日志，请先校验该源';
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>逐环节日志（log.md）</strong><button class="btn sm" id="drawer-copy-log">复制</button></div><div class="code-block">' + esc(text) + '</div>';
+    $('drawer-copy-log').addEventListener('click', () => copyText(text, '已复制脱敏日志'));
+  } else if (detailTab === 'prompt') {
+    const text = x.prompt_md || '尚无 AI 求助 prompt，请先校验该源';
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>AI 求助 prompt（prompt.md）</strong><button class="btn sm" id="drawer-copy-prompt">一键复制</button></div><div class="code-block">' + esc(text) + '</div>';
+    $('drawer-copy-prompt').addEventListener('click', () => copyText(text, '已复制 AI 求助 prompt'));
+  } else {
+    const text = JSON.stringify(x.source || toBookSource(x), null, 2);
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>书源 JSON</strong><button class="btn sm" id="drawer-copy-json">复制</button></div><div class="code-block">' + esc(text) + '</div>';
+    $('drawer-copy-json').addEventListener('click', () => copyText(text, '已复制书源 JSON'));
+  }
+}
+$('drawer-export').addEventListener('click', () => {
+  if (!detailItem) return;
+  download('source-' + detailItem.id + '.json', JSON.stringify(detailItem.source || toBookSource(detailItem), null, 2) + '\n');
+  toast('已导出单条书源 JSON', 'ok');
+});
+document.querySelectorAll('#drawer-tabs .tab').forEach((t) => t.addEventListener('click', () => {
+  detailTab = t.dataset.tab;
+  document.querySelectorAll('#drawer-tabs .tab').forEach((v) => v.classList.toggle('active', v === t));
+  renderDrawerBody();
+}));
+$('drawer-close').addEventListener('click', closeModals);
+$('drawer-done').addEventListener('click', closeModals);
+$('drawer-mask').addEventListener('click', closeModals);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePopover(); closeModals(); } });
+
+// 导入弹窗
+$('btn-import').addEventListener('click', () => { $('drawer-mask').classList.add('open'); $('import-modal').classList.add('open'); });
+$('import-close').addEventListener('click', closeModals);
+$('import-cancel').addEventListener('click', closeModals);
+document.querySelectorAll('#import-modes button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#import-modes button').forEach((v) => v.classList.toggle('active', v === b));
+  ['url','html','source'].forEach((m) => $('imp-' + m).classList.toggle('hidden', m !== b.dataset.mode));
+}));
+$('import-submit').addEventListener('click', async () => {
+  const mode = document.querySelector('#import-modes button.active').dataset.mode;
   const payload = { mode };
-  if (mode === 'url') payload.url = $('url').value.trim();
-  else if (mode === 'html') payload.html = $('html').value.trim();
-  else payload.source = $('source-text').value.trim();
-  if (!payload[mode]) return setStatus('status-1', '请先填写输入内容', 'err');
-  $('btn-extract').disabled = true;
-  setStatus('status-1', '处理中…');
+  if (mode === 'url') payload.url = $('imp-url').value.trim();
+  else if (mode === 'html') payload.html = $('imp-html').value.trim();
+  else payload.source = $('imp-source').value.trim();
+  if (!payload[mode]) return toast('请先填写导入内容', 'err');
+  $('import-submit').disabled = true;
+  try {
+    const data = await api('/api/library/import', payload);
+    selected.add(data.item.id);
+    closeModals();
+    await refreshLib();
+    toast('✓ 已入库 #' + data.item.id + ' ' + data.item.name + '（只入库，不导出）', 'ok');
+  } catch (e) { toast('入库失败：' + e.message, 'err'); }
+  finally { $('import-submit').disabled = false; }
+});
+
+// 视图导航与向导交互
+const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };
+function showView(v) {
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
+  $('crumb-title').textContent = VIEW_TITLES[v];
+  closePopover();
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+document.querySelectorAll('#s1-modes button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#s1-modes button').forEach((v) => v.classList.toggle('active', v === b));
+  ['url','html','source'].forEach((m) => $('s1-' + m).classList.toggle('hidden', m !== b.dataset.mode));
+}));
+$('s1-submit').addEventListener('click', async () => {
+  const mode = document.querySelector('#s1-modes button.active').dataset.mode;
+  const payload = { mode };
+  if (mode === 'url') payload.url = $('s1-url-input').value.trim();
+  else if (mode === 'html') payload.html = $('s1-html-input').value.trim();
+  else payload.source = $('s1-source-input').value.trim();
+  if (!payload[mode]) return toast('请先填写输入内容', 'err');
+  $('s1-submit').disabled = true;
   try {
     const data = await api('/api/extract', payload);
-    state.source = data.source;
-    state.notes = data.notes || [];
-    state.result = null;
-    renderStep2();
-    setStatus('status-1', '已完成，请检查草稿', 'ok');
-    showStep(2);
-  } catch (e) {
-    setStatus('status-1', e.message, 'err');
-  } finally { $('btn-extract').disabled = false; }
+    state2.source = data.source;
+    state2.collapsed.clear();
+    extractNotes = data.notes || [];
+    $('s2-callout-text').textContent = extractNotes.length
+      ? '提取说明：' + extractNotes.join('；') + '。已按 BookSource 契约展开全部 8 个分区、86 个字段；修改规则会使成功时间失效。'
+      : '已按 BookSource 契约展开全部 8 个分区、86 个字段；修改规则会使成功时间失效。';
+    renderFormFields();
+    if (data.s0 && data.s0.length) toast('S0 字段提示：' + data.s0.join('；'), 'err');
+    showView('step2');
+  } catch (e) { toast('提取失败：' + e.message, 'err'); }
+  finally { $('s1-submit').disabled = false; }
 });
-
-function renderStep2() {
-  $('notes').innerHTML = state.notes.length
-    ? '<strong>提取说明：</strong>' + state.notes.map((x) => escapeHtml(x)).join('；')
-    : '<strong>书源草稿已就绪</strong>，可直接编辑或提交校验。';
-  $('notes').classList.remove('hidden');
-  const s0 = state.s0Errors || [];
-  $('s0-errors').textContent = s0.length ? '契约字段错误：' + s0.join('；') : '';
-  $('s0-errors').classList.toggle('hidden', !s0.length);
-  const s = state.source;
-  $('f-name').value = s.bookSourceName || '';
-  $('f-url').value = s.bookSourceUrl || '';
-  $('f-type').value = String(s.bookSourceType ?? 0);
-  $('f-group').value = s.bookSourceGroup || '';
-  $('f-searchUrl').value = s.searchUrl || '';
-  $('f-bookList').value = (s.ruleSearch || {}).bookList || '';
-  $('f-nameRule').value = (s.ruleSearch || {}).name || '';
-  $('f-bookUrl').value = (s.ruleSearch || {}).bookUrl || '';
-  $('f-chapterList').value = (s.ruleToc || {}).chapterList || '';
-  $('f-content').value = (s.ruleContent || {}).content || '';
-  $('json-editor').value = JSON.stringify(s, null, 2);
-}
-
-function syncFormToSource() {
-  const s = state.source;
-  s.bookSourceName = $('f-name').value.trim();
-  s.bookSourceUrl = $('f-url').value.trim();
-  s.bookSourceType = Number($('f-type').value);
-  s.bookSourceGroup = $('f-group').value.trim();
-  s.searchUrl = $('f-searchUrl').value.trim();
-  s.ruleSearch = { ...(s.ruleSearch || {}), bookList: $('f-bookList').value.trim(), name: $('f-nameRule').value.trim(), bookUrl: $('f-bookUrl').value.trim() };
-  s.ruleToc = { ...(s.ruleToc || {}), chapterList: $('f-chapterList').value.trim() };
-  s.ruleContent = { ...(s.ruleContent || {}), content: $('f-content').value.trim() };
-  $('json-editor').value = JSON.stringify(s, null, 2);
-}
-
-function syncJsonToSource() {
-  state.source = JSON.parse($('json-editor').value);
-  state.s0Errors = [];
-  renderStep2();
-}
 
 function currentSource() {
-  if (!$('editor-form').classList.contains('hidden')) syncFormToSource();
-  else state.source = JSON.parse($('json-editor').value);
-  return state.source;
+  if (!$('s2-json-pane').classList.contains('hidden')) {
+    try { state2.source = JSON.parse($('s2-json-editor').value); }
+    catch (e) { throw new Error('JSON 解析失败：' + e.message); }
+  }
+  return state2.source;
 }
+async function submitValidate() {
+  let source;
+  try { source = currentSource(); } catch (e) { return toast(e.message, 'err'); }
+  $('s2-submit').disabled = true;
+  try {
+    const data = await api('/api/validate', { source, extractNotes, scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() });
+    step3 = { source, result: data.result, logMd: data.logMd, prompt: data.prompt };
+    renderStep3();
+    showView('step3');
+  } catch (e) { toast('校验失败：' + e.message, 'err'); }
+  finally { $('s2-submit').disabled = false; }
+}
+$('s2-submit').addEventListener('click', submitValidate);
+$('s3-revalidate').addEventListener('click', submitValidate);
+$('s3-export').addEventListener('click', () => {
+  if (!step3.source) return toast('请先完成校验', 'err');
+  download('source.json', JSON.stringify(step3.source, null, 2) + '\n');
+  toast('已导出单条书源 JSON', 'ok');
+});
 
-$('tab-form').addEventListener('click', () => {
-  try { syncJsonToSource(); } catch (e) { return setStatus('status-2', 'JSON 解析失败：' + e.message, 'err'); }
-  $('editor-form').classList.remove('hidden'); $('editor-json').classList.add('hidden');
-  $('tab-form').classList.add('active'); $('tab-json').classList.remove('active');
+function renderStep3() {
+  const r = step3.result;
+  if (!r) return;
+  const ok = r.disposition === 'ENABLE';
+  $('s3-verdict-title').textContent = (r.disposition || 'REVIEW') + ' · ' + (r.verdict || 'unknown');
+  $('s3-verdict-desc').textContent = ok ? '自动校验通过，可导入 KUreader；软失败不会自动禁用。'
+    : '自动校验未通过/待复核：软失败（超时、脚本、鉴权）绝不自动禁用，请查看下方证据或生成 AI 求助 prompt。';
+  $('s3-verdict-meta').textContent = '校验时间 ' + fmt(r.checked_at) + ' ｜ 耗时 ' + (r.duration_ms || 0) + 'ms ｜ 沙箱事件 ' + (r.sandbox_events || []).length;
+  $('s3-verdict-tags').innerHTML = '<span class="tag ' + (ok ? 'ok' : 'warn') + '">all_four_pass=' + Boolean(r.all_four_pass) + '</span>'
+    + '<span class="tag">酷阅分组：' + esc((r.kuyue_groups || []).join('、') || '无') + '（仅诊断）</span><span class="tag info">脱敏已通过</span>';
+  const STAGE_ZH = { search: '搜索', discovery: '发现', info: '详情', toc: '目录', content: '正文' };
+  const STATUS_ZH = { passed: '● 通过', failed: '● 失败', needs_client_test: '● 需客户端实测', not_applicable: '○ 不适用', skipped: '○ 跳过' };
+  $('s3-matrix').innerHTML = ['search', 'discovery', 'info', 'toc', 'content'].map((k) => {
+    const c = (r.stage_matrix || {})[k] || {};
+    return '<div class="matrix-card"><div class="matrix-top"><span>' + STAGE_ZH[k] + '</span><span class="matrix-status">'
+      + esc(STATUS_ZH[c.status] || c.status || '—') + '</span></div><div class="matrix-meta">'
+      + (c.latency_ms || 0) + 'ms · ' + esc(c.reason || c.error_kind || '-') + '</div></div>';
+  }).join('');
+  $('s3-log').textContent = step3.logMd || '暂无日志';
+  $('s3-prompt').value = step3.prompt || '';
+}
+$('s3-copy-log').addEventListener('click', () => copyText(step3.logMd || '', '已复制脱敏日志'));
+$('s3-download-log').addEventListener('click', () => { download('log.md', step3.logMd || ''); toast('已下载 log.md', 'ok'); });
+$('s3-copy-prompt').addEventListener('click', () => copyText($('s3-prompt').value, '已复制 AI 求助 prompt'));
+$('s3-select-prompt').addEventListener('click', () => { $('s3-prompt').focus(); $('s3-prompt').select(); });
+$('s3-download-prompt').addEventListener('click', () => { download('prompt.md', $('s3-prompt').value); toast('已下载 prompt.md', 'ok'); });
+async function refreshPrompt() {
+  if (!step3.source || !step3.result) return;
+  try {
+    const data = await api('/api/prompt', { source: step3.source, result: step3.result, extractNotes,
+      scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() });
+    step3.prompt = data.prompt;
+    $('s3-prompt').value = data.prompt;
+  } catch (e) { toast('刷新 prompt 失败：' + e.message, 'err'); }
+}
+$('s3-scope-full').addEventListener('change', () => { if ($('s3-scope-full').checked) $('s3-scope-rules').checked = false; refreshPrompt(); });
+$('s3-scope-rules').addEventListener('change', () => { if ($('s3-scope-rules').checked) $('s3-scope-full').checked = false; refreshPrompt(); });
+$('s3-goal').addEventListener('change', refreshPrompt);
+$('s3-ev-submit').addEventListener('click', async () => {
+  let source;
+  try { source = currentSource(); } catch (e) { return toast(e.message, 'err'); }
+  $('s3-ev-submit').disabled = true;
+  try {
+    const data = await api('/api/evidence', { source, client: $('s3-ev-client').value.trim() || 'KUreader',
+      result: $('s3-ev-result').value, notes: $('s3-ev-notes').value.trim(), confirmed_by: $('s3-ev-by').value.trim() });
+    $('s3-ev-status').textContent = '✓ 已登记 ' + data.data.identity_key + '（升级需人工 --confirm）';
+    toast('✓ 已登记客户端实测证据', 'ok');
+  } catch (e) { $('s3-ev-status').textContent = e.message; toast('登记失败：' + e.message, 'err'); }
+  finally { $('s3-ev-submit').disabled = false; }
 });
-$('tab-json').addEventListener('click', () => {
-  syncFormToSource();
-  $('editor-form').classList.add('hidden'); $('editor-json').classList.remove('hidden');
-  $('tab-json').classList.add('active'); $('tab-form').classList.remove('active');
+// ===== 步骤 2：完整 BookSource 契约字段编辑器（8 个分区 / 80+ 字段） =====
+const F = (k, label, type = 'text', opt = {}) => Object.assign({ k, label, type }, opt);
+const FORM_SCHEMA = [
+  { id: 'base', title: '基础信息', key: '', desc: '身份标识、入口地址与全局开关', fields: [
+    F('bookSourceName', '书源名称', 'text', { req: 1, full: 1 }),
+    F('bookSourceUrl', '站点地址', 'text', { req: 1, full: 1, hint: '以 http:// 或 https:// 开头，作为 identity_key 组成部分' }),
+    F('bookSourceType', '书源类型', 'select', { req: 1, opts: [['0','0 小说'],['1','1 音频'],['2','2 漫画'],['3','3 文件'],['4','4 视频'],['8','8 其他']] }),
+    F('bookSourceGroup', '分组', 'text', { hint: '多个分组用英文逗号分隔' }),
+    F('bookSourceComment', '书源备注', 'text', { full: 1, hint: '仅说明，不参与规则求值' }),
+    F('searchUrl', '搜索入口 searchUrl', 'area', { full: 1, hint: '支持 {{key}} / {{page}} 与 ,{"charset":"gbk"} 选项' }),
+    F('exploreUrl', '发现入口 exploreUrl', 'area', { full: 1, hint: '可为 URL 或 JSON 分类数组（含 style）' }),
+    F('bookUrlPattern', '详情页 URL 正则', 'mono', { full: 1, hint: '用于识别书籍详情页链接' }),
+    F('weight', '权重 weight', 'num', { req: 1, hint: '契约必需数值，默认 0' }),
+    F('customOrder', '自定义排序 customOrder', 'num'),
+    F('lastUpdateTime', '更新时间戳 lastUpdateTime', 'num'),
+    F('respondTime', '响应耗时 respondTime', 'num'),
+    F('enabled', '启用该源 enabled', 'switch'),
+    F('enabledExplore', '启用发现页 enabledExplore', 'switch'),
+    F('enabledCookieJar', '启用 CookieJar', 'switch'),
+    F('eventListener', '事件监听 eventListener', 'switch'),
+    F('customButton', '自定义按钮 customButton', 'switch')
+  ]},
+  { id: 'search', title: '搜索规则', key: 'ruleSearch', desc: '搜索结果列表与字段映射', fields: [
+    F('bookList', '结果列表', 'mono', { req: 1, full: 1 }),
+    F('name', '书名', 'mono', { adv: 1 }),
+    F('bookUrl', '书籍链接', 'mono'),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('checkKeyWord', '关键词校验', 'mono', { adv: 1 }),
+    F('updateTime', '更新时间', 'mono', { adv: 1 }),
+    F('url', '搜索结果页地址', 'mono', { adv: 1 })
+  ]},
+  { id: 'book', title: '详情规则', key: 'ruleBookInfo', desc: '书籍详情页信息抽取', fields: [
+    F('name', '书名', 'mono', { adv: 1 }),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('tocUrl', '目录页地址', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('init', '初始化 JS', 'area', { full: 1, hint: '只读沙箱求值，联网脚本会被拦截' }),
+    F('canReName', '允许重命名 canReName', 'switch'),
+    F('downloadUrls', '下载链接', 'area', { full: 1 }),
+    F('updateTime', '更新时间', 'mono', { adv: 1 })
+  ]},
+  { id: 'toc', title: '目录规则', key: 'ruleToc', desc: '章节列表、翻页与 VIP 判定', fields: [
+    F('chapterList', '章节列表', 'mono', { req: 1, full: 1 }),
+    F('chapterName', '章节名称', 'mono'),
+    F('chapterUrl', '章节链接', 'mono'),
+    F('nextTocUrl', '目录下一页', 'mono'),
+    F('updateTime', '更新时间', 'mono'),
+    F('isVip', 'VIP 判定', 'mono'),
+    F('isVolume', '卷判定', 'mono'),
+    F('isPay', '付费判定', 'mono'),
+    F('preUpdateJs', '更新前 JS', 'area', { full: 1 }),
+    F('formatJs', '格式化 JS', 'area', { full: 1 })
+  ]},
+  { id: 'content', title: '正文规则', key: 'ruleContent', desc: '正文抽取、净化与图片处理', fields: [
+    F('content', '正文内容', 'mono', { req: 1, full: 1 }),
+    F('imageStyle', '图片样式', 'mono'),
+    F('themeAware', '主题感知 themeAware', 'switch'),
+    F('nextContentUrl', '下一章地址', 'mono', { full: 1 }),
+    F('replaceRegex', '正文替换正则', 'area', { full: 1, hint: '支持多行 replaceRegex / 替换规则' }),
+    F('sourceRegex', '源码替换正则', 'area', { full: 1 }),
+    F('webJs', '正文 Web JS', 'area', { full: 1 }),
+    F('title', '正文标题', 'mono'),
+    F('payAction', '付费动作', 'mono'),
+    F('imageDecode', '图片解码', 'area', { full: 1 }),
+    F('callBackJs', '回调 JS', 'area', { full: 1 })
+  ]},
+  { id: 'explore', title: '发现规则', key: 'ruleExplore', desc: '发现 / 分类页列表映射（enabledExplore=true 时生效）', fields: [
+    F('bookList', '发现列表', 'mono', { full: 1 }),
+    F('name', '书名', 'mono'),
+    F('bookUrl', '书籍链接', 'mono'),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('updateTime', '更新时间', 'mono', { adv: 1 })
+  ]},
+  { id: 'review', title: '评论规则', key: 'ruleReview', desc: '书评列表抽取（可选扩展）', fields: [
+    F('content', '评论对象 JSON', 'area', { full: 1, hint: 'bookSource 中 ruleReview 可为对象，留空则不写入' })
+  ]},
+  { id: 'advanced', title: '登录与高级', key: '', desc: '请求头、登录态、JS 库、并发与安全边界', fields: [
+    F('header', '请求头 header', 'area', { full: 1, hint: '切勿填入个人 Cookie / Token；输出自动脱敏 fail-closed' }),
+    F('loginUrl', '登录地址 loginUrl', 'area', { full: 1, hint: 'JSON 格式，例如 {"url":"https://..."}' }),
+    F('loginUi', '登录界面 loginUi', 'area', { full: 1 }),
+    F('loginCheckJs', '登录检测 JS', 'area', { full: 1 }),
+    F('loginJs', '登录 JS', 'area', { full: 1 }),
+    F('jsLib', '公共 JS 库 jsLib', 'area', { full: 1, hint: '在只读 node:vm 沙箱内求值，禁止联网' }),
+    F('concurrentRate', '并发速率 concurrentRate', 'mono', { full: 1 }),
+    F('coverDecodeJs', '封面解码 JS', 'area', { full: 1 }),
+    F('variableComment', '变量说明', 'area', { full: 1 }),
+    F('exploreScreen', '发现筛选 exploreScreen', 'area', { full: 1 }),
+    F('homepageModules', '首页模块 homepageModules', 'area', { full: 1 }),
+    F('enabledSearch', '启用搜索 enabledSearch', 'switch'),
+    F('enabledReview', '启用评论 enabledReview', 'switch')
+  ]}
+];
+
+const EXAMPLE_SOURCE = {
+  bookSourceName: '', bookSourceUrl: '', bookSourceType: 0, weight: 0,
+  enabled: true, enabledExplore: false, enabledCookieJar: true, eventListener: false, customButton: false,
+  ruleSearch: {}, ruleBookInfo: {}, ruleToc: {}, ruleContent: {}, ruleExplore: {}
+};
+const state2 = { source: JSON.parse(JSON.stringify(EXAMPLE_SOURCE)), collapsed: new Set(), filter: '' };
+const fId = (s, f) => 'f2-' + (s.key || 'root') + '-' + f.k;
+const fKey = (s, f) => (s.key ? s.key + '.' : '') + f.k;
+function fGet(s, f) { const o = s.key ? (state2.source[s.key] || {}) : state2.source; return o ? o[f.k] : undefined; }
+function fSet(s, f, v) {
+  if (s.key) { state2.source[s.key] = state2.source[s.key] || {}; state2.source[s.key][f.k] = v; }
+  else state2.source[f.k] = v;
+}
+function isFilled(s, f) {
+  const v = fGet(s, f);
+  if (v === undefined || v === null) return false;
+  if (typeof v === 'string') return v.trim() !== '';
+  if (typeof v === 'object') return Object.keys(v).length > 0;
+  return true;
+}
+function renderS0Bar() {
+  const reqs = [];
+  FORM_SCHEMA.forEach((s) => s.fields.forEach((f) => { if (f.req) reqs.push({ s, f }); }));
+  const ok = reqs.filter((r) => isFilled(r.s, r.f)).length;
+  const bad = ok < reqs.length;
+  $('s0-bar').className = 's0-bar' + (bad ? ' invalid' : '');
+  $('s0-bar').innerHTML = '<strong>S0 契约检查 ' + ok + '/' + reqs.length + ' 必填通过</strong>' +
+    reqs.map((r) => '<span class="s0-chip">' + (isFilled(r.s, r.f) ? '✓ ' : '✗ ') + esc(fKey(r.s, r.f)) + '</span>').join('') +
+    '<span class="hint" style="color:inherit;opacity:.8">建议：ruleSearch.name · ruleBookInfo.name</span>';
+}
+function renderFormFields() {
+  const q = state2.filter.trim().toLowerCase();
+  let shown = 0, total = 0;
+  const html = FORM_SCHEMA.map((s) => {
+    total += s.fields.length;
+    const matched = q ? s.fields.filter((f) => (f.label + ' ' + fKey(s, f) + ' ' + (f.hint || '')).toLowerCase().includes(q)) : s.fields;
+    if (q && !matched.length) return '';
+    shown += matched.length;
+    const filled = s.fields.filter((f) => isFilled(s, f)).length;
+    const collapsed = !q && state2.collapsed.has(s.id);
+    const body = matched.map((f) => {
+      const id = fId(s, f), v = fGet(s, f), k = fKey(s, f);
+      const badge = f.req ? '<span class="req">*</span>' : f.adv ? '<span class="adv">建议</span>' : '';
+      const lab = '<label for="' + id + '">' + esc(f.label) + '<span class="field-key">' + esc(k) + '</span> ' + badge + '</label>';
+      let control;
+      if (f.type === 'switch') {
+        control = '<div class="switch-row"><input type="checkbox" id="' + id + '" ' + (v ? 'checked' : '') + '><span>' + (v ? '已启用' : '未启用') + '</span></div>';
+      } else if (f.type === 'select') {
+        control = '<select id="' + id + '">' + f.opts.map(([ov, ol]) => '<option value="' + ov + '" ' + (String(v ?? '') === ov ? 'selected' : '') + '>' + ol + '</option>').join('') + '</select>';
+      } else if (f.type === 'area') {
+        control = '<textarea id="' + id + '" rows="3" class="mono" placeholder="留空则不写入 JSON">' + esc(v ?? '') + '</textarea>';
+      } else {
+        control = '<input id="' + id + '" type="' + (f.type === 'num' ? 'number' : 'text') + '" class="' + (f.type === 'mono' ? 'mono' : '') + '" value="' + esc(v ?? '') + '" placeholder="留空则不写入 JSON">';
+      }
+      return '<div class="form-field ' + (f.full || f.type === 'area' ? 'full' : '') + '">' + lab + control + (f.hint ? '<div class="fhint">' + esc(f.hint) + '</div>' : '') + '</div>';
+    }).join('');
+    return '<div class="form-section" id="sec-' + s.id + '">' +
+      '<div class="form-section-head" data-toggle="' + s.id + '"><div class="form-section-title">' + esc(s.title) + '<span class="form-section-key">' + (s.key ? esc(s.key) : '顶层字段') + '</span></div>' +
+      '<div style="display:flex;align-items:center;gap:10px"><span class="hint num">已填 ' + filled + '/' + s.fields.length + '</span><span class="hint">' + (collapsed ? '▸' : '▾') + '</span></div></div>' +
+      '<div class="form-section-body ' + (collapsed ? 'hidden' : '') + '"><div class="form-grid">' + body + '</div></div></div>';
+  }).join('');
+  $('s2-sections').innerHTML = html || '<div class="empty-state"><div style="font-weight:600">没有匹配的字段</div><div class="hint" style="margin-top:4px">试试搜索「规则」「content」或清空搜索词</div></div>';
+  $('s2-field-count').textContent = '显示 ' + shown + ' / ' + total + ' 个契约字段';
+  FORM_SCHEMA.forEach((s) => s.fields.forEach((f) => {
+    const el = $(fId(s, f));
+    if (!el) return;
+    el.addEventListener('input', () => {
+      let v;
+      if (f.type === 'switch') v = el.checked;
+      else if (f.type === 'num') v = el.value === '' ? '' : Number(el.value);
+      else v = el.value;
+      fSet(s, f, v);
+      if (f.type === 'switch') el.parentElement.querySelector('span').textContent = v ? '已启用' : '未启用';
+      renderS0Bar();
+      if (!$('s2-json-pane').classList.contains('hidden')) syncJsonFromForm();
+    });
+    if (f.type === 'select') el.addEventListener('change', () => el.dispatchEvent(new Event('input')));
+  }));
+  document.querySelectorAll('[data-toggle]').forEach((h) => h.addEventListener('click', () => {
+    const id = h.dataset.toggle;
+    const body = $('sec-' + id).querySelector('.form-section-body');
+    if (state2.collapsed.has(id)) { state2.collapsed.delete(id); body.classList.remove('hidden'); h.lastElementChild.textContent = '▾'; }
+    else { state2.collapsed.add(id); body.classList.add('hidden'); h.lastElementChild.textContent = '▸'; }
+  }));
+  $('s2-outline-list').innerHTML = FORM_SCHEMA.map((s) =>
+    '<a href="#sec-' + s.id + '" data-jump="' + s.id + '"><span>' + esc(s.title) + '</span><span>' + s.fields.length + '</span></a>'
+  ).join('');
+  document.querySelectorAll('[data-jump]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const id = a.dataset.jump;
+    if (state2.collapsed.has(id)) $('sec-' + id + ' [data-toggle]').click();
+    $('sec-' + id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  renderS0Bar();
+}
+function syncJsonFromForm() {
+  const clean = (o) => {
+    if (Array.isArray(o)) return o;
+    if (o && typeof o === 'object') {
+      const r = {};
+      Object.entries(o).forEach(([k, v]) => {
+        const c = clean(v);
+        if (c !== null && c !== undefined && c !== '' && !(typeof c === 'object' && !Array.isArray(c) && !Object.keys(c).length)) r[k] = c;
+      });
+      return r;
+    }
+    return o;
+  };
+  $('s2-json-editor').value = JSON.stringify(clean(state2.source), null, 2);
+}
+$('s2-filter').addEventListener('input', (e) => { state2.filter = e.target.value; renderFormFields(); });
+$('s2-expand-all').addEventListener('click', () => { state2.collapsed.clear(); renderFormFields(); });
+$('s2-collapse-all').addEventListener('click', () => { FORM_SCHEMA.forEach((s) => state2.collapsed.add(s.id)); renderFormFields(); });
+document.querySelectorAll('#s2-tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#s2-tabs button').forEach((v) => v.classList.toggle('active', v === b));
+  const isForm = b.dataset.tab === 'form';
+  $('s2-form-pane').classList.toggle('hidden', !isForm);
+  $('s2-json-pane').classList.toggle('hidden', isForm);
+  if (!isForm) syncJsonFromForm();
+}));
+$('s2-json-from-form').addEventListener('click', () => { syncJsonFromForm(); toast('已从表单同步完整 JSON', 'ok'); });
+$('s2-json-apply').addEventListener('click', () => {
+  try {
+    const parsed = JSON.parse($('s2-json-editor').value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('顶层必须是书源对象');
+    state2.source = parsed; state2.collapsed.clear(); renderFormFields();
+    toast('✓ 已应用 JSON 到全部规则字段', 'ok');
+  } catch (e) { toast('JSON 解析失败：' + e.message, 'err'); }
 });
-$('btn-back-1').addEventListener('click', () => showStep(1));
-$('btn-ai-json').addEventListener('click', () => {
+$('s2-paste-ai').addEventListener('click', () => {
   const text = window.prompt('粘贴 AI 返回的单条书源 JSON：');
   if (!text) return;
   try {
     const parsed = JSON.parse(text);
-    state.source = Array.isArray(parsed) ? parsed[0] : parsed;
-    state.notes = [];
-    state.s0Errors = [];
-    renderStep2();
-    setStatus('status-2', '已载入 AI 返回书源，请提交校验', 'ok');
-  } catch (e) { setStatus('status-2', 'JSON 解析失败：' + e.message, 'err'); }
+    state2.source = Array.isArray(parsed) ? parsed[0] : parsed;
+    state2.collapsed.clear();
+    renderFormFields();
+    syncJsonFromForm();
+    toast('✓ 已载入 AI 返回书源，请提交校验', 'ok');
+  } catch (e) { toast('JSON 解析失败：' + e.message, 'err'); }
 });
+renderFormFields();
 
-$('btn-validate').addEventListener('click', async () => {
-  let source;
-  try { source = currentSource(); } catch (e) { return setStatus('status-2', 'JSON 解析失败：' + e.message, 'err'); }
-  $('btn-validate').disabled = true;
-  setStatus('status-2', '正在单条校验（含礼貌限频，可能需数秒）…');
-  try {
-    const data = await api('/api/validate', { source, extractNotes: state.notes });
-    state.result = data.result;
-    state.logMd = data.logMd;
-    state.prompt = data.prompt;
-    renderStep3();
-    setStatus('status-2', '校验完成', 'ok');
-    showStep(3);
-  } catch (e) { setStatus('status-2', e.message, 'err'); }
-  finally { $('btn-validate').disabled = false; }
-});
-
-const ZH = { search: '搜索', discovery: '发现', info: '详情', toc: '目录', content: '正文' };
-function escapeHtml(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-function renderStep3() {
-  const r = state.result;
-  const card = $('verdict-card');
-  card.className = 'verdict ' + (r.disposition || 'REVIEW');
-  const groups = (r.kuyue_groups || []).join('、') || '无';
-  card.innerHTML = `
-    <div class="disposition">${escapeHtml(r.disposition)} · ${escapeHtml(r.verdict)}</div>
-    <div>all_four_pass = <strong>${Boolean(r.all_four_pass)}</strong> ｜ 酷阅诊断分组：${escapeHtml(groups)}（仅诊断，不自动禁用）</div>
-    <div class="hint">校验时间：${escapeHtml(r.checked_at)} ｜ 耗时：${escapeHtml(r.duration_ms)}ms ｜ ${escapeHtml(r.human_explanation || '软失败绝不自动禁用；脚本类规则请以客户端实测为准')}</div>`;
-  const tbody = document.querySelector('#matrix tbody');
-  tbody.innerHTML = ['search', 'discovery', 'info', 'toc', 'content'].map((k) => {
-    const c = (r.stage_matrix || {})[k] || {};
-    return `<tr><td>${ZH[k]}</td><td>${escapeHtml(c.status || '-')}</td><td>${escapeHtml(c.error_kind || '-')}</td><td>${escapeHtml(c.latency_ms || 0)}</td><td>${escapeHtml(c.reason || '-')}</td></tr>`;
-  }).join('');
-  $('log-text').textContent = state.logMd;
-  $('prompt-preview').value = state.prompt;
-  $('status-evidence').textContent = '';
-}
-
-async function refreshPrompt() {
-  if (!state.result) return;
-  const scope = $('p-scope-rules').checked ? 'rules_only' : 'full';
-  const goal = $('p-goal').value.trim();
-  try {
-    const data = await api('/api/prompt', { source: state.source, result: state.result, extractNotes: state.notes, scope, goal });
-    state.prompt = data.prompt;
-    $('prompt-preview').value = data.prompt;
-    setStatus('status-prompt', '已刷新', 'ok');
-  } catch (e) { setStatus('status-prompt', e.message, 'err'); }
-}
-$('p-scope-full').addEventListener('change', () => { if ($('p-scope-full').checked) $('p-scope-rules').checked = false; refreshPrompt(); });
-$('p-scope-rules').addEventListener('change', () => { if ($('p-scope-rules').checked) $('p-scope-full').checked = false; refreshPrompt(); });
-$('btn-refresh-prompt').addEventListener('click', refreshPrompt);
-
-async function copyText(text, statusId) {
-  try {
-    await navigator.clipboard.writeText(text);
-    setStatus(statusId, '✓ 已复制，可直接粘贴', 'ok');
-  } catch (_) {
-    setStatus(statusId, '复制权限受限，请使用「全选文本」或「下载 .md」', 'err');
-  }
-}
-$('btn-copy-log').addEventListener('click', () => copyText(state.logMd, 'status-prompt'));
-$('btn-copy-prompt').addEventListener('click', () => copyText(state.prompt, 'status-prompt'));
-$('btn-select-prompt').addEventListener('click', () => { $('prompt-preview').focus(); $('prompt-preview').select(); });
-function download(name, text) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
-$('btn-download-log').addEventListener('click', () => download('log.md', state.logMd));
-$('btn-download-prompt').addEventListener('click', () => download('prompt.md', state.prompt));
-$('btn-export').addEventListener('click', () => download((state.source.bookSourceName || 'source') + '.json', JSON.stringify(currentSource(), null, 2) + '\n'));
-$('btn-back-2').addEventListener('click', () => showStep(2));
-$('btn-revalidate').addEventListener('click', () => $('btn-validate').click());
-
-$('btn-evidence').addEventListener('click', async () => {
-  $('btn-evidence').disabled = true;
-  setStatus('status-evidence', '登记中…');
-  try {
-    const data = await api('/api/evidence', {
-      source: currentSource(),
-      client: $('e-client').value.trim() || 'KUreader',
-      result: $('e-result').value,
-      notes: $('e-notes').value.trim(),
-      evidence_ref: $('e-ref').value.trim(),
-      confirmed_by: $('e-by').value.trim(),
-    });
-    setStatus('status-evidence', `✓ 已登记 ${data.data.identity_key}（${data.data.result}）；升级需运行 apply --confirm`, 'ok');
-  } catch (e) { setStatus('status-evidence', e.message, 'err'); }
-  finally { $('btn-evidence').disabled = false; }
-});
-
-// ===== 源库：只入库不导出，按需多选导出 / 批量校验 =====
-function get(pathname) {
-  return fetch(pathname).then(async (r) => {
-    const data = await r.json();
-    if (!r.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || `HTTP ${r.status}`);
-    return data;
-  });
-}
-function fmtTime(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '-'; }
-
-async function refreshLib() {
-  try {
-    const data = await get('/api/library?days=' + libState.days);
-    libState.items = data.items || [];
-    const st = data.stats || {};
-    $('lib-stats').innerHTML = `<strong>源库统计：</strong>共 ${st.total || 0} 条 ｜ 已校验成功 ${st.successful || 0} 条 ｜ ${st.days || libState.days} 天内未校验成功 ${st.due_not_successful_within_days || 0} 条 ｜ 最近校验 ${fmtTime(st.last_checked_at)} ｜ 数据库仅本机保存，不自动导出`;
-    renderLibTable();
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-}
-
-function renderLibTable() {
-  const validIds = new Set(libState.items.map((x) => x.id));
-  libState.selected = new Set([...libState.selected].filter((id) => validIds.has(id)));
-  const rows = libState.items.map((r) => {
-    const badge = r.successful ? 'ENABLE ✓'
-      : r.disposition === 'QUARANTINE' ? 'QUARANTINE'
-        : r.disposition === 'stale' ? '规则已变更'
-          : (r.disposition || '未校验');
-    return `<tr>
-      <td><input type="checkbox" class="lib-row-check" value="${r.id}" ${libState.selected.has(r.id) ? 'checked' : ''}></td>
-      <td>${r.id}</td>
-      <td>${escapeHtml(r.name)}</td>
-      <td><input class="lib-group-input" data-id="${r.id}" value="${escapeHtml(r.group_name || '')}" placeholder="填写分组" style="width:130px"></td>
-      <td>${escapeHtml(r.type_label)}</td>
-      <td title="${escapeHtml(r.error_type || '')}">${escapeHtml(r.error_label || '—')}</td>
-      <td>${escapeHtml(r.url)}<div class="hint">${escapeHtml(r.origin)}${r.template && r.template !== 'generic' ? ' · ' + escapeHtml(r.template) : ''}</div></td>
-      <td>${escapeHtml(badge)}</td>
-      <td>${fmtTime(r.last_checked_at)}</td>
-      <td>${fmtTime(r.last_validated_at)}</td>
-      <td><button data-detail="${r.id}">详情</button></td>
-    </tr>`;
-  }).join('');
-  document.querySelector('#lib-table tbody').innerHTML = rows || '<tr><td colspan="11">源库为空，先在上方抓取或粘贴单条书源入库</td></tr>';
-  document.querySelectorAll('.lib-row-check').forEach((box) => box.addEventListener('change', () => {
-    const id = Number(box.value);
-    if (box.checked) libState.selected.add(id); else libState.selected.delete(id);
-  }));
-  document.querySelectorAll('.lib-group-input').forEach((input) => input.addEventListener('change', async () => {
-    const id = Number(input.dataset.id);
-    try {
-      const data = await api('/api/library/group', { id, group: input.value });
-      setStatus('lib-status', `✓ 已保存 #${id} 分组「${data.item.group_name || '空'}」`, 'ok');
-      await refreshLib();
-    } catch (e) { setStatus('lib-status', e.message, 'err'); }
-  }));
-  document.querySelectorAll('[data-detail]').forEach((btn) => btn.addEventListener('click', () => showLibDetail(Number(btn.dataset.detail))));
-  $('lib-check-all').checked = libState.items.length > 0 && libState.selected.size === libState.items.length;
-}
-
-async function showLibDetail(id) {
-  try {
-    const { item } = await get('/api/library/' + id);
-    const text = item.log_md ? item.log_md + '\n\n--- 书源 JSON ---\n' + JSON.stringify(item.source, null, 2)
-      : JSON.stringify(item.source, null, 2);
-    $('lib-detail-text').textContent = text;
-    $('lib-detail').classList.remove('hidden');
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-}
-
-document.querySelectorAll('input[name="lib-mode"]').forEach((radio) => radio.addEventListener('change', () => {
-  const mode = radio.value;
-  ['url', 'html', 'source'].forEach((m) => $(`lib-input-${m}`).classList.toggle('hidden', m !== mode));
-}));
-
-$('lib-btn-import').addEventListener('click', async () => {
-  const mode = document.querySelector('input[name="lib-mode"]:checked').value;
-  const payload = { mode };
-  if (mode === 'url') payload.url = $('lib-url').value.trim();
-  else if (mode === 'html') payload.html = $('lib-html').value.trim();
-  else payload.source = $('lib-source').value.trim();
-  if (!payload[mode]) return setStatus('lib-status', '请先填写输入内容', 'err');
-  $('lib-btn-import').disabled = true;
-  setStatus('lib-status', '抓取入库中…');
-  try {
-    const data = await api('/api/library/import', payload);
-    libState.selected.add(data.item.id);
-    setStatus('lib-status', `✓ 已入库 #${data.item.id} ${data.item.name}（未导出）`, 'ok');
-    await refreshLib();
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-  finally { $('lib-btn-import').disabled = false; }
-});
-
-async function libValidate(scope) {
-  if (scope === 'selected' && !libState.selected.size) return setStatus('lib-status', '请先勾选要校验的源', 'err');
-  $('lib-btn-validate-all').disabled = $('lib-btn-validate-due').disabled = true;
-  setStatus('lib-status', '批量校验中（礼貌限频，可能需数分钟）…');
-  try {
-    const data = await api('/api/library/validate', { scope, ids: [...libState.selected], days: libState.days });
-    setStatus('lib-status', `✓ 校验 ${data.total} 条，成功 ${data.successful} 条（成功时间已自动记录）`, 'ok');
-    await refreshLib();
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-  finally { $('lib-btn-validate-all').disabled = $('lib-btn-validate-due').disabled = false; }
-}
-$('lib-btn-validate-all').addEventListener('click', () => libValidate('all'));
-$('lib-btn-validate-due').addEventListener('click', () => libValidate('due'));
-
-async function libExport(scope) {
-  if (scope === 'selected' && !libState.selected.size) return setStatus('lib-status', '请先勾选要导出的源', 'err');
-  try {
-    const data = await api('/api/library/export', { scope, ids: [...libState.selected] });
-    const name = 'sources-' + scope + '-' + new Date().toISOString().slice(0, 10) + '.json';
-    download(name, JSON.stringify(data.items, null, 2) + '\n');
-    setStatus('lib-status', `✓ 已导出 ${data.count} 条（${name}）`, 'ok');
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-}
-$('lib-btn-export-selected').addEventListener('click', () => libExport('selected'));
-$('lib-btn-export-success').addEventListener('click', () => libExport('successful'));
-$('lib-btn-select-all').addEventListener('click', () => {
-  libState.selected = new Set(libState.items.map((x) => x.id));
-  renderLibTable();
-});
-$('lib-btn-clear-sel').addEventListener('click', () => { libState.selected.clear(); renderLibTable(); });
-$('lib-check-all').addEventListener('change', (e) => {
-  libState.selected = e.target.checked ? new Set(libState.items.map((x) => x.id)) : new Set();
-  renderLibTable();
-});
-$('lib-btn-delete').addEventListener('click', async () => {
-  if (!libState.selected.size) return setStatus('lib-status', '请先勾选要删除的源', 'err');
-  if (!window.confirm(`确定从源库删除选中的 ${libState.selected.size} 条？不会改动 sources/*.json`)) return;
-  try {
-    const data = await api('/api/library/delete', { ids: [...libState.selected] });
-    libState.selected.clear();
-    setStatus('lib-status', `✓ 已删除 ${data.deleted} 条`, 'ok');
-    await refreshLib();
-  } catch (e) { setStatus('lib-status', e.message, 'err'); }
-});
-$('lib-btn-refresh').addEventListener('click', refreshLib);
-$('lib-days').addEventListener('change', (e) => {
-  libState.days = Number(e.target.value) || 3;
-  refreshLib();
-});
+refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));
+const initialView = location.hash.replace('#', '');
+if (VIEW_TITLES[initialView]) showView(initialView);

@@ -1,0 +1,1325 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书源工具 · 界面设计方案（高保真原型）</title>
+<style>
+:root {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --surface-3: #f1f3f6;
+  --line: #e5e7eb;
+  --line-strong: #d1d5db;
+  --ink: #111827;
+  --ink-2: #374151;
+  --muted: #6b7280;
+  --faint: #9ca3af;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef2ff;
+  --primary-line: #c7d2fe;
+  --ok: #047857;
+  --ok-bg: #ecfdf5;
+  --ok-line: #a7f3d0;
+  --warn: #b45309;
+  --warn-bg: #fffbeb;
+  --warn-line: #fde68a;
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --danger-line: #fecaca;
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-line: #bfdbfe;
+  --r-sm: 6px;
+  --r: 8px;
+  --r-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, .05);
+  --shadow-md: 0 6px 18px rgba(16, 24, 40, .08);
+  --shadow-lg: 0 16px 40px rgba(16, 24, 40, .16);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 13px/1.55 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
+.hidden { display: none !important; }
+.mono { font-family: var(--mono); }
+svg { display: block; flex: none; }
+
+/* App shell */
+.app { display: flex; height: 100vh; overflow: hidden; }
+.sidebar { width: 228px; flex: 0 0 228px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.brand { height: 56px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.brand-mark { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #6366f1, #4f46e5); color: #fff; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(79,70,229,.28); }
+.brand-name { font-size: 14.5px; font-weight: 700; letter-spacing: .2px; line-height: 1.2; }
+.brand-sub { font-size: 10.5px; color: var(--faint); margin-top: 1px; }
+.nav { flex: 1; overflow-y: auto; padding: 14px 10px; }
+.nav-group-title { font-size: 10.5px; font-weight: 600; color: var(--faint); letter-spacing: .8px; padding: 8px 10px 6px; }
+.nav-item { width: 100%; border: 0; background: transparent; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r); color: var(--ink-2); font-size: 13px; text-align: left; margin-bottom: 2px; transition: background .12s, color .12s; }
+.nav-item:hover { background: var(--surface-3); }
+.nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.nav-item .ico { color: var(--faint); }
+.nav-item.active .ico { color: var(--primary); }
+.nav-num { width: 18px; height: 18px; border-radius: 50%; background: var(--surface-3); color: var(--muted); font-size: 10.5px; display: grid; place-items: center; font-weight: 600; }
+.nav-item.active .nav-num { background: var(--primary); color: #fff; }
+.nav-badge { margin-left: auto; font-size: 11px; color: var(--muted); background: var(--surface-3); border-radius: 999px; padding: 1px 7px; }
+.nav-item.active .nav-badge { background: #fff; color: var(--primary); }
+.sidebar-foot { padding: 12px; border-top: 1px solid var(--line); }
+.status-card { border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--r); padding: 10px 11px; }
+.status-row { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 3px rgba(16,185,129,.14); }
+.status-meta { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin: 3px 0 0 14px; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar { height: 56px; flex: 0 0 56px; background: var(--surface); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 26px; gap: 16px; }
+.crumb { display: flex; align-items: center; gap: 8px; color: var(--faint); font-size: 12px; }
+.crumb strong { color: var(--ink); font-size: 14px; font-weight: 650; }
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.proto-pill { font-size: 11px; color: var(--info); background: var(--info-bg); border: 1px solid var(--info-line); padding: 3px 9px; border-radius: 999px; }
+.last-sync { font-size: 11.5px; color: var(--faint); }
+.privacy-bar { flex: 0 0 auto; background: var(--warn-bg); border-bottom: 1px solid var(--warn-line); color: #92400e; padding: 7px 26px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.privacy-bar .ico { color: #d97706; }
+.content { flex: 1; overflow: auto; padding: 22px 26px 36px; }
+.view { display: none; max-width: 1500px; margin: 0 auto; }
+.view.active { display: block; }
+
+/* Common components */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+.page-title { font-size: 20px; font-weight: 700; letter-spacing: -.2px; margin: 0; line-height: 1.3; }
+.page-desc { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+.page-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); border-radius: var(--r); font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background .12s, border-color .12s, box-shadow .12s; }
+.btn:hover:not(:disabled) { background: var(--surface-2); border-color: #b6bdc7; }
+.btn:disabled { opacity: .46; cursor: not-allowed; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 1px 2px rgba(79,70,229,.22); }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ink-2); }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-3); border-color: transparent; }
+.btn.danger { color: var(--danger); border-color: var(--danger-line); background: var(--danger-bg); }
+.btn.danger:hover:not(:disabled) { background: #fee2e2; border-color: #fca5a5; }
+.btn.sm { height: 27px; padding: 0 9px; font-size: 11.5px; }
+.btn.icon-only { width: 32px; padding: 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.card-pad { padding: 18px 20px; }
+.hint { font-size: 11.5px; color: var(--muted); }
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.tag.ok { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-line); }
+.tag.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-line); }
+.tag.danger { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-line); }
+.tag.info { color: var(--info); background: var(--info-bg); border-color: var(--info-line); }
+input[type="text"], input[type="url"], input:not([type]), select, textarea {
+  height: 32px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r); background: #fff; outline: none; font-size: 12.5px;
+}
+textarea { height: auto; padding: 9px 10px; resize: vertical; line-height: 1.6; }
+input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+input[type="checkbox"] { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
+
+/* Stats cards */
+.stats { display: grid; grid-template-columns: repeat(4, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat { text-align: left; padding: 14px 16px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); position: relative; transition: border-color .12s, box-shadow .12s; }
+.stat.clickable:hover { border-color: var(--primary-line); box-shadow: var(--shadow-md); }
+.stat.active { border-color: var(--primary); background: linear-gradient(180deg, #fff, #f8f9ff); }
+.stat-label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.stat-label .ico { color: var(--faint); }
+.stat-val { font-size: 25px; font-weight: 700; letter-spacing: -.6px; margin-top: 6px; line-height: 1.1; }
+.stat-val.ok { color: var(--ok); }
+.stat-val.warn { color: var(--warn); }
+.stat-foot { font-size: 11px; color: var(--faint); margin-top: 5px; }
+.stat.active::after { content: ""; position: absolute; right: 14px; top: 14px; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+
+/* Toolbar */
+.toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 11px 14px; margin-bottom: 14px; }
+.tool-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tool-sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
+.progress-banner { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--primary-line); background: var(--primary-soft); border-radius: var(--r-lg); color: #3730a3; }
+.progress-track { flex: 1; height: 6px; background: #e0e7ff; border-radius: 999px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--primary); width: 0; transition: width .2s; border-radius: 999px; }
+
+/* Table */
+.table-card { overflow: hidden; }
+.table-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.table-head-left { display: flex; align-items: center; gap: 10px; }
+.table-title { font-size: 13.5px; font-weight: 650; }
+.filter-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--primary); background: var(--primary-soft); border: 1px solid var(--primary-line); border-radius: 999px; padding: 2px 8px; }
+.filter-chip button { border: 0; background: transparent; color: var(--primary); padding: 0; display: flex; }
+.counts { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.counts b { color: var(--ink); font-weight: 700; }
+.counts .sel { color: var(--primary); }
+.counts .divider { color: var(--line-strong); margin: 0 3px; }
+.table-scroll { overflow: auto; max-height: calc(100vh - 430px); min-height: 260px; }
+table.lib { border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 12.5px; }
+table.lib thead th { position: sticky; top: 0; z-index: 3; background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: 11.5px; text-align: left; height: 44px; padding: 0 10px; border-bottom: 1px solid var(--line); white-space: nowrap; user-select: none; }
+.col-resizer { position: absolute; right: 0; top: 0; width: 8px; height: 100%; cursor: col-resize; z-index: 5; }
+.col-resizer::after { content: ""; position: absolute; right: 3px; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: transparent; transition: background .12s; }
+.col-resizer:hover::after, .col-resizer.dragging::after { background: var(--primary); }
+.th-inner { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.th-inner.align-center { justify-content: center; }
+.th-label { overflow: hidden; text-overflow: ellipsis; }
+.filter-btn { display: inline-flex; align-items: center; gap: 3px; border: 1px solid transparent; background: transparent; color: var(--muted); border-radius: 5px; padding: 2px 4px; margin-left: -2px; font-size: 11px; }
+.filter-btn:hover { background: var(--surface-3); color: var(--ink); }
+.filter-btn.active { color: var(--primary); background: var(--primary-soft); }
+.th-badge { display: block; font-size: 10px; color: var(--primary); background: var(--primary-soft); border-radius: 4px; padding: 0 5px; line-height: 16px; margin-top: -7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.lib tbody td { height: 46px; padding: 6px 10px; border-bottom: 1px solid #f0f1f4; background: var(--surface); vertical-align: middle; overflow: hidden; }
+table.lib tbody tr:hover td { background: #fafbff; }
+table.lib tbody tr.selected td { background: #f4f6ff; }
+.cell-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-cell { font-weight: 550; color: var(--ink); }
+.id-cell { font-family: var(--mono); color: var(--faint); font-size: 11.5px; }
+input.group-input { width: 100%; height: 26px; border: 1px solid transparent; background: transparent; border-radius: 5px; padding: 0 6px; margin-left: -6px; font-size: 12px; color: var(--ink-2); }
+input.group-input:hover { border-color: var(--line); background: var(--surface-2); }
+input.group-input:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 3px rgba(79,70,229,.12); }
+.url-main { font-family: var(--mono); font-size: 11.5px; color: var(--info); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.url-sub { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+.time-cell { font-variant-numeric: tabular-nums; font-size: 11.5px; color: var(--ink-2); }
+.time-cell.empty { color: var(--faint); }
+.success-time { display: inline-flex; align-items: center; gap: 4px; color: var(--ok); font-weight: 550; font-variant-numeric: tabular-nums; font-size: 11.5px; }
+.link-btn { border: 0; background: transparent; color: var(--primary); font-size: 12px; padding: 3px 6px; border-radius: 5px; display: inline-flex; align-items: center; gap: 3px; }
+.link-btn:hover { background: var(--primary-soft); }
+.empty-state { padding: 56px 20px; text-align: center; color: var(--muted); }
+.empty-state .empty-ico { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-3); color: var(--faint); display: grid; place-items: center; margin: 0 auto 12px; }
+.table-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 16px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11.5px; flex-wrap: wrap; }
+
+/* Popover */
+.popover { position: fixed; z-index: 60; width: 288px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); padding: 8px; }
+.pop-title { font-size: 11px; font-weight: 650; color: var(--faint); padding: 5px 8px 7px; letter-spacing: .4px; }
+.pop-opt { width: 100%; display: flex; align-items: center; gap: 9px; border: 0; background: transparent; padding: 7px 8px; border-radius: var(--r); text-align: left; font-size: 12.5px; color: var(--ink-2); }
+.pop-opt:hover { background: var(--surface-3); }
+.pop-opt.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+.pop-radio { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; flex: none; }
+.pop-opt.active .pop-radio { border-color: var(--primary); }
+.pop-opt.active .pop-radio::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); }
+.pop-count { margin-left: auto; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.pop-opt.active .pop-count { color: var(--primary); }
+.pop-divider { height: 1px; background: var(--line); margin: 6px 4px; }
+.pop-note { font-size: 11px; color: var(--faint); padding: 4px 8px 6px; line-height: 1.5; }
+
+/* Drawer & Modal */
+.mask { position: fixed; inset: 0; background: rgba(17,24,39,.36); z-index: 70; opacity: 0; pointer-events: none; transition: opacity .18s; }
+.mask.open { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 94vw); background: var(--surface); z-index: 71; box-shadow: var(--shadow-lg); transform: translateX(100%); transition: transform .22s ease; display: flex; flex-direction: column; }
+.drawer.open { transform: translateX(0); }
+.drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.drawer-title { font-size: 16px; font-weight: 700; margin: 0; }
+.drawer-sub { font-size: 11.5px; color: var(--muted); margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.drawer-tabs { display: flex; gap: 4px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+.tab { border: 0; background: transparent; padding: 10px 12px; font-size: 12.5px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 650; }
+.drawer-body { flex: 1; overflow: auto; padding: 18px 20px; }
+.drawer-foot { border-top: 1px solid var(--line); padding: 12px 20px; display: flex; justify-content: flex-end; gap: 8px; }
+.kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 12px; margin-bottom: 16px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; word-break: break-all; }
+.code-block { background: #111827; color: #e5e7eb; border-radius: var(--r); padding: 12px 14px; font-family: var(--mono); font-size: 11.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; max-height: 55vh; overflow: auto; }
+.modal { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -46%) scale(.98); width: min(520px, 94vw); background: var(--surface); border-radius: 14px; box-shadow: var(--shadow-lg); z-index: 72; opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s; }
+.modal.open { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+.modal-head { padding: 16px 20px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.modal-title { font-size: 15px; font-weight: 700; margin: 0; }
+.modal-body { padding: 18px 20px; }
+.modal-foot { padding: 12px 20px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+.seg { display: inline-flex; padding: 3px; background: var(--surface-3); border-radius: var(--r); gap: 2px; }
+.seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.seg button.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm); }
+.field-label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin: 12px 0 6px; }
+.field-label:first-child { margin-top: 0; }
+.callout { display: flex; gap: 9px; padding: 10px 13px; border-radius: var(--r); font-size: 12px; border: 1px solid var(--info-line); background: var(--info-bg); color: #1e40af; margin-bottom: 14px; }
+.callout.warn { border-color: var(--warn-line); background: var(--warn-bg); color: #92400e; }
+.callout .ico { margin-top: 1px; }
+
+/* Wizard */
+.stepper { display: flex; align-items: center; gap: 0; margin-bottom: 18px; }
+.step-node { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; }
+.step-circle { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 11.5px; font-weight: 700; border: 1px solid var(--line-strong); background: var(--surface); }
+.step-node.active { color: var(--primary); font-weight: 650; }
+.step-node.active .step-circle { background: var(--primary); border-color: var(--primary); color: #fff; }
+.step-node.done { color: var(--ok); }
+.step-node.done .step-circle { background: var(--ok-bg); border-color: var(--ok-line); color: var(--ok); }
+.step-line { width: 48px; height: 1px; background: var(--line-strong); margin: 0 12px; }
+.wizard-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.form-grid .full { grid-column: 1 / -1; }
+.form-field label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 5px; }
+.form-field input, .form-field select { width: 100%; }
+.form-field .fhint { font-size: 11px; color: var(--faint); margin-top: 4px; }
+.section-title { font-size: 12.5px; font-weight: 700; margin: 20px 0 10px; padding-left: 8px; border-left: 3px solid var(--primary); }
+.section-title:first-child { margin-top: 0; }
+.verdict-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 18px 20px; border: 1px solid var(--ok-line); background: linear-gradient(180deg, #f0fdf6, #fff); border-radius: var(--r-lg); margin-bottom: 16px; flex-wrap: wrap; }
+.verdict-main { display: flex; gap: 12px; }
+.verdict-ico { width: 38px; height: 38px; border-radius: 11px; background: var(--ok-bg); border: 1px solid var(--ok-line); color: var(--ok); display: grid; place-items: center; }
+.verdict-title { font-size: 17px; font-weight: 700; color: var(--ok); }
+.verdict-desc { font-size: 12.5px; color: var(--ink-2); margin-top: 2px; }
+.verdict-meta { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+.matrix { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.matrix-card { padding: 11px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.matrix-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.matrix-status { color: var(--ok); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+.matrix-meta { font-size: 11px; color: var(--faint); margin-top: 5px; }
+
+/* Full rule editor */
+.s0-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 9px 12px; border: 1px solid var(--ok-line); background: var(--ok-bg); border-radius: var(--r); margin-bottom: 12px; font-size: 12px; color: var(--ok); }
+.s0-bar.invalid { border-color: var(--danger-line); background: var(--danger-bg); color: var(--danger); }
+.s0-chip { font-size: 11px; padding: 1px 7px; border-radius: 5px; border: 1px solid currentColor; background: rgba(255,255,255,.6); }
+.form-section { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.form-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 13px; background: var(--surface-2); cursor: pointer; user-select: none; }
+.form-section-head:hover { background: var(--surface-3); }
+.form-section-title { font-size: 12.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.form-section-key { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-weight: 400; }
+.form-section-body { padding: 13px 14px; border-top: 1px solid var(--line); }
+.req { color: var(--danger); font-weight: 700; }
+.adv { font-size: 10px; color: var(--primary); background: var(--primary-soft); border-radius: 4px; padding: 0 5px; font-weight: 500; }
+.field-key { font-family: var(--mono); font-size: 10px; color: var(--faint); font-weight: 400; margin-left: 4px; }
+.switch-row { display: flex; align-items: center; gap: 8px; height: 32px; font-size: 12px; color: var(--ink-2); }
+.switch-row label { margin: 0; font-weight: 600; }
+.outline { position: sticky; top: 12px; }
+.outline a { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; border-radius: 6px; color: var(--ink-2); text-decoration: none; font-size: 12px; }
+.outline a:hover { background: var(--surface-3); color: var(--primary); }
+.outline a span:last-child { font-size: 10.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* Toast */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast { display: flex; align-items: center; gap: 8px; background: #1f2937; color: #fff; padding: 9px 13px; border-radius: var(--r); box-shadow: var(--shadow-md); font-size: 12.5px; animation: toast-in .18s ease; max-width: 420px; }
+.toast.ok { background: #065f46; }
+.toast.err { background: #991b1b; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 1100px) {
+  .sidebar { width: 62px; flex-basis: 62px; }
+  .brand { justify-content: center; padding: 0; }
+  .brand-name, .brand-sub, .nav-group-title, .nav-item span:not(.nav-num), .nav-badge, .status-card { display: none; }
+  .nav-item { justify-content: center; padding: 9px 0; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+  .wizard-grid { grid-template-columns: 1fr; }
+  .matrix { grid-template-columns: repeat(2, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+      <div><div class="brand-name">书源傻瓜制作</div><div class="brand-sub">提取 · 校验 · 修改 · 源库</div></div>
+    </div>
+    <nav class="nav">
+      <div class="nav-group-title">单条制作</div>
+      <button class="nav-item" data-view="step1"><span class="nav-num">1</span><span>输入网址 / JSON</span></button>
+      <button class="nav-item" data-view="step2"><span class="nav-num">2</span><span>预览与修改</span></button>
+      <button class="nav-item" data-view="step3"><span class="nav-num">3</span><span>日志与 AI 求助</span></button>
+      <div class="nav-group-title" style="margin-top:10px">书源资产</div>
+      <button class="nav-item active" data-view="library"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg><span>源库管理</span><span class="nav-badge num" id="nav-lib-count">798</span></button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="status-card">
+        <div class="status-row"><span class="dot"></span>本机服务运行中</div>
+        <div class="status-meta">127.0.0.1:8765 · 仅本机</div>
+      </div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>书源傻瓜制作</span><span>/</span><strong id="crumb-title">源库管理</strong></div>
+      <div class="topbar-right">
+        <span class="last-sync" id="top-last-check">最近校验 2026-12-27 21:36</span>
+        <span class="proto-pill">高保真设计原型</span>
+      </div>
+    </header>
+    <div class="privacy-bar">
+      <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span><strong>脱敏提醒</strong>：请勿填入个人 Cookie、登录态、GitHub PAT 或付费账号；输出自动脱敏（fail-closed），软失败绝不自动禁用任何书源。</span>
+    </div>
+    <div class="content">
+
+      <!-- VIEW: LIBRARY -->
+      <section class="view active" id="view-library">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">源库管理</h1>
+            <p class="page-desc">抓取或粘贴的书源只入库不导出；校验成功自动记录时间，规则变更自动失效。不会写入 sources/*.json。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="btn-refresh"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>刷新</button>
+            <button class="btn primary" id="btn-import"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>导入书源</button>
+          </div>
+        </div>
+
+        <div class="stats" id="stats-row">
+          <button class="stat clickable" data-stat="all"><div class="stat-label">源库总数</div><div class="stat-val num" id="st-total">798</div><div class="stat-foot">点此查看全部</div></button>
+          <button class="stat clickable" data-stat="success"><div class="stat-label">已校验成功</div><div class="stat-val num ok" id="st-success">154</div><div class="stat-foot">成功时间非空 · 绿色显示</div></button>
+          <button class="stat clickable" data-stat="due3"><div class="stat-label" id="st-due-label">3 天前未成功</div><div class="stat-val num warn" id="st-due">708</div><div class="stat-foot" id="st-due-foot">与列头筛选口径一致</div></button>
+          <div class="stat"><div class="stat-label">最近校验</div><div class="stat-val" style="font-size:17px;padding-top:6px" id="st-last">2026-12-27 21:36</div><div class="stat-foot">本机 SQLite · 仅本机保存</div></div>
+        </div>
+
+        <div class="card toolbar">
+          <div class="tool-group">
+            <button class="btn" id="btn-validate-all"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>校验全部</button>
+            <button class="btn" id="btn-validate-due">校验窗口内未成功 <span class="tag info num" id="days-tag">3 天</span></button>
+            <button class="btn" id="btn-validate-selected">校验选中 <span class="num" id="vsel-n">(0)</span></button>
+            <span class="tool-sep"></span>
+            <button class="btn" id="btn-export-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>导出已校验成功</button>
+            <button class="btn" id="btn-export-selected">导出选中 <span class="num" id="esel-n">(0)</span></button>
+          </div>
+          <div class="tool-group">
+            <button class="btn ghost" id="btn-select-all">全选当前筛选</button>
+            <button class="btn ghost" id="btn-clear-sel">清空选择</button>
+            <button class="btn danger" id="btn-delete-selected">删除选中 <span class="num" id="dsel-n">(0)</span></button>
+            <button class="btn ghost" id="btn-reset-width" title="恢复默认列宽"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>重置列宽</button>
+          </div>
+        </div>
+
+        <div class="card progress-banner hidden" id="progress-banner">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          <div style="min-width:210px"><strong id="progress-label">批量校验中…</strong><div class="hint" id="progress-meta" style="color:#4338ca">礼貌限频 1s/根域，可能需数分钟</div></div>
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+          <span class="num" id="progress-num" style="font-weight:600">0 / 0</span>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-head">
+            <div class="table-head-left">
+              <span class="table-title">书源列表</span>
+              <span class="filter-chip hidden" id="filter-chip"><span id="filter-chip-text"></span><button id="chip-clear" title="清除筛选"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></span>
+            </div>
+            <div class="counts">已选 <b class="sel num" id="cnt-sel">0</b><span class="divider">/</span>当前筛选 <b class="num" id="cnt-filtered">798</b><span class="divider">/</span>共 <b class="num" id="cnt-total">798</b> 条</div>
+          </div>
+          <div class="table-scroll" id="table-scroll">
+            <table class="lib" id="lib-table">
+              <colgroup id="lib-cols"></colgroup>
+              <thead><tr id="lib-thead"></tr></thead>
+              <tbody id="lib-tbody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span>拖动表头右缘调整列宽，宽度自动保存至本机；勾选集合在筛选切换时保留</span>
+            <span>成功时间列头筛选与统计口径一致 · 表格可横向滚动</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: STEP 1 -->
+      <section class="view" id="view-step1">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 输入</h1><p class="page-desc">给一个网址、页面 HTML 或单条书源 JSON，自动生成可编辑草稿。</p></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node active"><span class="step-circle">1</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">2</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="wizard-grid">
+          <div class="card card-pad">
+            <div class="seg" id="s1-modes">
+              <button class="active" data-mode="url">网页 URL</button>
+              <button data-mode="html">粘贴 HTML</button>
+              <button data-mode="source">单条书源 JSON</button>
+            </div>
+            <div id="s1-url">
+              <label class="field-label" for="s1-url-input">站点页面地址</label>
+              <input id="s1-url-input" type="url" value="https://m.jjwxc.net/free" placeholder="https://m.jjwxc.net/free">
+              <p class="hint" style="margin-top:7px">仅解析静态 HTML；遇到 JS 动态渲染会给出可编辑草稿与中文原因，不会空白。</p>
+              <div style="margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <span class="hint">示例：</span>
+                <button class="tag info" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://m.jjwxc.net/free'">晋江文学城手机版</button>
+                <button class="tag" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://www.qidian.com'">起点中文网</button>
+              </div>
+            </div>
+            <div id="s1-html" class="hidden">
+              <label class="field-label">HTML 内容</label>
+              <textarea rows="8" style="width:100%" placeholder="粘贴站点页面 HTML（≤2MB）"></textarea>
+            </div>
+            <div id="s1-source" class="hidden">
+              <label class="field-label">单条书源 JSON</label>
+              <textarea rows="10" style="width:100%;font-family:var(--mono)" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;margin-top:18px">
+              <button class="btn primary" id="s1-submit">开始提取 / 提交解析 →</button>
+              <span class="hint">提取后仅进入预览，不会直接入库或导出</span>
+            </div>
+          </div>
+          <div>
+            <div class="card card-pad" style="margin-bottom:12px">
+              <div class="tag ok" style="margin-bottom:9px">站点模板已命中</div>
+              <div style="font-weight:650;font-size:13px">晋江文学城手机版</div>
+              <p class="hint" style="margin-top:5px">使用已验证规则预填搜索 / 发现 / 详情 / 目录 / 正文；可用「通用提取」回退。</p>
+            </div>
+            <div class="card card-pad">
+              <div style="font-weight:650;font-size:13px">只想管理已有书源？</div>
+              <p class="hint" style="margin-top:5px">798 条本地书源已预置在源库，支持批量校验、筛选与导出。</p>
+              <button class="btn sm" style="margin-top:10px" onclick="showView('library')">前往源库管理 →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: STEP 2 -->
+      <section class="view" id="view-step2">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 预览与修改</h1><p class="page-desc">检查草稿字段与规则，表单或 JSON 两种编辑方式实时同步。</p></div>
+          <div class="page-actions"><button class="btn" onclick="showView('step1')">← 返回输入</button></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node done"><span class="step-circle">✓</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node active"><span class="step-circle">2</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="callout"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span>命中站点模板「晋江文学城手机版」：已按 BookSource 契约展开 <strong>全部 8 个分区、86 个字段</strong>（含搜索 / 详情 / 目录 / 正文 / 发现 / 评论规则与登录、请求头、JS 扩展）；未填项留空，可直接补全。</span></div>
+        <div class="wizard-grid">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 16px;flex-wrap:wrap;gap:8px">
+              <div class="seg" id="s2-tabs" style="margin:8px 0"><button class="active" data-tab="form">表单编辑（全部字段）</button><button data-tab="json">JSON 编辑（双向同步）</button></div>
+              <span class="hint">修改规则会使该源的「成功时间」失效</span>
+            </div>
+            <div class="card-pad" id="s2-form-pane">
+              <div class="s0-bar" id="s0-bar"></div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+                <input type="text" id="s2-filter" placeholder="搜索字段中文名或 JSON 键（如 chapterList、header、{{key}}）" style="flex:1;min-width:230px">
+                <button class="btn sm" id="s2-expand-all">全部展开</button>
+                <button class="btn sm" id="s2-collapse-all">全部收起</button>
+                <span class="hint" id="s2-field-count"></span>
+              </div>
+              <div id="s2-sections"></div>
+            </div>
+            <div class="card-pad hidden" id="s2-json-pane">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                <span class="hint">完整书源 JSON（仅导出已填字段；支持粘贴 AI 返回 JSON 并回填表单）</span>
+                <div><button class="btn sm" id="s2-json-from-form">从表单同步</button> <button class="btn sm primary" id="s2-json-apply">应用 JSON 到表单</button></div>
+              </div>
+              <textarea id="s2-json-editor" rows="24" style="width:100%;font-family:var(--mono);font-size:11.5px" spellcheck="false"></textarea>
+            </div>
+            <div style="border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="btn primary" id="s2-submit">一键提交校验 →</button>
+              <button class="btn" id="s2-paste-ai">粘贴 AI 返回 JSON</button>
+              <span class="hint" id="s2-dirty-hint">提交后进入逐环节日志与 AI 求助面板</span>
+            </div>
+          </div>
+          <div class="card card-pad outline">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">规则分区导航</div>
+            <div id="s2-outline-list"></div>
+            <div class="hint" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">带 <span class="req">*</span> 为 S0 必填，<span class="adv">建议</span> 为契约建议项；其余全部规则选项均可直接编辑，留空即不写入 JSON。</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: STEP 3 -->
+      <section class="view" id="view-step3">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 日志与 AI 求助</h1><p class="page-desc">三态结论、五列矩阵、逐环节脱敏日志与一键复制的 AI 求助 prompt。</p></div>
+          <div class="page-actions"><button class="btn" onclick="showView('step2')">← 返回修改</button><button class="btn" onclick="toast('原型演示：已重新提交校验')">重新校验</button><button class="btn primary" onclick="toast('已导出单条书源 JSON','ok')">导出单条 JSON</button></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node done"><span class="step-circle">✓</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node done"><span class="step-circle">✓</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node active"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="verdict-hero">
+          <div class="verdict-main">
+            <div class="verdict-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div>
+              <div class="verdict-title">ENABLE · valid</div>
+              <div class="verdict-desc">搜索 / 发现 / 详情 / 目录 / 正文五列全通，可直接导入 KUreader 客户端；软失败不会自动禁用。</div>
+              <div class="verdict-meta">校验时间 2026-12-27 21:58:12 ｜ 耗时 3.6s ｜ 正文 2753 字 ｜ 沙箱事件 0</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="tag ok">五列 5/5 通过</span><span class="tag">酷阅分组：无</span><span class="tag info">脱敏已通过</span></div>
+        </div>
+        <div class="matrix">
+          <div class="matrix-card"><div class="matrix-top"><span>搜索</span><span class="matrix-status">● 通过</span></div><div class="matrix-meta">128ms · bookList 命中 10</div></div>
+          <div class="matrix-card"><div class="matrix-top"><span>发现</span><span class="matrix-status">● 通过</span></div><div class="matrix-meta">342ms · @js: 沙箱求值</div></div>
+          <div class="matrix-card"><div class="matrix-top"><span>详情</span><span class="matrix-status">● 通过</span></div><div class="matrix-meta">96ms · 书名/作者命中</div></div>
+          <div class="matrix-card"><div class="matrix-top"><span>目录</span><span class="matrix-status">● 通过</span></div><div class="matrix-meta">88ms · 章节 82 条</div></div>
+          <div class="matrix-card"><div class="matrix-top"><span>正文</span><span class="matrix-status">● 通过</span></div><div class="matrix-meta">210ms · 2753 字</div></div>
+        </div>
+        <div class="card card-pad" style="margin-bottom:16px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><strong style="font-size:13px">逐环节日志（脱敏）</strong><div><button class="btn sm" onclick="toast('已复制脱敏日志','ok')">复制日志</button> <button class="btn sm" onclick="toast('已下载 log.md','ok')">下载 log.md</button></div></div>
+          <div class="code-block">[S0] 契约字段检查通过 · bookSourceType=0
+[S1] 礼貌层请求 https://m.jjwxc.net/free → 200 (1.2KB/s, 1s 限频)
+[S2] 命中站点模板 jjwxc-mobile
+[S3] 搜索五列矩阵：bookList=10, name=10, bookUrl=10 → PASS
+[S4] 发现页 @js: 在只读 node:vm 沙箱求值，java.getElement 命中「桥头楼上」 → PASS
+[S5] 详情 / 目录 / 正文：章节 82，正文 2753 字 → PASS
+[SEC] 脱敏断言通过（Cookie/Token/PAT 0 残留）· 沙箱联网拦截 0</div>
+        </div>
+        <div class="card card-pad" style="margin-bottom:16px;border:1.5px solid var(--primary-line);background:linear-gradient(180deg,#f9faff,#fff)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <strong style="font-size:13.5px;color:var(--primary)">AI 求助 prompt · 一键复制给 Agent</strong>
+            <div style="display:flex;gap:12px;align-items:center;font-size:12px">
+              <label><input type="checkbox" checked> 完整脱敏 JSON</label>
+              <label><input type="checkbox"> 仅规则字段</label>
+              <input type="text" style="width:220px" placeholder="我想改什么（可选）">
+            </div>
+          </div>
+          <textarea rows="7" readonly style="width:100%;margin-top:10px;font-family:var(--mono);font-size:11.5px"># 书源规则修复求助（已脱敏）
+目标：搜索结果书名正常，但目录页规则未命中
+站点：晋江文学城（手机版） https://m.jjwxc.net
+当前规则：{"ruleToc":{"chapterList":".chapterlist li a"}}
+五列诊断：搜索 PASS / 发现 PASS / 详情 PASS / 目录 FAIL / 正文 SKIP
+日志：[S5] chapterList 选择器返回 0 个节点，疑似 class 变更
+请给出最小修改的 ruleToc JSON，不要包含任何凭据信息。</textarea>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn primary" onclick="toast('已复制 AI 求助 prompt，可直接粘贴给 Agent','ok')">一键复制给 AI</button><button class="btn" onclick="toast('已全选文本')">全选文本</button><button class="btn" onclick="toast('已下载 prompt.md','ok')">下载 .md</button></div>
+        </div>
+        <div class="card card-pad">
+          <strong style="font-size:13px">客户端实测证据登记（可选）</strong>
+          <p class="hint" style="margin:5px 0 12px">在 KUreader 实测后登记摘要，仅作 REVIEW → ENABLE 的人工确认证据；不会自动禁用或伪造 verdict。</p>
+          <div class="form-grid">
+            <div class="form-field"><label>客户端</label><input type="text" value="KUreader"></div>
+            <div class="form-field"><label>实测结果</label><select><option>通过 pass</option><option>失败 fail</option></select></div>
+            <div class="form-field"><label>确认人</label><input type="text" placeholder="维护者昵称"></div>
+            <div class="form-field"><label>实测摘要（勿填 Cookie / Token）</label><input type="text" placeholder="搜索/详情/目录/正文实测通过"></div>
+          </div>
+          <button class="btn" style="margin-top:12px" onclick="toast('已登记实测证据；人工 --confirm 后才可升级','ok')">登记证据</button>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- 列头筛选浮层 -->
+<div class="popover hidden" id="filter-pop">
+  <div class="pop-title">成功时间筛选</div>
+  <div id="filter-options"></div>
+  <div class="pop-divider"></div>
+  <div class="pop-note">N 天前未成功 = 成功时间为空，或早于当前时间减去 N 天；与源库统计口径一致。</div>
+</div>
+
+<!-- 详情抽屉 -->
+<div class="mask" id="drawer-mask"></div>
+<aside class="drawer" id="detail-drawer">
+  <div class="drawer-head">
+    <div><h2 class="drawer-title" id="drawer-name">书源详情</h2><div class="drawer-sub" id="drawer-sub"></div></div>
+    <button class="btn icon-only ghost" id="drawer-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="drawer-tabs" id="drawer-tabs">
+    <button class="tab active" data-tab="overview">概览</button>
+    <button class="tab" data-tab="log">日志 log.md</button>
+    <button class="tab" data-tab="prompt">AI Prompt</button>
+    <button class="tab" data-tab="json">书源 JSON</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+  <div class="drawer-foot"><button class="btn" onclick="toast('已导出单条书源 JSON','ok')">导出单条 JSON</button><button class="btn primary" id="drawer-done">关闭</button></div>
+</aside>
+
+<!-- 导入弹窗 -->
+<div class="modal" id="import-modal">
+  <div class="modal-head"><h2 class="modal-title">导入书源（只入库，不导出）</h2><button class="btn icon-only ghost" id="import-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div class="seg" id="import-modes"><button class="active" data-mode="url">网页 URL</button><button data-mode="html">粘贴 HTML</button><button data-mode="source">粘贴单条书源 JSON</button></div>
+    <div id="imp-url"><label class="field-label">站点页面地址</label><input type="url" style="width:100%" value="https://m.jjwxc.net/free"></div>
+    <div id="imp-html" class="hidden"><label class="field-label">HTML 内容</label><textarea rows="6" style="width:100%" placeholder="粘贴站点页面 HTML"></textarea></div>
+    <div id="imp-source" class="hidden"><label class="field-label">单条书源 JSON</label><textarea rows="7" style="width:100%;font-family:var(--mono)" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea></div>
+    <div class="callout warn" style="margin:14px 0 0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>入库不会自动导出，也不会修改 sources/*.json；元数据脱敏 fail-closed。</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" id="import-cancel">取消</button><button class="btn primary" id="import-submit">抓取入库</button></div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="modal" id="delete-modal">
+  <div class="modal-head"><h2 class="modal-title">确认删除选中书源</h2><button class="btn icon-only ghost" id="delete-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div class="callout warn" style="margin:0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span id="delete-text">将从本机源库删除选中的书源，操作不可撤销；不会改动 sources/*.json。</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" id="delete-cancel">取消</button><button class="btn danger" id="delete-confirm">确认删除</button></div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<script>
+'use strict';
+const ICONS = {
+  filter: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  db: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  empty: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'
+};
+const $ = (id) => document.getElementById(id);
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = (kind === 'ok' ? ICONS.check : '') + '<span>' + esc(msg) + '</span>';
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+function fmt(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '—'; }
+function fmtShort(s) { return s ? String(s).replace('T', ' ').slice(5, 16) : '—'; }
+
+const COLS = [
+  { key: 'check', label: '', w: 40, min: 40, fixed: true },
+  { key: 'id', label: 'ID', w: 60, min: 60 },
+  { key: 'name', label: '名称', w: 160, min: 60 },
+  { key: 'group_name', label: '分组（可改）', w: 160, min: 60 },
+  { key: 'type_label', label: '源类型', w: 80, min: 60 },
+  { key: 'error_label', label: '失败类型', w: 140, min: 60 },
+  { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
+  { key: 'last_checked_at', label: '最近校验', w: 150, min: 60 },
+  { key: 'last_validated_at', label: '成功时间', w: 170, min: 60, filter: true },
+  { key: 'action', label: '操作', w: 80, min: 60 }
+];
+const WIDTH_KEY = 'ku-sources.lib.colWidths.v2';
+let widths = {};
+try { widths = JSON.parse(localStorage.getItem(WIDTH_KEY) || '{}'); } catch (_) { widths = {}; }
+COLS.forEach((c) => { if (typeof widths[c.key] !== 'number' || widths[c.key] < c.min) widths[c.key] = c.w; });
+
+function mulberry32(a) { return function() { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = mulberry32(20261227);
+const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+const BASE = ['画本阅读','笔趣阁','顶点小说','晋江文学城','番茄小说','起点中文网','七猫小说','书趣阁','新笔趣阁','铅笔小说','飘天文学','八一中文网','5200小说','UU看书','69书吧','全本小说网','海棠文学','长佩文学','书耽网','漫画DB','拷贝漫画','包子漫画','古风漫画','快看漫画','腾讯动漫','哔哩哔哩漫画','动漫之家','听书阁','喜马拉雅','懒人听书','蜻蜓FM','猫耳FM','书海阁','小说阅读网','纵横中文网','17K小说网','创世中文网','云起书院','潇湘书院','红袖添香','塔读文学','掌阅','咪咕阅读','网易云阅读','微信读书','QQ阅读','知音漫客','墨墨言情','三四中文','爱下电子书','基准小说','搜书大师','笔尖小说','种子小说','天天小说','追书神器','九淘小说','米读小说'];
+const DOMAINS = ['ihuaben.com','biquge.tw','qidian.com','jjwxc.net','fanqienovel.com','qimao.com','shuku.cc','xxbiquge.com','5200.org','69shuba.com','uukanshu.com','biquge.info','manhuadb.com','copycomic.com','kuaikanmanhua.com','ac.qq.com','m.bilibili.com','manhua.dmzj.com','ximalaya.com','lazyshuo.com'];
+const GROUPS = ['综合书源','成人向','笔趣阁','漫画','正版书城','女频言情','有声','综合小说,综合书源','免费小说','轻小说','出版','搜索目录失效'];
+const TYPES = [[0,'小说',668],[2,'漫画',84],[3,'文件',25],[1,'音频',14],[4,'视频',6],[8,'类型8',1]];
+const ERRORS = [
+  ['未确认','NOT_CONFIRMED',146,'REVIEW'],['未校验','UNVALIDATED',140,null],['需客户端实测','NEEDS_CLIENT_TEST',119,'REVIEW'],
+  ['无法连接','CONNECT_FAILED',59,'QUARANTINE'],['规则未命中','RULE_MISS',55,'REVIEW'],['需登录/鉴权','AUTH_REQUIRED',30,'REVIEW'],
+  ['结构无效','INVALID_STRUCTURE',26,'QUARANTINE'],['需实测','NEEDS_TEST',25,'REVIEW'],['规则失配','RULE_MISMATCH',22,'REVIEW'],
+  ['读取超时','TIMEOUT',20,'REVIEW'],['部分链路失败','PARTIAL_CHAIN',2,'REVIEW']
+];
+const NOW = Date.parse('2026-12-27T14:00:00Z');
+const HOUR = 3600000;
+function buildItems() {
+  const typePool = [];
+  TYPES.forEach(([code, label, n]) => { for (let i = 0; i < n; i++) typePool.push([code, label]); });
+  const errPool = [];
+  ERRORS.forEach(([label, type, n, disp]) => { for (let i = 0; i < n; i++) errPool.push([label, type, disp]); });
+  for (let i = typePool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [typePool[i], typePool[j]] = [typePool[j], typePool[i]]; }
+  for (let i = errPool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [errPool[i], errPool[j]] = [errPool[j], errPool[i]]; }
+  const items = [];
+  let okRank = 0, errIdx = 0;
+  for (let i = 0; i < 798; i++) {
+    const [code, typeLabel] = typePool[i];
+    const ok = ((i * 137) % 798) < 154;
+    const [errLabel, errType, disp] = ok ? ['—', null, 'ENABLE'] : (errPool[errIdx++] || ['未校验', 'UNVALIDATED', null]);
+    const name = BASE[i % BASE.length] + (i >= BASE.length ? ' ' + (Math.floor(i / BASE.length) + 1) : '');
+    const host = DOMAINS[(i * 7 + Math.floor(i / 13)) % DOMAINS.length];
+    const url = 'https://' + (i % 3 === 0 ? 'm.' : '') + host + (i % 5 === 0 ? '/free' : i % 7 === 0 ? '/search' : '');
+    let lastValidated = null;
+    if (ok) {
+      let ago;
+      if (okRank < 90) ago = (1 + rnd() * 70) * HOUR;
+      else if (okRank < 130) ago = (74 + rnd() * 92) * HOUR;
+      else if (okRank < 146) ago = (8 + rnd() * 21) * 24 * HOUR;
+      else ago = (31 + rnd() * 60) * 24 * HOUR;
+      okRank++;
+      lastValidated = new Date(NOW - ago).toISOString();
+    }
+    const lastChecked = lastValidated || (errLabel === '未校验' ? null : new Date(NOW - (0.2 + rnd() * 20) * HOUR).toISOString());
+    items.push({
+      id: i + 1, name, url, type: code, type_label: typeLabel,
+      group_name: pick(GROUPS), identity_key: url + '|' + code,
+      origin: i % 4 === 0 ? 'web:import' : 'import:full-670-normalized.json',
+      notes: '', template: i % 17 === 0 ? 'jjwxc-mobile' : '',
+      created_at: new Date(NOW - 40 * 24 * HOUR).toISOString(), updated_at: lastChecked,
+      last_checked_at: lastChecked, last_validated_at: lastValidated,
+      verdict: ok ? 'valid' : 'unknown', disposition: ok ? 'ENABLE' : disp,
+      all_four_pass: false, successful: ok, error_type: ok ? null : errType, error_label: ok ? '—' : errLabel
+    });
+  }
+  return items;
+}
+let items = buildItems();
+let filter = 'all';
+let days = 3;
+const selected = new Set();
+let currentDetailId = null;
+let detailTab = 'overview';
+let validating = false;
+
+function dueCutoff(d) { return NOW - d * 86400000; }
+function isDue(item, d) { return item.last_validated_at === null || Date.parse(item.last_validated_at) < dueCutoff(d); }
+function filtered() {
+  if (filter === 'all') return items;
+  if (filter === 'success') return items.filter((x) => x.successful === true);
+  if (filter === 'null') return items.filter((x) => x.last_validated_at === null);
+  const d = Number(filter.slice(3));
+  return items.filter((x) => isDue(x, d));
+}
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'success', label: '已成功' },
+  { key: 'null', label: '未校验成功（成功时间为空）' },
+  { key: 'due3', label: '3 天前未成功' },
+  { key: 'due7', label: '7 天前未成功' },
+  { key: 'due30', label: '30 天前未成功' }
+];
+function filterCount(key) {
+  if (key === 'all') return items.length;
+  if (key === 'success') return items.filter((x) => x.successful === true).length;
+  if (key === 'null') return items.filter((x) => x.last_validated_at === null).length;
+  return items.filter((x) => isDue(x, Number(key.slice(3)))).length;
+}
+function activeDays() { return filter.startsWith('due') ? Number(filter.slice(3)) : days; }
+
+function renderHead() {
+  $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + widths[c.key] + 'px">').join('');
+  $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
+  const all = filtered();
+  const allSel = all.length > 0 && all.every((x) => selected.has(x.id));
+  const activeFilter = filter !== 'all';
+  $('lib-thead').innerHTML = COLS.map((c) => {
+    let inner;
+    if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前筛选结果"></div>';
+    else if (c.filter) {
+      const label = FILTERS.find((f) => f.key === filter).label.replace('（成功时间为空）', '');
+      inner = '<div class="th-inner"><span class="th-label">成功时间</span><button class="filter-btn ' + (activeFilter ? 'active' : '') + '" id="filter-btn" title="按成功时间筛选">' + ICONS.filter + '</button></div>'
+        + (activeFilter ? '<span class="th-badge">' + esc(label) + '</span>' : '');
+    } else inner = '<div class="th-inner"><span class="th-label">' + esc(c.label) + '</span></div>';
+    return '<th style="width:' + widths[c.key] + 'px">' + inner + (c.fixed ? '' : '<span class="col-resizer" data-col="' + c.key + '" title="拖动调整列宽"></span>') + '</th>';
+  }).join('');
+  const ca = $('check-all');
+  ca.indeterminate = !allSel && all.some((x) => selected.has(x.id));
+  ca.addEventListener('change', (e) => {
+    all.forEach((x) => { if (e.target.checked) selected.add(x.id); else selected.delete(x.id); });
+    renderAll();
+  });
+  const fb = $('filter-btn');
+  if (fb) fb.addEventListener('click', (e) => { e.stopPropagation(); openFilterPopover(fb); });
+  document.querySelectorAll('.col-resizer').forEach(bindResize);
+}
+
+function renderBody() {
+  const rows = filtered();
+  if (!rows.length) {
+    $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换「成功时间」列头筛选条件，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
+    $('empty-clear').addEventListener('click', () => setFilter('all'));
+    return;
+  }
+  $('lib-tbody').innerHTML = rows.map((r) => {
+    const errCls = r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : '');
+    const errText = r.successful ? '—' : esc(r.error_label || '—');
+    return '<tr class="' + (selected.has(r.id) ? 'selected' : '') + '" data-id="' + r.id + '">' +
+      '<td style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" ' + (selected.has(r.id) ? 'checked' : '') + '></td>' +
+      '<td class="id-cell">' + r.id + '</td>' +
+      '<td><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
+      '<td><input class="group-input" data-id="' + r.id + '" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="修改后按 Enter 保存，不影响成功时间"></td>' +
+      '<td><span class="tag">' + esc(r.type_label) + '</span></td>' +
+      '<td><span class="tag ' + errCls + '" title="' + esc(r.error_type || '') + '">' + errText + '</span></td>' +
+      '<td><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
+      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + '</td>' +
+      '<td>' + (r.last_validated_at
+        ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
+        : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
+      '<td><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button></td>' +
+    '</tr>';
+  }).join('');
+  document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
+    const id = Number(box.value);
+    if (box.checked) selected.add(id); else selected.delete(id);
+    renderAll();
+  }));
+  document.querySelectorAll('.group-input').forEach((inp) => {
+    inp.addEventListener('change', () => saveGroup(inp));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inp.blur();
+      if (e.key === 'Escape') { inp.value = items.find((x) => x.id === Number(inp.dataset.id)).group_name || ''; inp.blur(); }
+    });
+  });
+  document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', () => openDetail(Number(btn.dataset.id))));
+}
+function saveGroup(inp) {
+  const id = Number(inp.dataset.id);
+  const item = items.find((x) => x.id === id);
+  if (!item) return;
+  item.group_name = inp.value.trim();
+  toast('✓ 已保存 #' + id + ' 分组「' + (item.group_name || '空') + '」，成功时间未变动', 'ok');
+}
+function renderStats() {
+  const total = items.length;
+  const ok = items.filter((x) => x.successful === true).length;
+  const d = activeDays();
+  const due = items.filter((x) => isDue(x, d)).length;
+  const last = items.reduce((m, x) => (x.last_checked_at && x.last_checked_at > m ? x.last_checked_at : m), '');
+  $('st-total').textContent = total;
+  $('st-success').textContent = ok;
+  $('st-due-label').textContent = d + ' 天前未成功';
+  $('st-due').textContent = due;
+  $('st-due-foot').textContent = '对应统计 days=' + d;
+  $('st-last').textContent = fmt(last).slice(0, 16);
+  $('top-last-check').textContent = '最近校验 ' + fmt(last).slice(0, 16);
+  $('nav-lib-count').textContent = total;
+  $('days-tag').textContent = d + ' 天';
+  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filter === b.dataset.stat));
+}
+function renderCounts() {
+  const f = filtered().length;
+  $('cnt-sel').textContent = selected.size;
+  $('cnt-filtered').textContent = f;
+  $('cnt-total').textContent = items.length;
+  $('vsel-n').textContent = '(' + selected.size + ')';
+  $('esel-n').textContent = '(' + selected.size + ')';
+  $('dsel-n').textContent = '(' + selected.size + ')';
+  const noSel = selected.size === 0;
+  ['btn-validate-selected','btn-export-selected','btn-delete-selected'].forEach((id) => {
+    $(id).disabled = noSel || validating;
+    $(id).title = noSel ? '请先勾选书源' : '';
+  });
+  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh'].forEach((id) => { $(id).disabled = validating; });
+  const chip = $('filter-chip');
+  chip.classList.toggle('hidden', filter === 'all');
+  $('filter-chip-text').textContent = '筛选：' + FILTERS.find((x) => x.key === filter).label;
+}
+function renderAll() { renderHead(); renderBody(); renderStats(); renderCounts(); }
+function setFilter(key) { filter = key; if (key.startsWith('due')) days = Number(key.slice(3)); renderAll(); closePopover(); }
+function openFilterPopover(anchor) {
+  const pop = $('filter-pop');
+  $('filter-options').innerHTML = FILTERS.map((f) => {
+    const active = filter === f.key;
+    return '<button class="pop-opt ' + (active ? 'active' : '') + '" data-key="' + f.key + '"><span class="pop-radio"></span><span>' + esc(f.label) + '</span><span class="pop-count num">' + filterCount(f.key) + '</span></button>';
+  }).join('');
+  pop.querySelectorAll('.pop-opt').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.key)));
+  pop.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.min(window.innerWidth - 300, Math.max(10, r.right - 288)) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 310, r.bottom + 8) + 'px';
+}
+function closePopover() { $('filter-pop').classList.add('hidden'); }
+document.addEventListener('click', (e) => {
+  if (!$('filter-pop').contains(e.target) && !e.target.closest('#filter-btn')) closePopover();
+});
+$('table-scroll').addEventListener('scroll', closePopover);
+$('chip-clear').addEventListener('click', () => setFilter('all'));
+document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.stat)));
+
+function bindResize(el) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const key = el.dataset.col;
+    const col = COLS.find((c) => c.key === key);
+    const startX = e.clientX, startW = widths[key];
+    el.classList.add('dragging');
+    const onMove = (ev) => {
+      widths[key] = Math.max(col.min, startW + ev.clientX - startX);
+      $('lib-cols').querySelectorAll('col')[COLS.indexOf(col)].style.width = widths[key] + 'px';
+      $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
+    };
+    const onUp = () => {
+      el.classList.remove('dragging');
+      try { localStorage.setItem(WIDTH_KEY, JSON.stringify(widths)); } catch (_) {}
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      toast('列宽已保存', 'ok');
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+}
+$('btn-reset-width').addEventListener('click', () => {
+  COLS.forEach((c) => { widths[c.key] = c.w; });
+  try { localStorage.removeItem(WIDTH_KEY); } catch (_) {}
+  renderHead();
+  toast('已恢复默认列宽', 'ok');
+});
+
+$('btn-select-all').addEventListener('click', () => { filtered().forEach((x) => selected.add(x.id)); renderAll(); toast('已全选当前筛选的 ' + filtered().length + ' 条书源'); });
+$('btn-clear-sel').addEventListener('click', () => { selected.clear(); renderAll(); });
+function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function toBookSource(x) {
+  return { bookSourceName: x.name, bookSourceUrl: x.url, bookSourceType: x.type, bookSourceGroup: x.group_name };
+}
+$('btn-export-success').addEventListener('click', () => {
+  const rows = items.filter((x) => x.successful).map(toBookSource);
+  download('sources-successful.json', JSON.stringify(rows, null, 2) + '\n');
+  toast('✓ 已导出 ' + rows.length + ' 条已校验成功书源', 'ok');
+});
+$('btn-export-selected').addEventListener('click', () => {
+  if (!selected.size) return toast('请先勾选要导出的书源', 'err');
+  const rows = items.filter((x) => selected.has(x.id)).map(toBookSource);
+  download('sources-selected.json', JSON.stringify(rows, null, 2) + '\n');
+  toast('✓ 已导出选中的 ' + rows.length + ' 条书源', 'ok');
+});
+
+function simulateValidate(scope) {
+  const targets = scope === 'all' ? items.slice() : scope === 'due' ? items.filter((x) => isDue(x, activeDays())) : items.filter((x) => selected.has(x.id));
+  if (!targets.length) return toast('当前范围没有需要校验的书源');
+  validating = true;
+  renderCounts();
+  $('progress-banner').classList.remove('hidden');
+  const total = targets.length;
+  let done = 0, okCnt = 0;
+  const started = Date.now();
+  const timer = setInterval(() => {
+    done = Math.min(total, done + Math.max(1, Math.ceil(total / 22)));
+    const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+    $('progress-label').textContent = (scope === 'selected' ? '校验选中' : scope === 'due' ? '校验窗口内未成功' : '校验全部') + '…（礼貌限频 1s/根域）';
+    $('progress-meta').textContent = '已用时 ' + elapsed + 's · 实际批量校验可能需数分钟；期间按钮禁用';
+    $('progress-fill').style.width = Math.round(done / total * 100) + '%';
+    $('progress-num').textContent = done + ' / ' + total;
+    if (done >= total) {
+      clearInterval(timer);
+      targets.forEach((x, idx) => {
+        x.last_checked_at = new Date(NOW).toISOString();
+        if (idx % 3 === 0) { x.last_validated_at = x.last_checked_at; x.successful = true; x.disposition = 'ENABLE'; x.verdict = 'valid'; x.error_type = null; x.error_label = '—'; okCnt++; }
+        else { x.last_validated_at = null; x.successful = false; x.disposition = 'REVIEW'; x.error_type = 'NEEDS_CLIENT_TEST'; x.error_label = '需客户端实测'; }
+      });
+      validating = false;
+      $('progress-banner').classList.add('hidden');
+      renderAll();
+      toast('✓ 校验 ' + total + ' 条，成功 ' + okCnt + ' 条；成功时间已自动记录', 'ok');
+    }
+  }, 100);
+}
+$('btn-validate-all').addEventListener('click', () => simulateValidate('all'));
+$('btn-validate-due').addEventListener('click', () => simulateValidate('due'));
+$('btn-validate-selected').addEventListener('click', () => { if (!selected.size) return toast('请先勾选要校验的书源', 'err'); simulateValidate('selected'); });
+$('btn-refresh').addEventListener('click', () => { renderAll(); toast('已刷新源库统计与表格', 'ok'); });
+
+function closeModals() { $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open'); $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open'); }
+$('btn-delete-selected').addEventListener('click', () => {
+  if (!selected.size) return toast('请先勾选要删除的书源', 'err');
+  $('delete-text').innerHTML = '将从本机源库删除选中的 <strong>' + selected.size + '</strong> 条书源，操作不可撤销；<strong>不会改动 sources/*.json</strong>。';
+  $('drawer-mask').classList.add('open'); $('delete-modal').classList.add('open');
+});
+$('delete-close').addEventListener('click', closeModals);
+$('delete-cancel').addEventListener('click', closeModals);
+$('delete-confirm').addEventListener('click', () => {
+  const n = selected.size;
+  items = items.filter((x) => !selected.has(x.id));
+  selected.clear(); closeModals(); renderAll();
+  toast('✓ 已删除 ' + n + ' 条，sources/*.json 未改动', 'ok');
+});
+
+// 详情抽屉
+function openDetail(id) {
+  const x = items.find((v) => v.id === id);
+  if (!x) return;
+  currentDetailId = id; detailTab = 'overview';
+  $('drawer-name').textContent = x.name;
+  $('drawer-sub').innerHTML = '<span class="tag">#' + x.id + '</span><span class="tag ' + (x.successful ? 'ok' : x.disposition === 'QUARANTINE' ? 'danger' : x.disposition === 'REVIEW' ? 'warn' : '') + '">' + esc(x.successful ? '已成功 · ENABLE' : (x.disposition || '未校验')) + '</span><span class="tag">' + esc(x.type_label) + '</span>';
+  document.querySelectorAll('#drawer-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === 'overview'));
+  renderDrawerBody();
+  $('drawer-mask').classList.add('open'); $('detail-drawer').classList.add('open');
+}
+function renderDrawerBody() {
+  const x = items.find((v) => v.id === currentDetailId);
+  if (!x) return;
+  if (detailTab === 'overview') {
+    $('drawer-body').innerHTML = '<dl class="kv">' +
+      '<dt>站点地址</dt><dd class="mono">' + esc(x.url) + '</dd>' +
+      '<dt>identity_key</dt><dd class="mono">' + esc(x.identity_key) + '</dd>' +
+      '<dt>分组</dt><dd>' + esc(x.group_name || '—') + '</dd>' +
+      '<dt>来源 / 模板</dt><dd>' + esc(x.origin) + (x.template ? ' · ' + esc(x.template) : '') + '</dd>' +
+      '<dt>最近校验</dt><dd>' + esc(fmt(x.last_checked_at)) + '</dd>' +
+      '<dt>成功时间</dt><dd>' + esc(fmt(x.last_validated_at)) + '</dd>' +
+      '<dt>verdict / disposition</dt><dd class="mono">' + esc(x.verdict) + ' / ' + esc(x.disposition || 'null') + '</dd>' +
+      '<dt>失败类型</dt><dd>' + esc(x.error_label) + (x.error_type ? ' <span class="tag">' + esc(x.error_type) + '</span>' : '') + '</dd>' +
+      '<dt>备注</dt><dd>' + esc(x.notes || '—') + '</dd></dl>' +
+      '<div class="callout">' + ICONS.shield + '<span>此面板显示脱敏后的元数据与逐环节证据；原始书源 JSON 内的站点 API 规则保持规范保真，不在此处展示凭据。</span></div>';
+  } else if (detailTab === 'log') {
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>逐环节日志（log.md）</strong><button class="btn sm" onclick="toast(\'已复制脱敏日志\',\'ok\')">复制</button></div><div class="code-block">[S0] 契约字段检查 · ' + esc(x.error_type || 'OK') + '\n[S1] 礼貌层请求 ' + esc(x.url) + ' → 单根域 1s 限频 / 2MB 上限\n[S3] 最近校验：' + esc(fmt(x.last_checked_at)) + '\n[S4] 成功时间：' + esc(fmt(x.last_validated_at)) + '\n[S5] 诊断标签：' + esc(x.error_label) + '\n[SEC] 脱敏 fail-closed 断言通过</div>';
+  } else if (detailTab === 'prompt') {
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>AI 求助 prompt（prompt.md）</strong><button class="btn sm" onclick="toast(\'已复制 AI 求助 prompt\',\'ok\')">一键复制</button></div><div class="code-block"># 书源规则修复求助（已脱敏）\n书源：' + esc(x.name) + ' (' + esc(x.url) + ')\n近期诊断：' + esc(x.error_label) + ' / ' + esc(x.error_type || 'NONE') + '\n请分析该源失败原因并给出最小规则修改，勿包含任何 Cookie / Token。</div>';
+  } else {
+    $('drawer-body').innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><strong>书源 JSON</strong><button class="btn sm" onclick="toast(\'已复制书源 JSON\',\'ok\')">复制</button></div><div class="code-block">' + esc(JSON.stringify(toBookSource(x), null, 2)) + '</div>';
+  }
+}
+document.querySelectorAll('#drawer-tabs .tab').forEach((t) => t.addEventListener('click', () => {
+  detailTab = t.dataset.tab;
+  document.querySelectorAll('#drawer-tabs .tab').forEach((v) => v.classList.toggle('active', v === t));
+  renderDrawerBody();
+}));
+$('drawer-close').addEventListener('click', closeModals);
+$('drawer-done').addEventListener('click', closeModals);
+$('drawer-mask').addEventListener('click', closeModals);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePopover(); closeModals(); } });
+
+// 导入弹窗
+$('btn-import').addEventListener('click', () => { $('drawer-mask').classList.add('open'); $('import-modal').classList.add('open'); });
+$('import-close').addEventListener('click', closeModals);
+$('import-cancel').addEventListener('click', closeModals);
+document.querySelectorAll('#import-modes button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#import-modes button').forEach((v) => v.classList.toggle('active', v === b));
+  ['url','html','source'].forEach((m) => $('imp-' + m).classList.toggle('hidden', m !== b.dataset.mode));
+}));
+$('import-submit').addEventListener('click', () => {
+  const mode = document.querySelector('#import-modes button.active').dataset.mode;
+  let name = '新导入书源', url = 'https://m.jjwxc.net/free';
+  if (mode === 'source') {
+    try { const s = JSON.parse($('imp-source').value); name = s.bookSourceName || name; url = s.bookSourceUrl || url; }
+    catch (_) { return toast('JSON 解析失败，请检查格式', 'err'); }
+  } else if (mode === 'url') { url = $('imp-url').value.trim() || url; name = url.replace(/^https?:\/\//, '').split('/')[0]; }
+  const id = Math.max(...items.map((x) => x.id)) + 1;
+  items.unshift({ id, name, url, type: 0, type_label: '小说', group_name: '', identity_key: url + '|0', origin: 'web:import', notes: '', template: '', created_at: new Date(NOW).toISOString(), updated_at: new Date(NOW).toISOString(), last_checked_at: null, last_validated_at: null, verdict: 'unknown', disposition: null, all_four_pass: false, successful: false, error_type: null, error_label: '未校验' });
+  selected.add(id); closeModals(); renderAll();
+  toast('✓ 已入库 #' + id + ' ' + name + '（只入库，不导出）', 'ok');
+});
+
+// 视图导航与向导交互
+const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };
+function showView(v) {
+  document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
+  $('crumb-title').textContent = VIEW_TITLES[v];
+  closePopover();
+  window.scrollTo({ top: 0 });
+}
+document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+document.querySelectorAll('#s1-modes button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#s1-modes button').forEach((v) => v.classList.toggle('active', v === b));
+  ['url','html','source'].forEach((m) => $('s1-' + m).classList.toggle('hidden', m !== b.dataset.mode));
+}));
+$('s1-submit').addEventListener('click', () => showView('step2'));
+$('s2-submit').addEventListener('click', () => showView('step3'));
+// ===== 步骤 2：完整 BookSource 契约字段编辑器（8 个分区 / 80+ 字段） =====
+const F = (k, label, type = 'text', opt = {}) => Object.assign({ k, label, type }, opt);
+const FORM_SCHEMA = [
+  { id: 'base', title: '基础信息', key: '', desc: '身份标识、入口地址与全局开关', fields: [
+    F('bookSourceName', '书源名称', 'text', { req: 1, full: 1 }),
+    F('bookSourceUrl', '站点地址', 'text', { req: 1, full: 1, hint: '以 http:// 或 https:// 开头，作为 identity_key 组成部分' }),
+    F('bookSourceType', '书源类型', 'select', { req: 1, opts: [['0','0 小说'],['1','1 音频'],['2','2 漫画'],['3','3 文件'],['4','4 视频'],['8','8 其他']] }),
+    F('bookSourceGroup', '分组', 'text', { hint: '多个分组用英文逗号分隔' }),
+    F('bookSourceComment', '书源备注', 'text', { full: 1, hint: '仅说明，不参与规则求值' }),
+    F('searchUrl', '搜索入口 searchUrl', 'area', { full: 1, hint: '支持 {{key}} / {{page}} 与 ,{"charset":"gbk"} 选项' }),
+    F('exploreUrl', '发现入口 exploreUrl', 'area', { full: 1, hint: '可为 URL 或 JSON 分类数组（含 style）' }),
+    F('bookUrlPattern', '详情页 URL 正则', 'mono', { full: 1, hint: '用于识别书籍详情页链接' }),
+    F('weight', '权重 weight', 'num', { req: 1, hint: '契约必需数值，默认 0' }),
+    F('customOrder', '自定义排序 customOrder', 'num'),
+    F('lastUpdateTime', '更新时间戳 lastUpdateTime', 'num'),
+    F('respondTime', '响应耗时 respondTime', 'num'),
+    F('enabled', '启用该源 enabled', 'switch'),
+    F('enabledExplore', '启用发现页 enabledExplore', 'switch'),
+    F('enabledCookieJar', '启用 CookieJar', 'switch'),
+    F('eventListener', '事件监听 eventListener', 'switch'),
+    F('customButton', '自定义按钮 customButton', 'switch')
+  ]},
+  { id: 'search', title: '搜索规则', key: 'ruleSearch', desc: '搜索结果列表与字段映射', fields: [
+    F('bookList', '结果列表', 'mono', { req: 1, full: 1 }),
+    F('name', '书名', 'mono', { adv: 1 }),
+    F('bookUrl', '书籍链接', 'mono'),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('checkKeyWord', '关键词校验', 'mono', { adv: 1 }),
+    F('updateTime', '更新时间', 'mono', { adv: 1 }),
+    F('url', '搜索结果页地址', 'mono', { adv: 1 })
+  ]},
+  { id: 'book', title: '详情规则', key: 'ruleBookInfo', desc: '书籍详情页信息抽取', fields: [
+    F('name', '书名', 'mono', { adv: 1 }),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('tocUrl', '目录页地址', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('init', '初始化 JS', 'area', { full: 1, hint: '只读沙箱求值，联网脚本会被拦截' }),
+    F('canReName', '允许重命名 canReName', 'switch'),
+    F('downloadUrls', '下载链接', 'area', { full: 1 }),
+    F('updateTime', '更新时间', 'mono', { adv: 1 })
+  ]},
+  { id: 'toc', title: '目录规则', key: 'ruleToc', desc: '章节列表、翻页与 VIP 判定', fields: [
+    F('chapterList', '章节列表', 'mono', { req: 1, full: 1 }),
+    F('chapterName', '章节名称', 'mono'),
+    F('chapterUrl', '章节链接', 'mono'),
+    F('nextTocUrl', '目录下一页', 'mono'),
+    F('updateTime', '更新时间', 'mono'),
+    F('isVip', 'VIP 判定', 'mono'),
+    F('isVolume', '卷判定', 'mono'),
+    F('isPay', '付费判定', 'mono'),
+    F('preUpdateJs', '更新前 JS', 'area', { full: 1 }),
+    F('formatJs', '格式化 JS', 'area', { full: 1 })
+  ]},
+  { id: 'content', title: '正文规则', key: 'ruleContent', desc: '正文抽取、净化与图片处理', fields: [
+    F('content', '正文内容', 'mono', { req: 1, full: 1 }),
+    F('imageStyle', '图片样式', 'mono'),
+    F('themeAware', '主题感知 themeAware', 'switch'),
+    F('nextContentUrl', '下一章地址', 'mono', { full: 1 }),
+    F('replaceRegex', '正文替换正则', 'area', { full: 1, hint: '支持多行 replaceRegex / 替换规则' }),
+    F('sourceRegex', '源码替换正则', 'area', { full: 1 }),
+    F('webJs', '正文 Web JS', 'area', { full: 1 }),
+    F('title', '正文标题', 'mono'),
+    F('payAction', '付费动作', 'mono'),
+    F('imageDecode', '图片解码', 'area', { full: 1 }),
+    F('callBackJs', '回调 JS', 'area', { full: 1 })
+  ]},
+  { id: 'explore', title: '发现规则', key: 'ruleExplore', desc: '发现 / 分类页列表映射（enabledExplore=true 时生效）', fields: [
+    F('bookList', '发现列表', 'mono', { full: 1 }),
+    F('name', '书名', 'mono'),
+    F('bookUrl', '书籍链接', 'mono'),
+    F('author', '作者', 'mono'),
+    F('kind', '分类', 'mono'),
+    F('intro', '简介', 'mono'),
+    F('coverUrl', '封面', 'mono'),
+    F('wordCount', '字数', 'mono'),
+    F('lastChapter', '最新章节', 'mono'),
+    F('updateTime', '更新时间', 'mono', { adv: 1 })
+  ]},
+  { id: 'review', title: '评论规则', key: 'ruleReview', desc: '书评列表抽取（可选扩展）', fields: [
+    F('content', '评论对象 JSON', 'area', { full: 1, hint: 'bookSource 中 ruleReview 可为对象，留空则不写入' })
+  ]},
+  { id: 'advanced', title: '登录与高级', key: '', desc: '请求头、登录态、JS 库、并发与安全边界', fields: [
+    F('header', '请求头 header', 'area', { full: 1, hint: '切勿填入个人 Cookie / Token；输出自动脱敏 fail-closed' }),
+    F('loginUrl', '登录地址 loginUrl', 'area', { full: 1, hint: 'JSON 格式，例如 {"url":"https://..."}' }),
+    F('loginUi', '登录界面 loginUi', 'area', { full: 1 }),
+    F('loginCheckJs', '登录检测 JS', 'area', { full: 1 }),
+    F('loginJs', '登录 JS', 'area', { full: 1 }),
+    F('jsLib', '公共 JS 库 jsLib', 'area', { full: 1, hint: '在只读 node:vm 沙箱内求值，禁止联网' }),
+    F('concurrentRate', '并发速率 concurrentRate', 'mono', { full: 1 }),
+    F('coverDecodeJs', '封面解码 JS', 'area', { full: 1 }),
+    F('variableComment', '变量说明', 'area', { full: 1 }),
+    F('exploreScreen', '发现筛选 exploreScreen', 'area', { full: 1 }),
+    F('homepageModules', '首页模块 homepageModules', 'area', { full: 1 }),
+    F('enabledSearch', '启用搜索 enabledSearch', 'switch'),
+    F('enabledReview', '启用评论 enabledReview', 'switch')
+  ]}
+];
+
+const EXAMPLE_SOURCE = {
+  bookSourceName: '晋江文学城（手机版）', bookSourceUrl: 'https://m.jjwxc.net/free', bookSourceType: 0,
+  bookSourceGroup: '正版书城,综合书源', bookSourceComment: '命中 jjwxc-mobile 模板，五列全通',
+  searchUrl: 'https://www.jjwxc.net/bookbase.php?searchkeywords={{key}}&page={{page}},{"charset":"gbk"}',
+  exploreUrl: '[\n  {"title": "-------- 分类 --------", "url": "https://m.jjwxc.net/free"}\n]',
+  bookUrlPattern: '', weight: 0, customOrder: 417, lastUpdateTime: 1680672641728, respondTime: 152094,
+  loginUrl: '{"url":"http://m.jjwxc.net/"}',
+  enabled: true, enabledExplore: true, enabledCookieJar: false, customButton: false, eventListener: false,
+  ruleSearch: { bookList: '.searchresult .noclos', name: 'a.bookname@text', bookUrl: 'a.bookname@href', author: '.author@text' },
+  ruleBookInfo: { name: '.bookname@text', author: '.author@text', intro: '.intro@text', coverUrl: '.cover@src', tocUrl: 'a@href' },
+  ruleToc: { chapterList: '.chapterlist li a', chapterName: 'a@text', chapterUrl: 'a@href' },
+  ruleContent: { content: '.novelbody@text', imageStyle: '', themeAware: false },
+  ruleExplore: { bookList: '.novellist li', name: 'a@text', bookUrl: 'a@href', author: '.author@text' },
+  ruleReview: {}
+};
+const state2 = { source: JSON.parse(JSON.stringify(EXAMPLE_SOURCE)), collapsed: new Set(), filter: '' };
+const fId = (s, f) => 'f2-' + (s.key || 'root') + '-' + f.k;
+const fKey = (s, f) => (s.key ? s.key + '.' : '') + f.k;
+function fGet(s, f) { const o = s.key ? (state2.source[s.key] || {}) : state2.source; return o ? o[f.k] : undefined; }
+function fSet(s, f, v) {
+  if (s.key) { state2.source[s.key] = state2.source[s.key] || {}; state2.source[s.key][f.k] = v; }
+  else state2.source[f.k] = v;
+}
+function isFilled(s, f) {
+  const v = fGet(s, f);
+  if (v === undefined || v === null) return false;
+  if (typeof v === 'string') return v.trim() !== '';
+  if (typeof v === 'object') return Object.keys(v).length > 0;
+  return true;
+}
+function renderS0Bar() {
+  const reqs = [];
+  FORM_SCHEMA.forEach((s) => s.fields.forEach((f) => { if (f.req) reqs.push({ s, f }); }));
+  const ok = reqs.filter((r) => isFilled(r.s, r.f)).length;
+  const bad = ok < reqs.length;
+  $('s0-bar').className = 's0-bar' + (bad ? ' invalid' : '');
+  $('s0-bar').innerHTML = '<strong>S0 契约检查 ' + ok + '/' + reqs.length + ' 必填通过</strong>' +
+    reqs.map((r) => '<span class="s0-chip">' + (isFilled(r.s, r.f) ? '✓ ' : '✗ ') + esc(fKey(r.s, r.f)) + '</span>').join('') +
+    '<span class="hint" style="color:inherit;opacity:.8">建议：ruleSearch.name · ruleBookInfo.name</span>';
+}
+function renderFormFields() {
+  const q = state2.filter.trim().toLowerCase();
+  let shown = 0, total = 0;
+  const html = FORM_SCHEMA.map((s) => {
+    total += s.fields.length;
+    const matched = q ? s.fields.filter((f) => (f.label + ' ' + fKey(s, f) + ' ' + (f.hint || '')).toLowerCase().includes(q)) : s.fields;
+    if (q && !matched.length) return '';
+    shown += matched.length;
+    const filled = s.fields.filter((f) => isFilled(s, f)).length;
+    const collapsed = !q && state2.collapsed.has(s.id);
+    const body = matched.map((f) => {
+      const id = fId(s, f), v = fGet(s, f), k = fKey(s, f);
+      const badge = f.req ? '<span class="req">*</span>' : f.adv ? '<span class="adv">建议</span>' : '';
+      const lab = '<label for="' + id + '">' + esc(f.label) + '<span class="field-key">' + esc(k) + '</span> ' + badge + '</label>';
+      let control;
+      if (f.type === 'switch') {
+        control = '<div class="switch-row"><input type="checkbox" id="' + id + '" ' + (v ? 'checked' : '') + '><span>' + (v ? '已启用' : '未启用') + '</span></div>';
+      } else if (f.type === 'select') {
+        control = '<select id="' + id + '">' + f.opts.map(([ov, ol]) => '<option value="' + ov + '" ' + (String(v ?? '') === ov ? 'selected' : '') + '>' + ol + '</option>').join('') + '</select>';
+      } else if (f.type === 'area') {
+        control = '<textarea id="' + id + '" rows="3" class="mono" placeholder="留空则不写入 JSON">' + esc(v ?? '') + '</textarea>';
+      } else {
+        control = '<input id="' + id + '" type="' + (f.type === 'num' ? 'number' : 'text') + '" class="' + (f.type === 'mono' ? 'mono' : '') + '" value="' + esc(v ?? '') + '" placeholder="留空则不写入 JSON">';
+      }
+      return '<div class="form-field ' + (f.full || f.type === 'area' ? 'full' : '') + '">' + lab + control + (f.hint ? '<div class="fhint">' + esc(f.hint) + '</div>' : '') + '</div>';
+    }).join('');
+    return '<div class="form-section" id="sec-' + s.id + '">' +
+      '<div class="form-section-head" data-toggle="' + s.id + '"><div class="form-section-title">' + esc(s.title) + '<span class="form-section-key">' + (s.key ? esc(s.key) : '顶层字段') + '</span></div>' +
+      '<div style="display:flex;align-items:center;gap:10px"><span class="hint num">已填 ' + filled + '/' + s.fields.length + '</span><span class="hint">' + (collapsed ? '▸' : '▾') + '</span></div></div>' +
+      '<div class="form-section-body ' + (collapsed ? 'hidden' : '') + '"><div class="form-grid">' + body + '</div></div></div>';
+  }).join('');
+  $('s2-sections').innerHTML = html || '<div class="empty-state"><div style="font-weight:600">没有匹配的字段</div><div class="hint" style="margin-top:4px">试试搜索「规则」「content」或清空搜索词</div></div>';
+  $('s2-field-count').textContent = '显示 ' + shown + ' / ' + total + ' 个契约字段';
+  FORM_SCHEMA.forEach((s) => s.fields.forEach((f) => {
+    const el = $(fId(s, f));
+    if (!el) return;
+    el.addEventListener('input', () => {
+      let v;
+      if (f.type === 'switch') v = el.checked;
+      else if (f.type === 'num') v = el.value === '' ? '' : Number(el.value);
+      else v = el.value;
+      fSet(s, f, v);
+      if (f.type === 'switch') el.parentElement.querySelector('span').textContent = v ? '已启用' : '未启用';
+      renderS0Bar();
+      if (!$('s2-json-pane').classList.contains('hidden')) syncJsonFromForm();
+    });
+    if (f.type === 'select') el.addEventListener('change', () => el.dispatchEvent(new Event('input')));
+  }));
+  document.querySelectorAll('[data-toggle]').forEach((h) => h.addEventListener('click', () => {
+    const id = h.dataset.toggle;
+    const body = $('sec-' + id).querySelector('.form-section-body');
+    if (state2.collapsed.has(id)) { state2.collapsed.delete(id); body.classList.remove('hidden'); h.lastElementChild.textContent = '▾'; }
+    else { state2.collapsed.add(id); body.classList.add('hidden'); h.lastElementChild.textContent = '▸'; }
+  }));
+  $('s2-outline-list').innerHTML = FORM_SCHEMA.map((s) =>
+    '<a href="#sec-' + s.id + '" data-jump="' + s.id + '"><span>' + esc(s.title) + '</span><span>' + s.fields.length + '</span></a>'
+  ).join('');
+  document.querySelectorAll('[data-jump]').forEach((a) => a.addEventListener('click', (e) => {
+    e.preventDefault();
+    const id = a.dataset.jump;
+    if (state2.collapsed.has(id)) $('sec-' + id + ' [data-toggle]').click();
+    $('sec-' + id).scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
+  renderS0Bar();
+}
+function syncJsonFromForm() {
+  const clean = (o) => {
+    if (Array.isArray(o)) return o;
+    if (o && typeof o === 'object') {
+      const r = {};
+      Object.entries(o).forEach(([k, v]) => {
+        const c = clean(v);
+        if (c !== null && c !== undefined && c !== '' && !(typeof c === 'object' && !Array.isArray(c) && !Object.keys(c).length)) r[k] = c;
+      });
+      return r;
+    }
+    return o;
+  };
+  $('s2-json-editor').value = JSON.stringify(clean(state2.source), null, 2);
+}
+$('s2-filter').addEventListener('input', (e) => { state2.filter = e.target.value; renderFormFields(); });
+$('s2-expand-all').addEventListener('click', () => { state2.collapsed.clear(); renderFormFields(); });
+$('s2-collapse-all').addEventListener('click', () => { FORM_SCHEMA.forEach((s) => state2.collapsed.add(s.id)); renderFormFields(); });
+document.querySelectorAll('#s2-tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#s2-tabs button').forEach((v) => v.classList.toggle('active', v === b));
+  const isForm = b.dataset.tab === 'form';
+  $('s2-form-pane').classList.toggle('hidden', !isForm);
+  $('s2-json-pane').classList.toggle('hidden', isForm);
+  if (!isForm) syncJsonFromForm();
+}));
+$('s2-json-from-form').addEventListener('click', () => { syncJsonFromForm(); toast('已从表单同步完整 JSON', 'ok'); });
+$('s2-json-apply').addEventListener('click', () => {
+  try {
+    const parsed = JSON.parse($('s2-json-editor').value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('顶层必须是书源对象');
+    state2.source = parsed; state2.collapsed.clear(); renderFormFields();
+    toast('✓ 已应用 JSON 到全部规则字段', 'ok');
+  } catch (e) { toast('JSON 解析失败：' + e.message, 'err'); }
+});
+$('s2-paste-ai').addEventListener('click', () => {
+  document.querySelector('#s2-tabs button[data-tab="json"]').click();
+  $('s2-json-editor').focus();
+  toast('粘贴 AI 返回的 JSON 后，点击「应用 JSON 到表单」', '');
+});
+renderFormFields();
+
+renderAll();
+const initialView = location.hash.replace('#', '');
+if (VIEW_TITLES[initialView]) showView(initialView);
+</script>
+</body>
+</html>

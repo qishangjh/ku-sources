@@ -1,198 +1,320 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>书源傻瓜制作 · 校验 · 修改（单条模式）</title>
-  <link rel="stylesheet" href="/style.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>书源傻瓜制作 · 校验 · 修改</title>
+<link rel="stylesheet" href="/style.css">
 </head>
-<body>
-  <header class="topbar">
+<div class="app">
+  <aside class="sidebar">
     <div class="brand">
-      <h1>书源傻瓜制作 · 校验 · 修改</h1>
-      <span class="badge">单条模式</span>
+      <div class="brand-mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
+      <div><div class="brand-name">书源傻瓜制作</div><div class="brand-sub">提取 · 校验 · 修改 · 源库</div></div>
     </div>
-    <nav class="steps" id="steps">
-      <button class="step active" data-step="1">① 输入</button>
-      <button class="step" data-step="2">② 预览 / 修改</button>
-      <button class="step" data-step="3">③ 日志 / 求助</button>
-      <button class="step" data-step="4">④ 源库</button>
+    <nav class="nav">
+      <div class="nav-group-title">单条制作</div>
+      <button class="nav-item" data-view="step1"><span class="nav-num">1</span><span>输入网址 / JSON</span></button>
+      <button class="nav-item" data-view="step2"><span class="nav-num">2</span><span>预览与修改</span></button>
+      <button class="nav-item" data-view="step3"><span class="nav-num">3</span><span>日志与 AI 求助</span></button>
+      <div class="nav-group-title" style="margin-top:10px">书源资产</div>
+      <button class="nav-item active" data-view="library"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg><span>源库管理</span><span class="nav-badge num" id="nav-lib-count">798</span></button>
     </nav>
-  </header>
-  <div class="privacy">脱敏提醒：请勿在本工具填入个人 Cookie、登录态、GitHub PAT 或付费账号信息；输出自动脱敏，不自动禁用任何书源。</div>
+    <div class="sidebar-foot">
+      <div class="status-card">
+        <div class="status-row"><span class="dot"></span>本机服务运行中</div>
+        <div class="status-meta">127.0.0.1:8765 · 仅本机</div>
+      </div>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>书源傻瓜制作</span><span>/</span><strong id="crumb-title">源库管理</strong></div>
+      <div class="topbar-right">
+        <span class="last-sync" id="top-last-check">最近校验 2026-12-27 21:36</span>
+        <span class="proto-pill">已接入本机服务</span>
+      </div>
+    </header>
+    <div class="privacy-bar">
+      <svg class="ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+      <span><strong>脱敏提醒</strong>：请勿填入个人 Cookie、登录态、GitHub PAT 或付费账号；输出自动脱敏（fail-closed），软失败绝不自动禁用任何书源。</span>
+    </div>
+    <div class="content">
 
-  <main>
-    <!-- Step 1 -->
-    <section class="panel" id="panel-1">
-      <h2>步骤 1 · 输入</h2>
-      <div class="modes" id="modes">
-        <label><input type="radio" name="mode" value="url" checked> 网页 URL（静态提取草稿）</label>
-        <label><input type="radio" name="mode" value="html"> 粘贴 HTML</label>
-        <label><input type="radio" name="mode" value="source"> 粘贴 / 上传单条书源 JSON</label>
-      </div>
-      <div id="input-url" class="field">
-        <label>站点页面地址</label>
-        <input id="url" type="url" placeholder="https://m.jjwxc.net/free">
-        <p class="hint">仅解析静态 HTML；遇到 JS 动态渲染会给出可编辑草稿与中文原因。</p>
-      </div>
-      <div id="input-html" class="field hidden">
-        <label>HTML 内容</label>
-        <textarea id="html" rows="7" placeholder="粘贴站点页面 HTML"></textarea>
-      </div>
-      <div id="input-source" class="field hidden">
-        <label>单条书源 JSON</label>
-        <textarea id="source-text" rows="9" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
-        <input id="source-file" type="file" accept=".json,application/json">
-      </div>
-      <div class="actions">
-        <button id="btn-extract" class="primary">开始提取 / 提交解析</button>
-        <span id="status-1" class="status"></span>
-      </div>
-    </section>
-
-    <!-- Step 2 -->
-    <section class="panel hidden" id="panel-2">
-      <h2>步骤 2 · 提取结果 / 可编辑预览</h2>
-      <div id="notes" class="notes"></div>
-      <div id="s0-errors" class="errors hidden"></div>
-      <div class="tabs">
-        <button id="tab-form" class="tab active">表单编辑</button>
-        <button id="tab-json" class="tab">JSON 编辑</button>
-      </div>
-      <div id="editor-form" class="editor-form">
-        <div class="grid">
-          <label>书源名称 <input id="f-name"></label>
-          <label>站点地址 <input id="f-url"></label>
-          <label>类型 <select id="f-type"><option value="0">0 小说</option><option value="1">1 音频</option><option value="2">2 漫画</option><option value="3">3 文件</option><option value="4">4 视频</option></select></label>
-          <label>分组 <input id="f-group"></label>
+      <!-- VIEW: LIBRARY -->
+      <section class="view active" id="view-library">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">源库管理</h1>
+            <p class="page-desc">抓取或粘贴的书源只入库不导出；校验成功自动记录时间，规则变更自动失效。不会写入 sources/*.json。</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn" id="btn-refresh"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>刷新</button>
+            <button class="btn primary" id="btn-import"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>导入书源</button>
+          </div>
         </div>
-        <label>搜索地址 searchUrl <input id="f-searchUrl" placeholder="https://.../search?q={{key}}"></label>
-        <div class="grid">
-          <label>ruleSearch.bookList <input id="f-bookList"></label>
-          <label>ruleSearch.name <input id="f-nameRule"></label>
-          <label>ruleSearch.bookUrl <input id="f-bookUrl"></label>
-        </div>
-        <div class="grid">
-          <label>ruleToc.chapterList <input id="f-chapterList"></label>
-          <label>ruleContent.content <input id="f-content"></label>
-        </div>
-      </div>
-      <div id="editor-json" class="hidden">
-        <textarea id="json-editor" rows="16" spellcheck="false"></textarea>
-      </div>
-      <div class="actions">
-        <button id="btn-validate" class="primary">一键提交校验</button>
-        <button id="btn-back-1">← 返回输入</button>
-        <button id="btn-ai-json">粘贴 AI 返回 JSON</button>
-        <span id="status-2" class="status"></span>
-      </div>
-    </section>
 
-    <!-- Step 3 -->
-    <section class="panel hidden" id="panel-3">
-      <h2>步骤 3 · 校验日志与 AI 求助</h2>
-      <div id="verdict-card" class="verdict"></div>
-      <h3>五列矩阵（酷阅口径诊断）</h3>
-      <table id="matrix"><thead><tr><th>环节</th><th>状态</th><th>error_kind</th><th>耗时(ms)</th><th>原因</th></tr></thead><tbody></tbody></table>
-      <h3>逐环节日志（脱敏）</h3>
-      <pre id="log-text" class="log"></pre>
-      <div class="actions">
-        <button id="btn-copy-log">复制日志</button>
-        <button id="btn-download-log">下载 log.md</button>
-      </div>
-
-      <div class="prompt-card">
-        <h3>AI 求助 prompt · 一键复制给 Agent</h3>
-        <div class="prompt-controls">
-          <label><input type="checkbox" id="p-scope-full" checked> 完整脱敏 JSON</label>
-          <label><input type="checkbox" id="p-scope-rules"> 仅规则字段</label>
-          <label>我想改什么：<input id="p-goal" placeholder="例如：搜索出来的书名为空 / 帮我判断超时还是改版"></label>
-          <button id="btn-refresh-prompt">刷新预览</button>
+        <div class="stats" id="stats-row">
+          <button class="stat clickable" data-stat="all"><div class="stat-label">源库总数</div><div class="stat-val num" id="st-total">798</div><div class="stat-foot">点此查看全部</div></button>
+          <button class="stat clickable" data-stat="success"><div class="stat-label">已校验成功</div><div class="stat-val num ok" id="st-success">154</div><div class="stat-foot">成功时间非空 · 绿色显示</div></button>
+          <button class="stat clickable" data-stat="due3"><div class="stat-label" id="st-due-label">3 天前未成功</div><div class="stat-val num warn" id="st-due">708</div><div class="stat-foot" id="st-due-foot">与列头筛选口径一致</div></button>
+          <div class="stat"><div class="stat-label">最近校验</div><div class="stat-val" style="font-size:17px;padding-top:6px" id="st-last">2026-12-27 21:36</div><div class="stat-foot">本机 SQLite · 仅本机保存</div></div>
         </div>
-        <textarea id="prompt-preview" rows="14" readonly></textarea>
-        <div class="actions">
-          <button id="btn-copy-prompt" class="primary">一键复制给 AI</button>
-          <button id="btn-select-prompt">全选文本</button>
-          <button id="btn-download-prompt">下载 .md</button>
-          <span id="status-prompt" class="status"></span>
+
+        <div class="card toolbar">
+          <div class="tool-group">
+            <button class="btn" id="btn-validate-all"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>校验全部</button>
+            <button class="btn" id="btn-validate-due">校验窗口内未成功 <span class="tag info num" id="days-tag">3 天</span></button>
+            <button class="btn" id="btn-validate-selected">校验选中 <span class="num" id="vsel-n">(0)</span></button>
+            <span class="tool-sep"></span>
+            <button class="btn" id="btn-export-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>导出已校验成功</button>
+            <button class="btn" id="btn-export-selected">导出选中 <span class="num" id="esel-n">(0)</span></button>
+          </div>
+          <div class="tool-group">
+            <button class="btn ghost" id="btn-select-all">全选当前筛选</button>
+            <button class="btn ghost" id="btn-clear-sel">清空选择</button>
+            <button class="btn danger" id="btn-delete-selected">删除选中 <span class="num" id="dsel-n">(0)</span></button>
+            <button class="btn ghost" id="btn-reset-width" title="恢复默认列宽"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>重置列宽</button>
+          </div>
         </div>
-        <p class="hint">酷阅分组仅作诊断，不自动禁用；复制失败时可用「全选文本」或「下载 .md」。</p>
-      </div>
 
-      <div class="evidence-card">
-        <h3>客户端实测证据登记（可选）</h3>
-        <p class="hint">在 KUreader / 酷阅客户端实测后登记摘要，仅作 REVIEW→ENABLE 的人工确认证据；不会自动禁用或伪造 verdict。</p>
-        <div class="grid">
-          <label>客户端 <input id="e-client" value="KUreader"></label>
-          <label>实测结果 <select id="e-result"><option value="pass">通过 pass</option><option value="fail">失败 fail</option></select></label>
-          <label>确认人 <input id="e-by" placeholder="维护者昵称"></label>
-          <label>证据相对路径（可选） <input id="e-ref" placeholder="reports/screenshots/xxx.png"></label>
+        <div class="card progress-banner hidden" id="progress-banner">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+          <div style="min-width:210px"><strong id="progress-label">批量校验中…</strong><div class="hint" id="progress-meta" style="color:#4338ca">礼貌限频 1s/根域，可能需数分钟</div></div>
+          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+          <span class="num" id="progress-num" style="font-weight:600">0 / 0</span>
         </div>
-        <label>实测摘要（请勿填写 Cookie / Token） <input id="e-notes" placeholder="搜索/详情/目录/正文实测通过"></label>
-        <div class="actions">
-          <button id="btn-evidence">登记证据</button>
-          <span id="status-evidence" class="status"></span>
+
+        <div class="card table-card">
+          <div class="table-head">
+            <div class="table-head-left">
+              <span class="table-title">书源列表</span>
+              <span class="filter-chip hidden" id="filter-chip"><span id="filter-chip-text"></span><button id="chip-clear" title="清除筛选"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></span>
+            </div>
+            <div class="counts">已选 <b class="sel num" id="cnt-sel">0</b><span class="divider">/</span>当前筛选 <b class="num" id="cnt-filtered">798</b><span class="divider">/</span>共 <b class="num" id="cnt-total">798</b> 条</div>
+          </div>
+          <div class="table-scroll" id="table-scroll">
+            <table class="lib" id="lib-table">
+              <colgroup id="lib-cols"></colgroup>
+              <thead><tr id="lib-thead"></tr></thead>
+              <tbody id="lib-tbody"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span>拖动表头右缘调整列宽，宽度自动保存至本机；勾选集合在筛选切换时保留</span>
+            <span>成功时间列头筛选与统计口径一致 · 表格可横向滚动</span>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="actions">
-        <button id="btn-back-2">← 返回修改</button>
-        <button id="btn-revalidate">重新校验</button>
-        <button id="btn-export">导出单条 JSON</button>
-      </div>
-    </section>
+      <!-- VIEW: STEP 1 -->
+      <section class="view" id="view-step1">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 输入</h1><p class="page-desc">给一个网址、页面 HTML 或单条书源 JSON，自动生成可编辑草稿。</p></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node active"><span class="step-circle">1</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">2</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="wizard-grid">
+          <div class="card card-pad">
+            <div class="seg" id="s1-modes">
+              <button class="active" data-mode="url">网页 URL</button>
+              <button data-mode="html">粘贴 HTML</button>
+              <button data-mode="source">单条书源 JSON</button>
+            </div>
+            <div id="s1-url">
+              <label class="field-label" for="s1-url-input">站点页面地址</label>
+              <input id="s1-url-input" type="url" value="https://m.jjwxc.net/free" placeholder="https://m.jjwxc.net/free">
+              <p class="hint" style="margin-top:7px">仅解析静态 HTML；遇到 JS 动态渲染会给出可编辑草稿与中文原因，不会空白。</p>
+              <div style="margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <span class="hint">示例：</span>
+                <button class="tag info" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://m.jjwxc.net/free'">晋江文学城手机版</button>
+                <button class="tag" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://www.qidian.com'">起点中文网</button>
+              </div>
+            </div>
+            <div id="s1-html" class="hidden">
+              <label class="field-label">HTML 内容</label>
+              <textarea id="s1-html-input" rows="8" style="width:100%" placeholder="粘贴站点页面 HTML（≤2MB）"></textarea>
+            </div>
+            <div id="s1-source" class="hidden">
+              <label class="field-label">单条书源 JSON</label>
+              <textarea id="s1-source-input" rows="10" style="width:100%;font-family:var(--mono)" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;margin-top:18px">
+              <button class="btn primary" id="s1-submit">开始提取 / 提交解析 →</button>
+              <span class="hint">提取后仅进入预览，不会直接入库或导出</span>
+            </div>
+          </div>
+          <div>
+            <div class="card card-pad" style="margin-bottom:12px">
+              <div class="tag ok" style="margin-bottom:9px">站点模板自动命中</div>
+              <div style="font-weight:650;font-size:13px">已验证规则优先</div>
+              <p class="hint" style="margin-top:5px">命中已知站点（如晋江文学城手机版）时预填实测规则；其余站点走静态提取并给可编辑草稿与中文原因。</p>
+            </div>
+            <div class="card card-pad">
+              <div style="font-weight:650;font-size:13px">只想管理已有书源？</div>
+              <p class="hint" style="margin-top:5px">798 条本地书源已预置在源库，支持批量校验、筛选与导出。</p>
+              <button class="btn sm" style="margin-top:10px" onclick="showView('library')">前往源库管理 →</button>
+            </div>
+          </div>
+        </div>
+      </section>
 
-    <!-- Step 4 / 源库 -->
-    <section class="panel hidden" id="panel-4">
-      <h2>源库 · 抓取后只入库，不导出</h2>
-      <div id="lib-stats" class="notes"></div>
-      <div class="modes" id="lib-modes">
-        <label><input type="radio" name="lib-mode" value="url" checked> 网页 URL</label>
-        <label><input type="radio" name="lib-mode" value="html"> 粘贴 HTML</label>
-        <label><input type="radio" name="lib-mode" value="source"> 粘贴单条书源 JSON</label>
-      </div>
-      <div id="lib-input-url" class="field">
-        <label>站点页面地址</label>
-        <input id="lib-url" type="url" placeholder="https://m.jjwxc.net/free">
-      </div>
-      <div id="lib-input-html" class="field hidden">
-        <label>HTML 内容</label>
-        <textarea id="lib-html" rows="5" placeholder="粘贴站点页面 HTML"></textarea>
-      </div>
-      <div id="lib-input-source" class="field hidden">
-        <label>单条书源 JSON</label>
-        <textarea id="lib-source" rows="6" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
-      </div>
-      <div class="actions">
-        <button id="lib-btn-import" class="primary">抓取入库（不导出）</button>
-        <span id="lib-status" class="status"></span>
-      </div>
+      <!-- VIEW: STEP 2 -->
+      <section class="view" id="view-step2">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 预览与修改</h1><p class="page-desc">检查草稿字段与规则，表单或 JSON 两种编辑方式实时同步。</p></div>
+          <div class="page-actions"><button class="btn" onclick="showView('step1')">← 返回输入</button></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node done"><span class="step-circle">✓</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node active"><span class="step-circle">2</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="callout"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span id="s2-callout-text">已按 BookSource 契约展开全部 8 个分区、86 个字段；未填项留空，可直接补全。修改规则会使该源的「成功时间」失效。</span></div>
+        <div class="wizard-grid">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 16px;flex-wrap:wrap;gap:8px">
+              <div class="seg" id="s2-tabs" style="margin:8px 0"><button class="active" data-tab="form">表单编辑（全部字段）</button><button data-tab="json">JSON 编辑（双向同步）</button></div>
+              <span class="hint">修改规则会使该源的「成功时间」失效</span>
+            </div>
+            <div class="card-pad" id="s2-form-pane">
+              <div class="s0-bar" id="s0-bar"></div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap">
+                <input type="text" id="s2-filter" placeholder="搜索字段中文名或 JSON 键（如 chapterList、header、{{key}}）" style="flex:1;min-width:230px">
+                <button class="btn sm" id="s2-expand-all">全部展开</button>
+                <button class="btn sm" id="s2-collapse-all">全部收起</button>
+                <span class="hint" id="s2-field-count"></span>
+              </div>
+              <div id="s2-sections"></div>
+            </div>
+            <div class="card-pad hidden" id="s2-json-pane">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+                <span class="hint">完整书源 JSON（仅导出已填字段；支持粘贴 AI 返回 JSON 并回填表单）</span>
+                <div><button class="btn sm" id="s2-json-from-form">从表单同步</button> <button class="btn sm primary" id="s2-json-apply">应用 JSON 到表单</button></div>
+              </div>
+              <textarea id="s2-json-editor" rows="24" style="width:100%;font-family:var(--mono);font-size:11.5px" spellcheck="false"></textarea>
+            </div>
+            <div style="border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="btn primary" id="s2-submit">一键提交校验 →</button>
+              <button class="btn" id="s2-paste-ai">粘贴 AI 返回 JSON</button>
+              <span class="hint" id="s2-dirty-hint">提交后进入逐环节日志与 AI 求助面板</span>
+            </div>
+          </div>
+          <div class="card card-pad outline">
+            <div style="font-size:12.5px;font-weight:700;margin-bottom:8px">规则分区导航</div>
+            <div id="s2-outline-list"></div>
+            <div class="hint" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)">带 <span class="req">*</span> 为 S0 必填，<span class="adv">建议</span> 为契约建议项；其余全部规则选项均可直接编辑，留空即不写入 JSON。</div>
+          </div>
+        </div>
+      </section>
 
-      <h3>批量操作</h3>
-      <div class="actions">
-        <label>未成功窗口：<select id="lib-days"><option value="3">3 天</option><option value="7">7 天</option><option value="30">30 天</option></select></label>
-        <button id="lib-btn-validate-all">校验全部</button>
-        <button id="lib-btn-validate-due">校验窗口内未成功的</button>
-        <button id="lib-btn-export-success">导出已校验成功</button>
-        <button id="lib-btn-export-selected">导出选中</button>
-        <button id="lib-btn-select-all">全选</button>
-        <button id="lib-btn-clear-sel">清空选择</button>
-        <button id="lib-btn-delete">删除选中</button>
-        <button id="lib-btn-refresh">刷新</button>
-      </div>
-      <p class="hint">校验成功会自动记录当前时间点；「窗口内未成功」= 从未成功或成功时间早于所选天数（3/7/30 天）。分组可直接改并保存（不影响成功时间）；未成功的显示失败类型。批量校验按礼貌限频逐条执行，可能耗时较久。</p>
-      <div style="overflow:auto;max-height:420px">
-        <table id="lib-table">
-          <thead><tr><th><input type="checkbox" id="lib-check-all"></th><th>ID</th><th>名称</th><th>分组（可改）</th><th>源类型</th><th>失败类型</th><th>站点地址 / 来源</th><th>结论</th><th>最近校验</th><th>成功时间</th><th>操作</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <div id="lib-detail" class="hidden" style="margin-top:14px">
-        <h3>详情 / 逐环节日志</h3>
-        <pre id="lib-detail-text" class="log"></pre>
-      </div>
-    </section>
-  </main>
-  <script src="/app.js"></script>
+      <!-- VIEW: STEP 3 -->
+      <section class="view" id="view-step3">
+        <div class="page-head">
+          <div><h1 class="page-title">单条制作 · 日志与 AI 求助</h1><p class="page-desc">三态结论、五列矩阵、逐环节脱敏日志与一键复制的 AI 求助 prompt。</p></div>
+          <div class="page-actions"><button class="btn" onclick="showView('step2')">← 返回修改</button><button class="btn" id="s3-revalidate">重新校验</button><button class="btn primary" id="s3-export">导出单条 JSON</button></div>
+        </div>
+        <div class="stepper">
+          <div class="step-node done"><span class="step-circle">✓</span><span>输入</span></div><div class="step-line"></div>
+          <div class="step-node done"><span class="step-circle">✓</span><span>预览 / 修改</span></div><div class="step-line"></div>
+          <div class="step-node active"><span class="step-circle">3</span><span>日志 / 求助</span></div>
+        </div>
+        <div class="verdict-hero" id="s3-verdict-hero">
+          <div class="verdict-main">
+            <div class="verdict-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></div>
+            <div>
+              <div class="verdict-title" id="s3-verdict-title">尚未校验</div>
+              <div class="verdict-desc" id="s3-verdict-desc">在步骤 2 点击「一键提交校验」后显示三态结论与逐环节证据；软失败不会自动禁用。</div>
+              <div class="verdict-meta" id="s3-verdict-meta">—</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap" id="s3-verdict-tags"></div>
+        </div>
+        <div class="matrix" id="s3-matrix"></div>
+        <div class="card card-pad" style="margin-bottom:16px">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><strong style="font-size:13px">逐环节日志（脱敏）</strong><div><button class="btn sm" id="s3-copy-log">复制日志</button> <button class="btn sm" id="s3-download-log">下载 log.md</button></div></div>
+          <div class="code-block" id="s3-log">暂无校验日志</div>
+        </div>
+        <div class="card card-pad" style="margin-bottom:16px;border:1.5px solid var(--primary-line);background:linear-gradient(180deg,#f9faff,#fff)">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+            <strong style="font-size:13.5px;color:var(--primary)">AI 求助 prompt · 一键复制给 Agent</strong>
+            <div style="display:flex;gap:12px;align-items:center;font-size:12px">
+              <label><input type="checkbox" id="s3-scope-full" checked> 完整脱敏 JSON</label>
+              <label><input type="checkbox" id="s3-scope-rules"> 仅规则字段</label>
+              <input type="text" id="s3-goal" style="width:220px" placeholder="我想改什么（可选）">
+            </div>
+          </div>
+          <textarea rows="7" readonly id="s3-prompt" style="width:100%;margin-top:10px;font-family:var(--mono);font-size:11.5px">完成校验后自动生成脱敏 AI 求助 prompt</textarea>
+          <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn primary" id="s3-copy-prompt">一键复制给 AI</button><button class="btn" id="s3-select-prompt">全选文本</button><button class="btn" id="s3-download-prompt">下载 .md</button></div>
+        </div>
+        <div class="card card-pad">
+          <strong style="font-size:13px">客户端实测证据登记（可选）</strong>
+          <p class="hint" style="margin:5px 0 12px">在 KUreader 实测后登记摘要，仅作 REVIEW → ENABLE 的人工确认证据；不会自动禁用或伪造 verdict。</p>
+          <div class="form-grid">
+            <div class="form-field"><label>客户端</label><input type="text" id="s3-ev-client" value="KUreader"></div>
+            <div class="form-field"><label>实测结果</label><select id="s3-ev-result"><option value="pass">通过 pass</option><option value="fail">失败 fail</option></select></div>
+            <div class="form-field"><label>确认人</label><input type="text" id="s3-ev-by" placeholder="维护者昵称"></div>
+            <div class="form-field"><label>实测摘要（勿填 Cookie / Token）</label><input type="text" id="s3-ev-notes" placeholder="搜索/详情/目录/正文实测通过"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:12px"><button class="btn" id="s3-ev-submit">登记证据</button><span class="hint" id="s3-ev-status"></span></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+
+<!-- 列头筛选浮层 -->
+<div class="popover hidden" id="filter-pop">
+  <div class="pop-title">成功时间筛选</div>
+  <div id="filter-options"></div>
+  <div class="pop-divider"></div>
+  <div class="pop-note">N 天前未成功 = 成功时间为空，或早于当前时间减去 N 天；与源库统计口径一致。</div>
+</div>
+
+<!-- 详情抽屉 -->
+<div class="mask" id="drawer-mask"></div>
+<aside class="drawer" id="detail-drawer">
+  <div class="drawer-head">
+    <div><h2 class="drawer-title" id="drawer-name">书源详情</h2><div class="drawer-sub" id="drawer-sub"></div></div>
+    <button class="btn icon-only ghost" id="drawer-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+  </div>
+  <div class="drawer-tabs" id="drawer-tabs">
+    <button class="tab active" data-tab="overview">概览</button>
+    <button class="tab" data-tab="log">日志 log.md</button>
+    <button class="tab" data-tab="prompt">AI Prompt</button>
+    <button class="tab" data-tab="json">书源 JSON</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+  <div class="drawer-foot"><button class="btn" id="drawer-export">导出单条 JSON</button><button class="btn primary" id="drawer-done">关闭</button></div>
+</aside>
+
+<!-- 导入弹窗 -->
+<div class="modal" id="import-modal">
+  <div class="modal-head"><h2 class="modal-title">导入书源（只入库，不导出）</h2><button class="btn icon-only ghost" id="import-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div class="seg" id="import-modes"><button class="active" data-mode="url">网页 URL</button><button data-mode="html">粘贴 HTML</button><button data-mode="source">粘贴单条书源 JSON</button></div>
+    <div id="imp-url"><label class="field-label">站点页面地址</label><input type="url" style="width:100%" value="https://m.jjwxc.net/free"></div>
+    <div id="imp-html" class="hidden"><label class="field-label">HTML 内容</label><textarea rows="6" style="width:100%" placeholder="粘贴站点页面 HTML"></textarea></div>
+    <div id="imp-source" class="hidden"><label class="field-label">单条书源 JSON</label><textarea rows="7" style="width:100%;font-family:var(--mono)" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea></div>
+    <div class="callout warn" style="margin:14px 0 0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>入库不会自动导出，也不会修改 sources/*.json；元数据脱敏 fail-closed。</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" id="import-cancel">取消</button><button class="btn primary" id="import-submit">抓取入库</button></div>
+</div>
+
+<!-- 删除确认弹窗 -->
+<div class="modal" id="delete-modal">
+  <div class="modal-head"><h2 class="modal-title">确认删除选中书源</h2><button class="btn icon-only ghost" id="delete-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div class="callout warn" style="margin:0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span id="delete-text">将从本机源库删除选中的书源，操作不可撤销；不会改动 sources/*.json。</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" id="delete-cancel">取消</button><button class="btn danger" id="delete-confirm">确认删除</button></div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+<script src="/app.js"></script>
 </body>
 </html>
