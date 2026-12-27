@@ -131,10 +131,10 @@ async function handle(req, res) {
         } else source = parsed;
         if (!source || typeof source !== 'object' || Array.isArray(source)) throw Object.assign(new Error('书源必须是 JSON 对象'), { status: 400 });
       } else if (mode === 'url' || mode === 'html') {
-        const info = await extractFromInput({ url: body.url, html: body.html });
+        const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
         source = info.draft;
         notes = info.notes;
-        extra = { charset: info.charset, title: info.title, sourceUrl: info.sourceUrl, jsonApi: info.jsonApi, formMethod: info.formMethod };
+        extra = { charset: info.charset, title: info.title, sourceUrl: info.sourceUrl, jsonApi: info.jsonApi, formMethod: info.formMethod, template: info.template || 'generic' };
       } else {
         throw Object.assign(new Error('mode 仅支持 url / html / source'), { status: 400 });
       }

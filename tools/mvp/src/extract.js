@@ -8,6 +8,7 @@
 const cheerio = require('cheerio');
 const { httpGet } = require('./fetch');
 const { redactUrl } = require('./check');
+const { matchTemplate } = require('./templates');
 
 const KW_FIELD_RE = /(search|key|word|kw|q|keyword|query|sousuo|搜索|关键词)/i;
 const PAGINATION_RE = /([?&])(page|p|pg|nowpage|currentpage)=(\d+)(?:&|$)/i;
@@ -237,7 +238,22 @@ function detectListStructure($, notes) {
   return null;
 }
 
-function extractFromHtml(html, baseUrl, resp = {}) {
+function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
+  if (opts.useTemplate !== false) {
+    const tpl = matchTemplate(baseUrl);
+    if (tpl) {
+      return {
+        draft: tpl.source,
+        notes: [tpl.note],
+        charset: detectCharset(cheerio.load(html, { xml: { decodeEntities: false } }), resp),
+        title: tpl.source.bookSourceName,
+        sourceUrl: redactUrl(baseUrl),
+        template: tpl.id,
+        jsonApi: false,
+        formMethod: 'TEMPLATE',
+      };
+    }
+  }
   const $ = cheerio.load(html, { xml: { decodeEntities: false } });
   const title = ($('title').first().text() || '').trim() || new URL(baseUrl).hostname;
   const notes = [];
@@ -290,14 +306,14 @@ function extractFromHtml(html, baseUrl, resp = {}) {
   return { draft, notes, charset, title, sourceUrl: redactUrl(baseUrl), jsonApi: Boolean(jsonApi && jsonApi.jsonApi), formMethod: form.formMethod };
 }
 
-async function extractFromInput({ url, html } = {}) {
+async function extractFromInput({ url, html, useTemplate = true } = {}) {
   if (html && String(html).trim()) {
-    return extractFromHtml(String(html), url || 'https://example.com/', { charset: 'utf-8' });
+    return extractFromHtml(String(html), url || 'https://example.com/', { charset: 'utf-8' }, { useTemplate });
   }
   if (!url) throw new Error('请提供网页 URL 或 HTML 内容');
   const resp = await httpGet(url, { timeoutMs: 10000 });
   if (!resp.ok) throw new Error(`目标网页返回 HTTP ${resp.status}`);
-  return extractFromHtml(resp.body, resp.finalUrl, resp);
+  return extractFromHtml(resp.body, resp.finalUrl, resp, { useTemplate });
 }
 
-module.exports = { extractFromHtml, extractFromInput, detectCharset, detectPagination, detectJsonApi };
+module.exports = { extractFromHtml, extractFromInput, detectCharset, detectPagination, detectJsonApi, matchTemplate };

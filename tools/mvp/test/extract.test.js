@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { extractFromHtml, detectPagination } = require('../src/extract');
+const { extractFromHtml, detectPagination, matchTemplate } = require('../src/extract');
 const { checkSource } = require('../src/check');
 
 function baseDraft(overrides = {}) {
@@ -70,6 +70,18 @@ test('JS 动态渲染无表单时给可编辑草稿与中文原因', () => {
   assert.equal(draft.searchUrl, '');
   assert.ok(draft.ruleSearch.bookList);
   assert.ok(notes.some((n) => n.includes('JS 动态渲染') || n.includes('异步接口请求')));
+});
+
+test('晋江命中站点模板（可用 --template off 关闭）', () => {
+  const html = '<html><head><title>免费文库 - 晋江文学城</title></head><body></body></html>';
+  const tpl = extractFromHtml(html, 'https://m.jjwxc.net/free');
+  assert.equal(tpl.template, 'jjwxc-mobile');
+  assert.match(tpl.draft.ruleContent.content, /@textNodes/);
+  assert.ok(tpl.notes.some((n) => n.includes('站点模板')));
+  const generic = extractFromHtml(html, 'https://m.jjwxc.net/free', {}, { useTemplate: false });
+  assert.equal(generic.template, undefined);
+  assert.equal(generic.draft.ruleContent.content, 'id.content@text||class.content@text');
+  assert.equal(matchTemplate('https://example.com'), null);
 });
 
 test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自动禁用）', async (t) => {

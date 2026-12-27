@@ -29,7 +29,7 @@ async function main() {
     const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf-8'));
     source = Array.isArray(parsed) ? parsed[0] : parsed;
   } else if (url) {
-    extractInfo = await extractFromInput({ url });
+    extractInfo = await extractFromInput({ url, useTemplate: arg('template', 'auto') !== 'off' });
     source = extractInfo.draft;
   } else {
     console.error('用法: node cli.js --url <网页URL> | --source <单条书源.json> [--use-extracted]');
@@ -75,6 +75,7 @@ async function main() {
 
   console.log(JSON.stringify({
     source: source.bookSourceName,
+    template: extractInfo ? (extractInfo.template || 'generic') : 'uploaded',
     url: source.bookSourceUrl,
     verdict: result.verdict,
     disposition: result.disposition,

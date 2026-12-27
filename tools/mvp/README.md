@@ -22,6 +22,7 @@ node --test test/*.test.js                   # 离线单元测试
 - `jsSandbox.js`：`node:vm` 隔离沙箱，禁用 `eval`/`Function`/`require`/`process`/网络，单脚本 ≤3s，`java.getElement`/`getString` 映射到已解析 DOM；联网脚本记 `js失效` 诊断而不中断核心链路。
 - `check.js`：对齐酷阅 `BookSourceCheckRepository` 的双分支 × checkBook（详情/目录前 2 章/正文）与 10 组失败分组；五列矩阵与 `all_four_pass`；酷阅分组仅诊断，软失败绝不自动禁用。
 - `extract.js`：静态 HTML 提取书源草稿（不执行页面 JS），支持 GET/POST 表单（含隐藏字段）、分页模板 `{{page}}`、JSON 数据块/疑似 JSON API、gb18030 编码与详情/目录/正文候选；遇到 JS 动态渲染给可编辑草稿 + 中文原因。JSONPath 草稿按 `needs_client_test / REVIEW` 处理，绝不自动禁用。
+- `templates.js`：站点提取模板库（首个条目：晋江文学城手机版，来自实测样例）；命中已知站点优先使用已验证规则，可用 `--template off` 关闭以测试通用提取。
 - `prompt.js`：默认全量脱敏 + `rules_only` 精简；fail-closed 断言阻断明文凭据输出。
 
 ## 已知边界

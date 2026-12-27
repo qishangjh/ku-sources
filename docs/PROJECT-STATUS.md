@@ -25,6 +25,7 @@
 | 13. 酷阅口径可行版候选与写回（P0-3） | `scripts/build_kuyue_sources.py`：按三态生成 all/books/manga 候选、字段级 diff、备份写回与 `--rollback`；默认 dry-run | ✅ | 候选 154 / 119 / 13 条；主导入文件未改写 |
 | 14. 网页提取增强与规则修复（P1-4） | POST 多字段/隐藏字段、分页 `{{page}}`、JSON API 草稿、编码与候选选择器；修复 `rules.js` cheerio 1.x 集合判定与 `id.` 前缀偏移 | ✅ | 离线 QA 6/6；JSON 草稿按 REVIEW 处理 |
 | 15. 契约校验回归修复（P1-6） | `validate_json.py` 修复 `--expected-type -1`，新增 `--allow-root-collisions` 对齐 `identity_key` 口径 | ✅ | 主文件与候选集 6/6 全部通过 |
+| 16. 站点提取模板库首条（P2 预演） | `tools/mvp/src/templates.js`：晋江手机版实测模板，命中后从 URL 抓取即四端全通；`--template off` 可回退通用提取 | ✅ | 晋江 CLI + Web 全流程实测通过 |
 
 ## 三、书源资产清单
 
@@ -52,6 +53,7 @@
 | 漫画源补测 | 13 秒（17:35:09→17:35:22） | 67 条覆盖，ENABLE 26 / REVIEW 24 / QUARANTINE 17 |
 | 酷阅五列重测 | 326 秒（18:25:56→18:31:22） | 656 批四端全通 5 条、67 批 5 条；ENABLE 131 / 25 |
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
+| 晋江从网页抓取全流程复测 | 3.5 秒（20:44 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → 四端全通、正文 2753 字、`REVIEW`；Web `/api/extract` + `/api/validate` 同结果 |
 
 离线回归（本轮新增）：Python `unittest discover` 21/21（既有 12 + 证据闭环 6 + 可行版 3）、Node `tools/mvp` 6/6、`tools/web` 本地 mock 端到端 1/1、契约校验 6/6 通过。
 
