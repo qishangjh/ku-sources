@@ -53,7 +53,7 @@
 | 漫画源补测 | 13 秒（17:35:09→17:35:22） | 67 条覆盖，ENABLE 26 / REVIEW 24 / QUARANTINE 17 |
 | 酷阅五列重测 | 326 秒（18:25:56→18:31:22） | 656 批四端全通 5 条、67 批 5 条；ENABLE 131 / 25 |
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
-| 晋江从网页抓取全流程复测 | 3.5 秒（20:44 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → 四端全通、正文 2753 字、`REVIEW`；Web `/api/extract` + `/api/validate` 同结果 |
+| 晋江从网页抓取全流程复测 | 2.4 秒（20:48 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=false` 跳过发现分支、搜索/详情/目录/正文四端全通、正文 2753 字、`valid / ENABLE`；开启发现页时 `@js:` 规则标 `needs_client_test / REVIEW` |
 
 离线回归（本轮新增）：Python `unittest discover` 21/21（既有 12 + 证据闭环 6 + 可行版 3）、Node `tools/mvp` 6/6、`tools/web` 本地 mock 端到端 1/1、契约校验 6/6 通过。
 

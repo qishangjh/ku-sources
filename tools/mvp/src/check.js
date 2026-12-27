@@ -226,10 +226,15 @@ async function checkSource(source, opts = {}) {
   }
 
   // ---- Discovery branch ----
-  const eps = parseExploreUrls(source.exploreUrl);
+  // 尊重书源自身的 enabledExplore 开关：关闭时跳过发现分支（不是软失败，也不是自动禁用）
+  const exploreDisabled = source.enabledExplore === false;
+  const eps = exploreDisabled ? [] : parseExploreUrls(source.exploreUrl);
   if (!eps.length) {
-    stage.discovery = { status: 'not_applicable', error_kind: null, latency_ms: 0, reason: '无发现地址' };
-    addLog('DISCOVERY', '无发现地址，跳过发现分支', { status: 'skipped' });
+    stage.discovery = {
+      status: 'not_applicable', error_kind: null, latency_ms: 0,
+      reason: exploreDisabled ? '发现页已关闭（enabledExplore=false），跳过发现分支' : '无发现地址',
+    };
+    addLog('DISCOVERY', exploreDisabled ? 'enabledExplore=false，按书源设置跳过发现分支' : '无发现地址，跳过发现分支', { status: 'skipped' });
   } else if (eps.some((x) => x.script || x.error)) {
     stage.discovery = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: '发现地址含 <js>/@js: 脚本或非标准形态，需客户端实测' };
     addLog('DISCOVERY', 'exploreUrl 含脚本/非标准形态，工具不代跑', { status: 'needs_client_test' });

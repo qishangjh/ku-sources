@@ -84,6 +84,18 @@ test('晋江命中站点模板（可用 --template off 关闭）', () => {
   assert.equal(matchTemplate('https://example.com'), null);
 });
 
+test('enabledExplore=false 时跳过发现分支，不误报脚本待实测', async () => {
+  const src = baseDraft({
+    enabledExplore: false,
+    exploreUrl: 'https://example.com/explore',
+    ruleExplore: { bookList: 'tbody@tr!0', name: '@js:java.getElement("@@tag.a.0").text()' },
+  });
+  const result = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(result.stage_matrix.discovery.status, 'not_applicable');
+  assert.match(result.stage_matrix.discovery.reason, /enabledExplore=false/);
+  assert.ok(result.log.some((x) => x.phase === 'DISCOVERY' && x.message.includes('enabledExplore=false')));
+});
+
 test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自动禁用）', async (t) => {
   const http = require('node:http');
   const server = http.createServer((_req, res) => {
