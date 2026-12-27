@@ -12,6 +12,32 @@ const cheerio = require('cheerio');
 
 const SCRIPT_PREFIX_RE = /^\s*(@js:|@webjs:|<js>)/i;
 const JS_PREFIX_RE = /^\s*@js:/i;
+/** Extract the single inline `@js:` payload from a rule expression, respecting quotes/brackets.
+ *  For `tag.a.0@data-bid@js:"/book/" + result + "/"` the payload is `"/book/" + result + "/"`
+ *  (previous codegen-less split mishandled `"//book//"` inside a regex literal). */
+function extractInlineJs(expr) {
+  const s = String(expr || '');
+  const m = s.match(/@js:\s*/i);
+  if (!m) return null;
+  const start = m.index + m[0].length;
+  let out = '';
+  let quote = null;
+  let depth = 0;
+  for (let i = start; i < s.length; i++) {
+    const ch = s[i];
+    if (quote) {
+      out += ch;
+      if (ch === '\\' && i + 1 < s.length) { out += s[++i]; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; out += ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') { depth++; out += ch; continue; }
+    if (ch === ')' || ch === ']' || ch === '}') { depth--; out += ch; continue; }
+    out += ch;
+  }
+  return out.trim();
+}
 const WEBJS_PREFIX_RE = /^\s*@webjs:/i;
 const JS_BLOCK_RE = /<js>([\s\S]*?)<\/js>/i;
 
@@ -119,6 +145,8 @@ function applyOp($, cur, op) {
   if (/^html$/i.test(op)) return cur.html() || '';
   if (/^outerHtml$/i.test(op)) return $.html(cur);
   if (/^(href|src|rel|title|alt|value|style|data-src)$/i.test(op)) return cur.attr(op.toLowerCase()) || '';
+  // 通用属性提取：支持 data-* / data-xxx 等任意 attr（Legado 中 @data-bid 等同样有效）
+  if (/^(data-[a-z0-9_-]+|name|id|class|content|type|role)$/i.test(op)) return cur.attr(op.toLowerCase()) || '';
   const attrCall = op.match(/^attr\(([^)]+)\)$/i);
   if (attrCall) return cur.attr(attrCall[1].trim().toLowerCase()) || '';
   if (/^all$/i.test(op)) return cur.toArray().map((el) => $(el).text()).join('\n');
@@ -218,6 +246,13 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
     const values = [];
     let ok = true;
     for (const sub of andParts) {
+      // 内联 @js:（如 tag.a.0@data-bid@js:"/book/" + result + "/"）交由调用方沙箱求值，本解析器不执行脚本
+      const inlineJs = extractInlineJs(sub);
+      if (inlineJs !== null) {
+        const idx = sub.search(/@js:\s*/i);
+        const prior = idx >= 0 ? sub.slice(0, idx).trim() : '';
+        return { value: '', hits: 0, needsJs: true, jsCode: inlineJs, jsPrefix: prior, error: null };
+      }
       const clean = sub.replace(/^@css:/i, '').trim();
       if (!clean) { ok = false; break; }
       try {

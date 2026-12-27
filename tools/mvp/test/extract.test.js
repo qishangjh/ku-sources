@@ -161,3 +161,51 @@ test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自�
   assert.equal(result.stage_matrix.search.status, 'needs_client_test');
   assert.equal(result.disposition, 'REVIEW');
 });
+
+test('内联 @js: 规则（tag.a.0@data-bid@js:...）与 data-* 属性可求值', () => {
+  const html = '<div class="y-list__item"><a class="_bookWrapper" href="//m.qidian.com/chapter/1/0/" data-bid="1050583072"><h2>书一</h2></a></div>';
+  const bid = evaluateRule('tag.a.0@data-bid', html, 'https://m.qidian.com/');
+  assert.equal(bid.value, '1050583072');
+  const r = evaluateRule('tag.a.0@data-bid@js:"/book/" + result + "/"', html, 'https://m.qidian.com/');
+  assert.equal(r.needsJs, true);
+  assert.equal(r.jsPrefix, 'tag.a.0@data-bid');
+  assert.equal(r.jsCode, '"/book/" + result + "/"');
+  const js = runJs(r.jsCode, { html, baseUrl: 'https://m.qidian.com/', result: bid.value });
+  assert.equal(js.value, '/book/1050583072/');
+});
+
+test('沙箱：表达式型脚本返回表达式值，语句型脚本返回 result', () => {
+  assert.equal(runJs('"/book/" + result + "/"', { result: '42' }).value, '/book/42/');
+  assert.equal(runJs('var a = result; return a + "!"', { result: 'x' }).value, 'x!');
+  assert.equal(runJs('result = result + "1"', { result: 'abc' }).value, 'abc1');
+});
+
+test('反爬/风控拦截页给出中文原因并按软失败处理（REVIEW，不自动禁用）', async (t) => {
+  const http = require('node:http');
+  const wafBody = '<html><head><title>WAF拦截页面</title></head><body>您的请求已中断 访问拦截</body></html>';
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/search')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<div class="y-list__item"><a href="/book/1/" data-bid="1"><h2>书一</h2></a></div>');
+    } else {
+      res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(wafBody);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const src = baseDraft({
+    bookSourceUrl: base,
+    searchUrl: `${base}/search?q={{key}}`,
+    ruleSearch: { bookList: '@css:.y-list__item', name: 'tag.h2@text', bookUrl: 'tag.a.0@href' },
+    ruleBookInfo: { name: 'tag.h1@text' },
+    ruleToc: { chapterList: '@css:a[href]' },
+    ruleContent: { content: 'id.content@text' },
+  });
+  const result = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(result.stage_matrix.info.error_kind, 'ANTI_CRAWL_BLOCK');
+  assert.match(result.stage_matrix.info.reason, /反爬/);
+  assert.equal(result.disposition, 'REVIEW');
+  assert.notEqual(result.verdict, 'invalid');
+});

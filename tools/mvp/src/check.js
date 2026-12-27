@@ -72,6 +72,23 @@ function parseExploreUrls(expr) {
   return [{ url: raw }];
 }
 
+/**
+ * 反爬 / 风控拦截页识别（WAF 拦截页、验证码页、429 限频等）。
+ * 工具不绕过反爬校验，只如实给出中文原因，并按软失败处理（不自动禁用书源）。
+ */
+function detectAntiCrawl(resp) {
+  if (!resp) return null;
+  const status = Number(resp.status || 0);
+  const body = String(resp.body || '');
+  if (status === 429) return { kind: 'RATE_LIMITED', reason: '站点限频（HTTP 429），请降低校验频率后重试' };
+  const blockMarker = /WAF拦截页面|请求已中断|waf-attack|访问拦截|captcha|人机验证|安全验证|Just a moment|Access Denied|Attention Required|robot check|验证码/i;
+  if (body.length > 0 && body.length < 30000 && blockMarker.test(body)) {
+    return { kind: 'ANTI_CRAWL_BLOCK', reason: `站点返回反爬/风控拦截页（HTTP ${status}），工具不绕过反爬校验；请降低频率稍后重试，或改用站点公开的静态入口` };
+  }
+  if (status === 403) return { kind: 'HTTP_403', reason: '站点拒绝访问（HTTP 403），可能触发了反爬风控' };
+  return null;
+}
+
 function pickRule(ruleObj, keys) {
   for (const k of keys) {
     if (ruleObj && String(ruleObj[k] || '').trim()) return String(ruleObj[k]);
@@ -127,7 +144,8 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
       const r = evaluateRule(expr, rootHtml, baseUrl, { $: $d, root: $d.root() });
       if (!r.needsJs) return { value: r.value.trim(), needsJs: false };
       // 只读 @js: 在隔离沙箱内求值；java.getElement 等映射到当前行已解析 DOM，禁网
-      const prefix = String(expr).split(/@js:/i)[0].trim();
+      // 支持内联形式 tag.a.0@data-bid@js:...（r.jsPrefix 为前段选择器结果）与 @js: 前缀形式
+      const prefix = r.jsPrefix !== undefined ? r.jsPrefix : String(expr).split(/@js:/i)[0].trim();
       const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root() }).value : '';
       const js = runJs(r.jsCode, { html: rootHtml, baseUrl, result: prior });
       for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
@@ -204,7 +222,12 @@ async function checkSource(source, opts = {}) {
         addLog('SEARCH', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 ${resp.elapsedMs}ms · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
         const isJsonResponse = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
         const isJsonPathRule = String((source.ruleSearch || {}).bookList || '').trim().startsWith('$');
-        if (!resp.ok) {
+        const searchBlock = detectAntiCrawl(resp);
+        if (searchBlock) {
+          stage.search = { status: 'failed', error_kind: searchBlock.kind, latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
+          kuyueGroups.add('网站失效');
+          addLog('SEARCH', `HTTP ${resp.status} · ${searchBlock.reason}`, { status: 'failed', http_status: resp.status });
+        } else if (!resp.ok) {
           stage.search = { status: 'failed', error_kind: 'HTTP_' + resp.status, latency_ms: stage.search.latency_ms, reason: '搜索端点 HTTP ' + resp.status };
           kuyueGroups.add('网站失效');
         } else if (isJsonResponse && isJsonPathRule) {
@@ -294,6 +317,12 @@ async function checkSource(source, opts = {}) {
         stage.info.latency_ms = Date.now() - t0;
         detailHtml = resp.body;
         evidence.push({ phase: 'INFO', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
+        const block = detectAntiCrawl(resp);
+        if (block) {
+          stage.info = { status: 'failed', error_kind: block.kind, latency_ms: stage.info.latency_ms, reason: block.reason };
+          kuyueGroups.add('网站失效');
+          addLog('INFO', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
+        } else {
         const nameExpr = pickRule(source.ruleBookInfo || {}, ['name']);
         const info = evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body });
         stage.info.status = info.status;
@@ -307,6 +336,7 @@ async function checkSource(source, opts = {}) {
           if (tr.value) book.tocUrl = new URL(tr.value.trim().split('\n')[0], resp.finalUrl).toString();
         }
         addLog('INFO', `HTTP ${resp.status} · ruleBookInfo.name=${info.status} ${redact(info.value).slice(0, 60)}`, { status: info.status });
+        }
       } catch (e) {
       if (opts.signal && opts.signal.aborted) throw e;
         stage.info = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
@@ -323,6 +353,12 @@ async function checkSource(source, opts = {}) {
         const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
         stage.toc.latency_ms = Date.now() - t0;
         evidence.push({ phase: 'TOC', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
+        const block = detectAntiCrawl(resp);
+        if (block) {
+          stage.toc = { status: 'failed', error_kind: block.kind, latency_ms: stage.toc.latency_ms, reason: block.reason };
+          kuyueGroups.add(`${prefix}目录失效`);
+          addLog('TOC', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
+        } else {
         const expr = pickRule(source.ruleToc || {}, ['chapterList']);
         const tr = evaluateRule(expr, resp.body, resp.finalUrl);
         const chapters = tr.value ? tr.value.split('\n').map((x) => x.trim()).filter(Boolean) : [];
@@ -336,11 +372,27 @@ async function checkSource(source, opts = {}) {
           // 3) content: first chapter page (URL from chapter list or toc page)
           const $toc = require('./rules').cheerio.load(resp.body);
           const firstRow = $toc('tr[itemprop~=chapter]').first();
-          const firstLink = firstRow.find('a[href]').first();
-          const firstHref = firstLink.attr('href') || '';
-          const firstTitle = firstRow.text().trim();
-          let chapterUrl = '';
+          let firstLink = firstRow.find('a[href]').first();
+          let firstHref = firstLink.attr('href') || '';
+          let firstTitle = firstRow.text().trim();
           const chapterExpr = pickRule(source.ruleToc || {}, ['chapterUrl']);
+          // 通用回退：非 tr[itemprop~=chapter] 的站点从 ruleToc.chapterUrl 或章节列表 CSS 提取首章链接
+          if (!firstHref) {
+            const declarative = chapterExpr.split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
+            if (declarative && !isScriptRule(chapterExpr)) {
+              const val = evaluateRule(declarative, resp.body, resp.finalUrl).value;
+              firstHref = val.split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
+            }
+            if (!firstHref) {
+              const css = String(expr).replace(/^@css:/i, '').replace(/:(lt|eq|gt|first|last)\([^)]*\)/g, '').trim();
+              const $first = css ? $toc(css).first() : $toc();
+              firstLink = $first.find('a[href]').first();
+              if (!firstLink.length) firstLink = $first.is('a[href]') ? $first : $toc('a[href*="chapter"]').first();
+              firstHref = firstLink.attr('href') || '';
+              firstTitle = firstLink.text().trim();
+            }
+          }
+          let chapterUrl = '';
           const jsSuffix = chapterExpr.match(/<js>([\s\S]*?)<\/js>/i) || chapterExpr.match(/@js:([\s\S]*)$/i);
           if (jsSuffix && firstHref) {
             const js = runJs(jsSuffix[1], {
@@ -357,6 +409,12 @@ async function checkSource(source, opts = {}) {
             const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
             stage.content.latency_ms = Date.now() - t1;
             evidence.push({ phase: 'CONTENT', url: redactUrl(cr.url), status: cr.status, charset: cr.charset, bytes: cr.bytes, elapsedMs: cr.elapsedMs });
+            const block = detectAntiCrawl(cr);
+            if (block) {
+              stage.content = { status: 'failed', error_kind: block.kind, latency_ms: stage.content.latency_ms, reason: block.reason };
+              kuyueGroups.add(`${prefix}正文失效`);
+              addLog('CONTENT', `HTTP ${cr.status} · ${block.reason}`, { status: 'failed', http_status: cr.status });
+            } else {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
             const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl);
             if (crr.needsJs) {
@@ -374,6 +432,7 @@ async function checkSource(source, opts = {}) {
               steps.push({ field: 'content.content', status: 'failed', errorKind: 'CONTENT_EMPTY' });
             }
             addLog('CONTENT', `HTTP ${cr.status} · ${stage.content.status} · ${stage.content.reason}`, { status: stage.content.status });
+            }
           } catch (e) {
       if (opts.signal && opts.signal.aborted) throw e;
             stage.content = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t1, reason: String(e.message).slice(0, 160) };
@@ -385,6 +444,7 @@ async function checkSource(source, opts = {}) {
           kuyueGroups.add(`${prefix}目录失效`);
           steps.push({ field: 'toc.chapterList', status: 'failed', errorKind: 'TOC_EMPTY' });
           addLog('TOC', 'chapterList 无章节 → 酷阅分组「' + prefix + '目录失效」', { status: 'failed' });
+        }
         }
       } catch (e) {
       if (opts.signal && opts.signal.aborted) throw e;

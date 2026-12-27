@@ -75,7 +75,19 @@ function runJs(code, ctx = {}) {
 
   const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
   try {
-    const script = new vm.Script(`(function(){ ${code}\n; return typeof result === 'undefined' ? '' : result; })()`, { timeout: TIMEOUT_MS });
+    // 兼容两种 Legado 写法：
+    // 1) 表达式型（如 `"/book/" + result + "/"`）→ 直接取其值
+    // 2) 语句型（含 return / 多条语句）→ 以 result 为返回值
+    const trimmed = String(code || '').trim();
+    let script = null;
+    if (trimmed && !/\breturn\b/.test(trimmed)) {
+      try {
+        script = new vm.Script(`(function(){ return (${trimmed}); })()`, { timeout: TIMEOUT_MS });
+      } catch (_) { script = null; }
+    }
+    if (!script) {
+      script = new vm.Script(`(function(){ ${code}\n; return typeof result === 'undefined' ? '' : result; })()`, { timeout: TIMEOUT_MS });
+    }
     const value = script.runInContext(context, { timeout: TIMEOUT_MS });
     return { ok: true, value: value === undefined || value === null ? '' : String(value), events, errorKind: null };
   } catch (e) {

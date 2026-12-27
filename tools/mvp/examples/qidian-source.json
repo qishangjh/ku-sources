@@ -1,0 +1,38 @@
+{
+  "bookSourceName": "起点中文网（手机版）",
+  "bookSourceUrl": "https://m.qidian.com/",
+  "bookSourceType": 0,
+  "bookSourceGroup": "正版书城,综合书源",
+  "bookSourceComment": "[站点模板] 起点中文网移动版静态入口，PC 端 www.qidian.com 反爬验证页不绕过",
+  "enabled": true,
+  "enabledExplore": false,
+  "enabledCookieJar": false,
+  "eventListener": false,
+  "customButton": false,
+  "weight": 0,
+  "customOrder": 0,
+  "lastUpdateTime": 0,
+  "respondTime": 180000,
+  "searchUrl": "https://m.qidian.com/search?kw={{key}} , { \"charset\": \"utf-8\" }",
+  "ruleSearch": {
+    "bookList": "@css:.y-list__item:has(a[href*=\"/chapter/\"]):lt(5)",
+    "name": "tag.h2@text",
+    "bookUrl": "tag.a.0@data-bid@js:\"/book/\" + result + \"/\"",
+    "author": "@css:p[class*=\"searchBookAuthor\"]@text",
+    "intro": "@css:p[class*=\"searchBookDesc\"]@text"
+  },
+  "ruleBookInfo": {
+    "name": "tag.h1@text",
+    "tocUrl": "@css:a[href*=\"catalog\"]@href"
+  },
+  "ruleToc": {
+    "chapterList": "@css:a[href*=\"/chapter/\"]:lt(400)",
+    "chapterName": "@css:h2@text",
+    "chapterUrl": "tag.a@href"
+  },
+  "ruleContent": {
+    "content": "@css:main[id^=\"c-\"]@text"
+  },
+  "ruleExplore": {},
+  "bookUrlPattern": "/book/\\d+/"
+}

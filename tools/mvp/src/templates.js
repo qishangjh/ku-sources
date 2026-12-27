@@ -21,6 +21,13 @@ const SITE_TEMPLATES = [
     load: () => loadExample('jjwxc-source.json'),
     note: '命中站点模板「晋江文学城（手机版）」：规则来自仓库实测样例（搜索/发现/详情/目录/正文五列全通，发现页 @js: 在只读沙箱内求值）',
   },
+  {
+    id: 'qidian-mobile',
+    name: '起点中文网（手机版）',
+    match: (url) => /qidian\.com/i.test(String(url || '')),
+    load: () => loadExample('qidian-source.json'),
+    note: '命中站点模板「起点中文网（手机版）」：PC 端返回反爬验证页，改用公开移动版静态入口 m.qidian.com（不绕过反爬），搜索/详情/目录/正文均为已验证规则',
+  },
 ];
 
 function matchTemplate(url) {
