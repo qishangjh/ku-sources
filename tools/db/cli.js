@@ -3,6 +3,7 @@
 /**
  * 抓取源库 CLI（默认只存不导出，除非显式 export）。
  *   node tools/db/cli.js import --url <URL> | --source <file.json>
+ *   node tools/db/cli.js import-existing           # 一次性导入项目已有全部书源与历史校验结果
  *   node tools/db/cli.js list [--scope all|successful|due] [--days 3]
  *   node tools/db/cli.js stats [--days 3]
  *   node tools/db/cli.js validate --scope all|due|selected [--ids 1,2]
@@ -12,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { LibraryStore } = require('./store');
+const { importExistingSources } = require('./import-existing');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt } = require('../mvp/src/prompt');
@@ -70,6 +72,10 @@ async function main() {
       }
       const saved = store.upsert({ source, origin, notes, template });
       console.log(JSON.stringify({ action: 'imported', ...brief(saved), rules_changed: saved.rules_changed }, null, 2));
+      return 0;
+    }
+    if (cmd === 'import-existing') {
+      console.log(JSON.stringify(importExistingSources({ store }), null, 2));
       return 0;
     }
     if (cmd === 'list' || cmd === 'stats') {

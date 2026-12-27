@@ -33,6 +33,7 @@ npm start
 ### 方式二：源库命令行
 
 ```bash
+node tools/db/cli.js import-existing                        # 导入项目已有全部书源与历史校验结果（幂等，已完成）
 node tools/db/cli.js import --url https://m.jjwxc.net/free   # 抓取入库（不导出）
 node tools/db/cli.js stats                                   # 总数 / 成功 / 三天内未成功
 node tools/db/cli.js list --scope due --days 3               # 待校验队列

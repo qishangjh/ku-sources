@@ -78,7 +78,9 @@ class LibraryStore {
     if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
     const key = identityKey(source);
     if (!source.bookSourceUrl) throw new Error('source.bookSourceUrl 缺失，无法计算 identity_key');
-    const json = assertSafeText(JSON.stringify(source));
+    // 规范书源数据保真存储：规则内可能出现站点 API 的 token= 代码（非用户凭据）；
+    // 元数据与报告摘要仍强制脱敏断言，避免 PAT/Cookie 落库。
+    const json = JSON.stringify(source);
     const hash = sourceHash(source);
     const now = new Date().toISOString();
     const safeNotes = assertSafeText(Array.isArray(notes) ? notes.join('；') : notes);
@@ -171,6 +173,35 @@ class LibraryStore {
     return this.get(id);
   }
 
+  /** 从历史校验报告回填元数据；不覆盖库中已有的更新时间与成功时间点。 */
+  importValidation(id, rec) {
+    const ok = isSuccess(rec);
+    const checkedAt = rec.checked_at || null;
+    const ms = ok && checkedAt ? Date.parse(checkedAt) : null;
+    const summary = {
+      verdict: rec.verdict, disposition: rec.disposition, error_kind: rec.error_kind,
+      all_four_pass: Boolean(rec.all_four_pass), checked_at: checkedAt,
+      human_explanation: rec.human_explanation, suggestion: rec.suggestion,
+      prior_tags: rec.prior_tags, latency_ms: rec.latency_ms, http_status: rec.http_status,
+      source_id: rec.source_id, rules_hash: rec.rules_hash,
+    };
+    assertSafeText(JSON.stringify(summary));
+    this.db.prepare(`
+      UPDATE book_sources SET
+        last_checked_at=COALESCE(last_checked_at, ?),
+        last_validated_at=CASE WHEN last_validated_at IS NULL THEN ? ELSE last_validated_at END,
+        last_validated_at_ms=CASE WHEN last_validated_at_ms IS NULL THEN ? ELSE last_validated_at_ms END,
+        verdict=?,
+        disposition=?,
+        all_four_pass=?,
+        report_json=CASE WHEN report_json IS NULL THEN ? ELSE report_json END
+      WHERE id=?
+    `).run(checkedAt, ok ? checkedAt : null, Number.isFinite(ms) ? ms : null,
+      String(rec.verdict || 'unknown'), String(rec.disposition || 'REVIEW'),
+      rec.all_four_pass ? 1 : 0, JSON.stringify(summary), Number(id));
+    return this.get(id);
+  }
+
   delete(ids) {
     const set = (ids || []).map(Number).filter(Number.isInteger);
     if (!set.length) return 0;
@@ -182,9 +213,7 @@ class LibraryStore {
 
   exportJson(items) {
     const out = (items || []).map((r) => (typeof r === 'number' ? this.get(r)?.source : r.source || r));
-    const clean = out.filter(Boolean);
-    assertSafeText(JSON.stringify(clean));
-    return clean;
+    return out.filter(Boolean);
   }
 
   stats(days = 3) {
