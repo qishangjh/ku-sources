@@ -9,6 +9,7 @@
  *   node tools/db/cli.js validate --scope all|due|selected [--ids 1,2]
  *   node tools/db/cli.js export --scope selected|successful [--ids 1,2] [--out file.json]
  *   node tools/db/cli.js group --ids 1,2 --name "综合小说"
+ *   node tools/db/cli.js dedupe [--threshold 0.86] [--include-preserved]
  *   node tools/db/cli.js delete --ids 1,2
  */
 const fs = require('node:fs');
@@ -16,6 +17,7 @@ const path = require('node:path');
 const { LibraryStore } = require('./store');
 const { importExistingSources } = require('./import-existing');
 const { mapWithConcurrency } = require('./pool');
+const { detectDuplicates } = require('./dedupe');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt } = require('../mvp/src/prompt');
@@ -118,6 +120,17 @@ async function main() {
       } else {
         process.stdout.write(text);
       }
+      return 0;
+    }
+    if (cmd === 'dedupe') {
+      const threshold = Math.max(0.5, Math.min(1, Number(arg('threshold', 0.86))));
+      const result = detectDuplicates(store.list().map((r) => ({ ...brief(r), source: r.source })), { threshold });
+      const groups = arg('include-preserved') ? result.groups : result.groups.filter((g) => !g.preserved_collision);
+      console.log(JSON.stringify({ threshold, groups, summary: {
+        total_groups: groups.length,
+        recommended_delete_count: groups.reduce((s, g) => s + g.recommended_delete_ids.length, 0),
+        preserved_collision_hidden: result.groups.length - groups.length,
+      } }, null, 2));
       return 0;
     }
     if (cmd === 'group') {

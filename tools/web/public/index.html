@@ -66,7 +66,9 @@
             <button class="btn" id="btn-validate-all"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>校验全部</button>
             <button class="btn" id="btn-validate-due">校验窗口内未成功 <span class="tag info num" id="days-tag">3 天</span></button>
             <button class="btn" id="btn-validate-selected">校验选中 <span class="num" id="vsel-n">(0)</span></button>
+            <button class="btn danger" id="btn-stop-validate" disabled>停止校验</button>
             <span class="tool-sep"></span>
+            <button class="btn" id="btn-dedupe">检测重复 / 相似</button>
             <button class="btn" id="btn-export-success"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>导出已校验成功</button>
             <button class="btn" id="btn-export-selected">导出选中 <span class="num" id="esel-n">(0)</span></button>
           </div>
@@ -132,7 +134,7 @@
               <div style="margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                 <span class="hint">示例：</span>
                 <button class="tag info" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://m.jjwxc.net/free'">晋江文学城手机版</button>
-                <button class="tag" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://www.qidian.com'">起点中文网</button>
+                <button class="tag" style="cursor:pointer" onclick="document.getElementById('s1-url-input').value='https://www.qidian.com';toast('起点返回反爬验证页，静态提取会给出中文原因与可编辑草稿','')">起点（反爬示例）</button>
               </div>
             </div>
             <div id="s1-html" class="hidden">
@@ -313,6 +315,22 @@
     <div class="callout warn" style="margin:0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span id="delete-text">将从本机源库删除选中的书源，操作不可撤销；不会改动 sources/*.json。</span></div>
   </div>
   <div class="modal-foot"><button class="btn" id="delete-cancel">取消</button><button class="btn danger" id="delete-confirm">确认删除</button></div>
+</div>
+
+<!-- 查重弹窗 -->
+<div class="modal" id="dedupe-modal">
+  <div class="modal-head"><h2 class="modal-title">检测重复 / 相似书源</h2><button class="btn icon-only ghost" id="dedupe-close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+  <div class="modal-body">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+      <label class="hint">相似度阈值 <select id="dedupe-threshold" style="width:74px;height:27px"><option value="0.92">0.92</option><option value="0.86" selected>0.86</option><option value="0.78">0.78</option></select></label>
+      <label class="hint"><input type="checkbox" id="dedupe-preserved"> 包含同根键碰撞（#/## 后缀，设计保留）</label>
+      <button class="btn sm" id="dedupe-run">重新检测</button>
+      <span class="hint" id="dedupe-summary"></span>
+    </div>
+    <div id="dedupe-list" style="max-height:52vh;overflow:auto"></div>
+    <div class="callout warn" style="margin:10px 0 0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>默认勾选每组中较弱的重复项（保留已校验成功、字段更全的一条）；删除只影响本机源库，不会改动 sources/*.json。</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" id="dedupe-cancel">取消</button><button class="btn danger" id="dedupe-delete">删除选中的重复项 <span class="num" id="dedupe-del-n">(0)</span></button></div>
 </div>
 
 <div class="toasts" id="toasts"></div>

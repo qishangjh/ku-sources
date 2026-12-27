@@ -42,6 +42,11 @@ async function httpGet(url, opts = {}) {
   try {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
+    const onExternalAbort = () => ac.abort();
+    if (opts.signal) {
+      if (opts.signal.aborted) ac.abort();
+      else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
     let resp;
     try {
       resp = await fetch(url, {
@@ -50,7 +55,7 @@ async function httpGet(url, opts = {}) {
         redirect: 'follow',
         signal: ac.signal,
       });
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort); }
     const buf = Buffer.from(await resp.arrayBuffer());
     const truncated = buf.length > MAX_BYTES;
     const slice = truncated ? buf.subarray(0, MAX_BYTES) : buf;

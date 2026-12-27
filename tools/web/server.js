@@ -19,6 +19,7 @@ const { buildPrompt, assertNoPlaintextSecrets } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore } = require('../db/store');
 const { mapWithConcurrency } = require('../db/pool');
+const { detectDuplicates } = require('../db/dedupe');
 
 const WEB_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -28,6 +29,7 @@ const EVIDENCE_STORE = process.env.EVIDENCE_STORE || path.join(REPO_ROOT, 'data'
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 let validating = false;
+let activeValidateAbort = null;
 let evidenceBusy = false;
 
 function sendJson(res, code, data) {
@@ -112,14 +114,14 @@ function briefItem(row) {
   };
 }
 
-async function validateLibraryRow(store, row, timeoutMs) {
+async function validateLibraryRow(store, row, timeoutMs, signal = null) {
   const s0 = validateS0(row.source);
   const result = s0.length
     ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
         stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [],
         log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
         evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-    : await checkSource(row.source, { timeoutMs });
+    : await checkSource(row.source, { timeoutMs, signal });
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
@@ -264,20 +266,42 @@ async function handle(req, res, store) {
         : scope === 'selected' ? store.selectByIds(body.ids || [])
           : store.list();
       validating = true;
+      activeValidateAbort = new AbortController();
+      const signal = activeValidateAbort.signal;
       try {
         const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
         const workers = Math.max(1, Math.min(8, Number(body.workers) || 4));
         const results = await mapWithConcurrency(rows, workers, async (row) => {
+          if (signal.aborted) return null;
           try {
-            return await validateLibraryRow(store, row, timeoutMs);
+            return await validateLibraryRow(store, row, timeoutMs, signal);
           } catch (e) {
+            if (signal.aborted) return null;
             return { id: row.id, name: row.name, error: String(e.message || e).slice(0, 160) };
           }
-        });
+        }, signal);
         return sendJson(res, 200, { code: 0, scope, total: rows.length, workers,
+          stopped: signal.aborted, completed: results.length,
           successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
           results, stats: store.stats(days) });
-      } finally { validating = false; }
+      } finally { validating = false; activeValidateAbort = null; }
+    }
+
+    if (pathname === '/api/library/validate/stop') {
+      if (!validating || !activeValidateAbort) return sendJson(res, 200, { code: 0, stopped: false, message: '当前没有进行中的校验' });
+      activeValidateAbort.abort();
+      return sendJson(res, 200, { code: 0, stopped: true, message: '已请求停止，正在中断在途请求并保留已完成结果' });
+    }
+
+    if (pathname === '/api/library/dedupe') {
+      const threshold = Math.max(0.5, Math.min(1, Number(body.threshold) || 0.86));
+      const includePreserved = body.include_preserved === true;
+      const result = detectDuplicates(store.list().map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
+      const groups = includePreserved ? result.groups : result.groups.filter((g) => !g.preserved_collision);
+      return sendJson(res, 200, { code: 0, threshold, include_preserved: includePreserved, groups,
+        summary: { total_groups: groups.length,
+          recommended_delete_count: groups.reduce((s, g) => s + g.recommended_delete_ids.length, 0),
+          preserved_collision_hidden: result.groups.length - groups.length } });
     }
 
     if (pathname === '/api/library/group') {

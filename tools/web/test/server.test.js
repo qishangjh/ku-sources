@@ -162,8 +162,50 @@ test('源库 API：抓取入库不导出、多选导出、校验成功记录时�
   assert.equal(badItem.error_type, 'UNVALIDATED');
   assert.equal(badItem.error_label, '未校验');
   assert.equal(okItem.type_label, '小说');
+
+  // 查重接口与停止校验接口
+  const dedupe = await post('/api/library/dedupe', { threshold: 0.86 });
+  assert.equal(dedupe.status, 200);
+  assert.ok(Array.isArray(dedupe.data.groups));
+  assert.equal(dedupe.data.summary.total_groups >= 0, true);
+  const stopIdle = await post('/api/library/validate/stop', {});
+  assert.equal(stopIdle.status, 200);
+  assert.equal(stopIdle.data.stopped, false);
 });
 
 function getWeb(port, pathname) {
   return fetch(`http://127.0.0.1:${port}${pathname}`).then(async (r) => ({ status: r.status, data: await r.json() }));
 }
+
+test('停止校验：中断在途请求并保留已完成结果', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-stop-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const slow = http.createServer((_req, res) => {
+    setTimeout(() => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(HOME_HTML); }, 1500);
+  });
+  const web = createServer(store);
+  await Promise.all([new Promise((r) => slow.listen(0, '127.0.0.1', r)), new Promise((r) => web.listen(0, '127.0.0.1', r))]);
+  t.after(async () => {
+    await Promise.all([new Promise((r) => web.close(r)), new Promise((r) => slow.close(r))]);
+    store.close(); fs.rmSync(tmpDb, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const post = async (p, b) => (await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) })).json();
+  const src = {
+    bookSourceName: '慢站点', bookSourceUrl: `http://127.0.0.1:${slow.address().port}/`, bookSourceType: 0,
+    searchUrl: `http://127.0.0.1:${slow.address().port}/search?q={{key}}`,
+    ruleSearch: { bookList: '@css:tbody tr', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleToc: { chapterList: '@css:a[href]' }, ruleContent: { content: 'id.content@text' },
+  };
+  for (let i = 0; i < 3; i++) {
+    store.upsert({ source: { ...src, bookSourceUrl: src.bookSourceUrl + `?n=${i}` }, origin: 'test' });
+  }
+  const task = post('/api/library/validate', { scope: 'all', workers: 3, timeoutMs: 10000 });
+  await new Promise((r) => setTimeout(r, 150));
+  const stopped = await post('/api/library/validate/stop', {});
+  assert.equal(stopped.stopped, true);
+  const done = await task;
+  assert.equal(done.stopped, true);
+  assert.ok(done.completed < done.total, '停止后不应完成全部任务');
+});

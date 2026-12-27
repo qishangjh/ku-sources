@@ -192,6 +192,10 @@ function detectJsonApi($, baseUrl, searchUrl, notes) {
 
 function detectJsRendered($, notes) {
   const scripts = $('script').toArray().map((el) => $(el).html() || '').join('\n');
+  if (/probe\.js|buid\s*=|反爬|验证页面|captcha|challenge/i.test(scripts) && $('body').text().trim().length < 80) {
+    notes.push('站点返回反爬验证页（JS 探测脚本），静态提取无法解析；工具不绕过反爬校验，请提供站点搜索页 URL 或粘贴已有书源 JSON');
+    return;
+  }
   const signals = [];
   if (/fetch\s*\(|XMLHttpRequest|axios\./i.test(scripts)) signals.push('异步接口请求');
   if (/createElement\(\s*["']form|Vue|React|__NEXT_DATA__|id=["']root["']/i.test(scripts)) signals.push('前端框架渲染');

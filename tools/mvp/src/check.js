@@ -196,7 +196,7 @@ async function checkSource(source, opts = {}) {
   } else {
     const t0 = Date.now();
     try {
-      const resp = await httpGet(sp.url, { timeoutMs: opts.timeoutMs || 10000, headers: (sp.options && sp.options.headers) || undefined });
+      const resp = await httpGet(sp.url, { timeoutMs: opts.timeoutMs || 10000, headers: (sp.options && sp.options.headers) || undefined, signal: opts.signal });
       stage.search.latency_ms = Date.now() - t0;
         searchHtml = resp.body;
         searchBase = resp.finalUrl;
@@ -226,6 +226,7 @@ async function checkSource(source, opts = {}) {
         }
       }
     } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
       stage.search = { status: 'failed', error_kind: /timeout|abort/i.test(e.message) ? 'READ_TIMEOUT' : 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
       kuyueGroups.add(/timeout|abort/i.test(e.message) ? '校验超时' : '网站失效');
       addLog('SEARCH', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
@@ -250,7 +251,7 @@ async function checkSource(source, opts = {}) {
     const ep = eps.find((x) => x.url) || eps[0];
     const epUrl = fillTemplate(ep.url, { key: 'abc123', page: '1', 'page-1': '0' });
     try {
-      const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000 });
+      const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
       stage.discovery.latency_ms = Date.now() - t0;
       discoveryHtml = resp.body;
       discoveryBase = resp.finalUrl;
@@ -272,6 +273,7 @@ async function checkSource(source, opts = {}) {
         }
       }
     } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
       stage.discovery = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
       kuyueGroups.add('网站失效');
       addLog('DISCOVERY', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
@@ -288,7 +290,7 @@ async function checkSource(source, opts = {}) {
     if (!book.tocUrl && bookUrl) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000 });
+        const resp = await httpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
         stage.info.latency_ms = Date.now() - t0;
         detailHtml = resp.body;
         evidence.push({ phase: 'INFO', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
@@ -306,6 +308,7 @@ async function checkSource(source, opts = {}) {
         }
         addLog('INFO', `HTTP ${resp.status} · ruleBookInfo.name=${info.status} ${redact(info.value).slice(0, 60)}`, { status: info.status });
       } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
         stage.info = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
         addLog('INFO', '详情页请求失败: ' + String(e.message).slice(0, 120), { status: 'failed' });
       }
@@ -317,7 +320,7 @@ async function checkSource(source, opts = {}) {
     if (tocUrl && (source.bookSourceType === undefined || source.bookSourceType !== 3)) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000 });
+        const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
         stage.toc.latency_ms = Date.now() - t0;
         evidence.push({ phase: 'TOC', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
         const expr = pickRule(source.ruleToc || {}, ['chapterList']);
@@ -351,7 +354,7 @@ async function checkSource(source, opts = {}) {
           if (!chapterUrl) chapterUrl = tocUrl;
           const t1 = Date.now();
           try {
-            const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000 });
+            const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
             stage.content.latency_ms = Date.now() - t1;
             evidence.push({ phase: 'CONTENT', url: redactUrl(cr.url), status: cr.status, charset: cr.charset, bytes: cr.bytes, elapsedMs: cr.elapsedMs });
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
@@ -372,6 +375,7 @@ async function checkSource(source, opts = {}) {
             }
             addLog('CONTENT', `HTTP ${cr.status} · ${stage.content.status} · ${stage.content.reason}`, { status: stage.content.status });
           } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
             stage.content = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t1, reason: String(e.message).slice(0, 160) };
             kuyueGroups.add(`${prefix}正文失效`);
             addLog('CONTENT', '正文页请求失败: ' + String(e.message).slice(0, 120), { status: 'failed' });
@@ -383,6 +387,7 @@ async function checkSource(source, opts = {}) {
           addLog('TOC', 'chapterList 无章节 → 酷阅分组「' + prefix + '目录失效」', { status: 'failed' });
         }
       } catch (e) {
+      if (opts.signal && opts.signal.aborted) throw e;
         stage.toc = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
         kuyueGroups.add(`${prefix}目录失效`);
         addLog('TOC', '目录页请求失败: ' + String(e.message).slice(0, 120), { status: 'failed' });

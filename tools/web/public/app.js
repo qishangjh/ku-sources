@@ -31,12 +31,12 @@ const COLS = [
   { key: 'check', label: '', w: 40, min: 40, fixed: true },
   { key: 'id', label: 'ID', w: 60, min: 60 },
   { key: 'name', label: '名称', w: 160, min: 60 },
-  { key: 'group_name', label: '分组（可改）', w: 160, min: 60 },
-  { key: 'type_label', label: '源类型', w: 80, min: 60 },
+  { key: 'group_name', label: '分组（可改）', w: 160, min: 60, filter: 'group' },
+  { key: 'type_label', label: '源类型', w: 80, min: 60, filter: 'type' },
   { key: 'error_label', label: '失败类型', w: 140, min: 60 },
   { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
   { key: 'last_checked_at', label: '最近校验', w: 150, min: 60 },
-  { key: 'last_validated_at', label: '成功时间', w: 170, min: 60, filter: true },
+  { key: 'last_validated_at', label: '成功时间', w: 170, min: 60, filter: 'time' },
   { key: 'action', label: '操作', w: 80, min: 60 }
 ];
 const WIDTH_KEY = 'ku-sources.lib.colWidths.v2';
@@ -46,8 +46,9 @@ COLS.forEach((c) => { if (typeof widths[c.key] !== 'number' || widths[c.key] < c
 
 let items = [];
 let stats = { total: 0, successful: 0, due_not_successful_within_days: 0, days: 3, last_checked_at: null };
-let filter = 'all';
 let days = 3;
+let filters = { time: 'all', group: 'all', type: 'all' };
+let popoverCol = null;
 const selected = new Set();
 let currentDetailId = null;
 let detailTab = 'overview';
@@ -67,13 +68,6 @@ async function refreshLib() {
 
 function dueCutoff(d) { return Date.now() - d * 86400000; }
 function isDue(item, d) { return item.last_validated_at === null || Date.parse(item.last_validated_at) < dueCutoff(d); }
-function filtered() {
-  if (filter === 'all') return items;
-  if (filter === 'success') return items.filter((x) => x.successful === true);
-  if (filter === 'null') return items.filter((x) => x.last_validated_at === null);
-  const d = Number(filter.slice(3));
-  return items.filter((x) => isDue(x, d));
-}
 const FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'success', label: '已成功' },
@@ -82,27 +76,59 @@ const FILTERS = [
   { key: 'due7', label: '7 天前未成功' },
   { key: 'due30', label: '30 天前未成功' }
 ];
-function filterCount(key) {
-  if (key === 'all') return items.length;
-  if (key === 'success') return items.filter((x) => x.successful === true).length;
-  if (key === 'null') return items.filter((x) => x.last_validated_at === null).length;
-  return items.filter((x) => isDue(x, Number(key.slice(3)))).length;
+function matchCol(item, col, key) {
+  if (key === 'all') return true;
+  if (col === 'time') {
+    if (key === 'success') return item.successful === true;
+    if (key === 'null') return item.last_validated_at === null;
+    return isDue(item, Number(key.slice(3)));
+  }
+  if (col === 'group') return String(item.group_name || '') === (key === '__empty__' ? '' : key);
+  if (col === 'type') return String(item.type_label || '') === key;
+  return true;
 }
-function activeDays() { return filter.startsWith('due') ? Number(filter.slice(3)) : days; }
+function filtered(ignoreCol = null) {
+  return items.filter((x) => ['time', 'group', 'type'].every((col) => col === ignoreCol || matchCol(x, col, filters[col])));
+}
+function distinctOptions(col) {
+  const field = col === 'group' ? 'group_name' : 'type_label';
+  const counts = new Map();
+  for (const x of filtered(col)) {
+    const k = String(x[field] || '') || '__empty__';
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  return [...counts.entries()].map(([key, count]) => ({
+    key,
+    label: col === 'group' ? (key === '__empty__' ? '（空分组）' : key) : (key === '__empty__' ? '（未知类型）' : key),
+    count,
+  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+function filterCount(col, key) {
+  return filtered(col).filter((x) => matchCol(x, col, key)).length;
+}
+function activeDays() { return filters.time.startsWith('due') ? Number(filters.time.slice(3)) : days; }
+function filterLabel(col) {
+  const key = filters[col];
+  if (key === 'all') return '';
+  if (col === 'time') return (FILTERS.find((f) => f.key === key)?.label || key).replace('（成功时间为空）', '');
+  if (col === 'group') return '分组：' + (key === '__empty__' ? '（空分组）' : key);
+  if (col === 'type') return '类型：' + key;
+  return key;
+}
+function hasActiveFilter() { return ['time', 'group', 'type'].some((c) => filters[c] !== 'all'); }
 
 function renderHead() {
   $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + widths[c.key] + 'px">').join('');
   $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
   const all = filtered();
   const allSel = all.length > 0 && all.every((x) => selected.has(x.id));
-  const activeFilter = filter !== 'all';
   $('lib-thead').innerHTML = COLS.map((c) => {
     let inner;
     if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前筛选结果"></div>';
     else if (c.filter) {
-      const label = FILTERS.find((f) => f.key === filter).label.replace('（成功时间为空）', '');
-      inner = '<div class="th-inner"><span class="th-label">成功时间</span><button class="filter-btn ' + (activeFilter ? 'active' : '') + '" id="filter-btn" title="按成功时间筛选">' + ICONS.filter + '</button></div>'
-        + (activeFilter ? '<span class="th-badge">' + esc(label) + '</span>' : '');
+      const active = filters[c.filter] !== 'all';
+      inner = '<div class="th-inner"><span class="th-label">' + esc(c.label.replace('（可改）', '')) + '</span><button class="filter-btn ' + (active ? 'active' : '') + '" data-filter-col="' + c.filter + '" title="按' + esc(c.label) + '筛选">' + ICONS.filter + '</button></div>'
+        + (active ? '<span class="th-badge">' + esc(filterLabel(c.filter)) + '</span>' : '');
     } else inner = '<div class="th-inner"><span class="th-label">' + esc(c.label) + '</span></div>';
     return '<th style="width:' + widths[c.key] + 'px">' + inner + (c.fixed ? '' : '<span class="col-resizer" data-col="' + c.key + '" title="拖动调整列宽"></span>') + '</th>';
   }).join('');
@@ -112,8 +138,7 @@ function renderHead() {
     all.forEach((x) => { if (e.target.checked) selected.add(x.id); else selected.delete(x.id); });
     renderAll();
   });
-  const fb = $('filter-btn');
-  if (fb) fb.addEventListener('click', (e) => { e.stopPropagation(); openFilterPopover(fb); });
+  document.querySelectorAll('[data-filter-col]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openFilterPopover(btn, btn.dataset.filterCol); }));
   document.querySelectorAll('.col-resizer').forEach(bindResize);
 }
 
@@ -121,7 +146,7 @@ function renderBody() {
   const rows = filtered();
   if (!rows.length) {
     $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换「成功时间」列头筛选条件，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
-    $('empty-clear').addEventListener('click', () => setFilter('all'));
+    $('empty-clear').addEventListener('click', () => clearFilters());
     return;
   }
   $('lib-tbody').innerHTML = rows.map((r) => {
@@ -186,7 +211,7 @@ function renderStats() {
   $('top-last-check').textContent = '最近校验 ' + fmt(last).slice(0, 16);
   $('nav-lib-count').textContent = total;
   $('days-tag').textContent = d + ' 天';
-  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filter === b.dataset.stat));
+  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filters.time === b.dataset.stat));
 }
 function renderCounts() {
   const f = filtered().length;
@@ -201,38 +226,57 @@ function renderCounts() {
     $(id).disabled = noSel || validating;
     $(id).title = noSel ? '请先勾选书源' : '';
   });
-  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh'].forEach((id) => { $(id).disabled = validating; });
+  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh','btn-dedupe'].forEach((id) => { $(id).disabled = validating; });
+  $('btn-stop-validate').disabled = !validating;
   const chip = $('filter-chip');
-  chip.classList.toggle('hidden', filter === 'all');
-  $('filter-chip-text').textContent = '筛选：' + FILTERS.find((x) => x.key === filter).label;
+  chip.classList.toggle('hidden', !hasActiveFilter());
+  $('filter-chip-text').textContent = '筛选：' + ['time', 'group', 'type'].map(filterLabel).filter(Boolean).join(' · ');
 }
 function renderAll() { renderHead(); renderBody(); renderStats(); renderCounts(); }
-async function setFilter(key) {
-  filter = key;
-  if (key.startsWith('due')) days = Number(key.slice(3));
+async function setFilter(col, key) {
+  filters[col] = key;
+  if (col === 'time' && key.startsWith('due')) days = Number(key.slice(3));
   renderAll();
   closePopover();
   try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
 }
-function openFilterPopover(anchor) {
+async function clearFilters() {
+  filters = { time: 'all', group: 'all', type: 'all' };
+  renderAll(); closePopover();
+  try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
+}
+function openFilterPopover(anchor, col) {
   const pop = $('filter-pop');
-  $('filter-options').innerHTML = FILTERS.map((f) => {
-    const active = filter === f.key;
-    return '<button class="pop-opt ' + (active ? 'active' : '') + '" data-key="' + f.key + '"><span class="pop-radio"></span><span>' + esc(f.label) + '</span><span class="pop-count num">' + filterCount(f.key) + '</span></button>';
-  }).join('');
-  pop.querySelectorAll('.pop-opt').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.key)));
+  popoverCol = col;
+  const opts = col === 'time' ? FILTERS.map((f) => ({ key: f.key, label: f.label, count: filterCount('time', f.key) }))
+    : [{ key: 'all', label: '全部', count: filtered(col).length },
+      ...distinctOptions(col).map((o) => ({ ...o, count: filterCount(col, o.key) }))];
+  const searchable = col === 'group';
+  const renderOpts = (list) => '<button class="pop-opt ' + (filters[col] === '__NONE__' ? '' : '') + '' + (list.key === filters[col] ? ' active' : '') + '" data-key="' + esc(list.key) + '"><span class="pop-radio"></span><span>' + esc(list.label) + '</span><span class="pop-count num">' + list.count + '</span></button>';
+  $('filter-options').innerHTML = (searchable ? '<input type="text" id="pop-search" placeholder="搜索分组…" style="width:100%;margin-bottom:8px">' : '')
+    + '<div id="pop-list">' + opts.map(renderOpts).join('') + '</div>';
+  const bind = () => pop.querySelectorAll('.pop-opt').forEach((b) => b.addEventListener('click', () => setFilter(col, b.dataset.key)));
+  bind();
+  if (searchable) {
+    $('pop-search').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      const shown = opts.filter((o) => !q || o.label.toLowerCase().includes(q));
+      $('pop-list').innerHTML = shown.map(renderOpts).join('') || '<div class="hint" style="padding:8px">无匹配分组</div>';
+      bind();
+    });
+  }
   pop.classList.remove('hidden');
   const r = anchor.getBoundingClientRect();
   pop.style.left = Math.min(window.innerWidth - 300, Math.max(10, r.right - 288)) + 'px';
-  pop.style.top = Math.min(window.innerHeight - 310, r.bottom + 8) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 340, r.bottom + 8) + 'px';
 }
-function closePopover() { $('filter-pop').classList.add('hidden'); }
+function closePopover() { $('filter-pop').classList.add('hidden'); popoverCol = null; }
 document.addEventListener('click', (e) => {
-  if (!$('filter-pop').contains(e.target) && !e.target.closest('#filter-btn')) closePopover();
+  if (!$('filter-pop').contains(e.target) && !e.target.closest('[data-filter-col]')) closePopover();
 });
 $('table-scroll').addEventListener('scroll', closePopover);
-$('chip-clear').addEventListener('click', () => setFilter('all'));
-document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.stat)));
+$('chip-clear').addEventListener('click', clearFilters);
+document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter('time', b.dataset.stat)));
 
 function bindResize(el) {
   el.addEventListener('pointerdown', (e) => {
@@ -314,7 +358,8 @@ async function runValidate(scope) {
     $('progress-fill').style.width = '100%';
     $('progress-num').textContent = data.total + ' / ' + data.total;
     await refreshLib();
-    toast('✓ 校验 ' + data.total + ' 条，成功 ' + data.successful + ' 条；成功时间已自动记录', 'ok');
+    toast((data.stopped ? '⏹ 已停止：完成 ' + data.completed + ' / ' + data.total + ' 条' : '✓ 校验 ' + data.total + ' 条')
+      + '，成功 ' + data.successful + ' 条；成功时间已自动记录', data.stopped ? '' : 'ok');
   } catch (e) {
     toast('校验失败：' + e.message, 'err');
   } finally {
@@ -327,9 +372,75 @@ async function runValidate(scope) {
 $('btn-validate-all').addEventListener('click', () => runValidate('all'));
 $('btn-validate-due').addEventListener('click', () => runValidate('due'));
 $('btn-validate-selected').addEventListener('click', () => { if (!selected.size) return toast('请先勾选要校验的书源', 'err'); runValidate('selected'); });
+$('btn-stop-validate').addEventListener('click', async () => {
+  try {
+    const data = await api('/api/library/validate/stop', {});
+    toast(data.stopped ? '已请求停止：正在中断在途请求，已完成结果会保留' : (data.message || '当前没有进行中的校验'), 'ok');
+  } catch (e) { toast('停止失败：' + e.message, 'err'); }
+});
 $('btn-refresh').addEventListener('click', async () => { try { await refreshLib(); toast('已刷新源库统计与表格', 'ok'); } catch (e) { toast('刷新失败：' + e.message, 'err'); } });
 
-function closeModals() { $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open'); $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open'); }
+function closeModals() {
+  $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open');
+  $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open');
+  $('dedupe-modal').classList.remove('open');
+}
+
+// 查重 / 相似书源
+const REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似' };
+async function runDedupe() {
+  $('dedupe-run').disabled = true;
+  $('dedupe-summary').textContent = '检测中…';
+  try {
+    const data = await api('/api/library/dedupe', {
+      threshold: Number($('dedupe-threshold').value) || 0.86,
+      include_preserved: $('dedupe-preserved').checked,
+    });
+    const groups = data.groups || [];
+    $('dedupe-summary').textContent = '共 ' + data.summary.total_groups + ' 组，建议删除 ' + data.summary.recommended_delete_count + ' 条'
+      + (data.summary.preserved_collision_hidden ? '（另隐藏 ' + data.summary.preserved_collision_hidden + ' 组同根键碰撞）' : '');
+    $('dedupe-list').innerHTML = groups.length ? groups.map((g, gi) => {
+      const tags = g.reasons.map((r) => '<span class="tag ' + (g.confidence === 'high' ? 'warn' : 'info') + '">' + esc(REASON_ZH[r] || r) + '</span>').join(' ');
+      const rows = g.items.map((x) => {
+        const isKeep = x.id === g.keep_id;
+        const checked = !isKeep && g.recommended_delete_ids.includes(x.id) ? 'checked' : '';
+        return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)">'
+          + '<input type="checkbox" class="dedupe-check" value="' + x.id + '" ' + checked + ' ' + (isKeep ? 'disabled' : '') + '>'
+          + '<span class="tag ' + (isKeep ? 'ok' : '') + '">' + (isKeep ? '保留' : '#' + x.id) + '</span>'
+          + '<span style="flex:1;min-width:0"><span style="font-weight:600">' + esc(x.name) + '</span> <span class="hint mono">' + esc(x.url) + '</span></span>'
+          + '<span class="hint">' + esc(x.type_label) + ' · ' + esc(x.successful ? '已成功' : (x.group_name || '未分组')) + '</span></label>';
+      }).join('');
+      return '<div class="card" style="margin-bottom:10px;padding:12px 14px">'
+        + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px"><strong>组 ' + (gi + 1) + '</strong>' + tags
+        + (g.preserved_collision ? '<span class="tag">同根键碰撞（设计保留）</span>' : '')
+        + '<span class="hint">共 ' + g.total_items + ' 条</span></div>' + rows + '</div>';
+    }).join('') : '<div class="empty-state"><div style="font-weight:600">未发现重复或相似书源</div><div class="hint" style="margin-top:4px">可调低相似度阈值或勾选「包含同根键碰撞」</div></div>';
+    updateDedupeCount();
+  } catch (e) { toast('查重失败：' + e.message, 'err'); }
+  finally { $('dedupe-run').disabled = false; }
+}
+function updateDedupeCount() {
+  const n = document.querySelectorAll('.dedupe-check:checked').length;
+  $('dedupe-del-n').textContent = '(' + n + ')';
+  $('dedupe-delete').disabled = n === 0;
+}
+$('btn-dedupe').addEventListener('click', () => { $('drawer-mask').classList.add('open'); $('dedupe-modal').classList.add('open'); runDedupe(); });
+$('dedupe-close').addEventListener('click', closeModals);
+$('dedupe-cancel').addEventListener('click', closeModals);
+$('dedupe-run').addEventListener('click', runDedupe);
+$('dedupe-preserved').addEventListener('change', runDedupe);
+$('dedupe-threshold').addEventListener('change', runDedupe);
+$('dedupe-list').addEventListener('change', updateDedupeCount);
+$('dedupe-delete').addEventListener('click', async () => {
+  const ids = [...document.querySelectorAll('.dedupe-check:checked')].map((x) => Number(x.value));
+  if (!ids.length) return;
+  if (!window.confirm('确定从本机源库删除选中的 ' + ids.length + ' 条重复/相似书源？不会改动 sources/*.json')) return;
+  try {
+    const data = await api('/api/library/delete', { ids });
+    closeModals(); await refreshLib();
+    toast('✓ 已删除 ' + data.deleted + ' 条重复书源', 'ok');
+  } catch (e) { toast('删除失败：' + e.message, 'err'); }
+});
 $('btn-delete-selected').addEventListener('click', () => {
   if (!selected.size) return toast('请先勾选要删除的书源', 'err');
   $('delete-text').innerHTML = '将从本机源库删除选中的 <strong>' + selected.size + '</strong> 条书源，操作不可撤销；<strong>不会改动 sources/*.json</strong>。';
