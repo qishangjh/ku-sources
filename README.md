@@ -13,11 +13,23 @@
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
 | **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志 |
-| **本地源库（只存不导出）** | SQLite 小库 `tools/db/data/library.sqlite`（已随仓库预置 798 条书源及 656 条历史校验状态）存放已抓取/上传的源；默认不写 `sources/*.json`，用户按需多选导出、校验全部、校验三天内未校验成功的、导出已校验成功；**校验成功自动记录当前时间点** |
+| **本地源库（只存不导出）** | SQLite 小库 `tools/db/data/library.sqlite`（已随仓库预置 794 条书源及校验状态：成功 432 / 未通过 362，含手机客户端校验合并结果）存放已抓取/上传的源；默认不写 `sources/*.json`，用户按需多选导出、校验全部、校验三天内未校验成功的、导出已校验成功；**校验成功自动记录当前时间点** |
 
 **安全边界**：所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘。
 
 ## 快速开始
+
+### 新设备 / 新 Agent 接手（一条龙）
+
+```bash
+git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
+npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
+npm start         # 启动 Web：http://127.0.0.1:8765
+npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
+npm test          # 全部离线回归（MVP 15 + DB 13 + Web 7）
+```
+
+源库 `tools/db/data/library.sqlite` 已随仓库提交（794 条：校验成功 432、未通过 362，含手机客户端校验结果合并），克隆后无需导入即可直接使用；`.runtime/` 是本机备份/临时目录，不进仓库。
 
 ### 方式一：网页界面（推荐）
 
