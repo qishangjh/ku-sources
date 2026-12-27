@@ -10,6 +10,7 @@
  *   node tools/db/cli.js export --scope selected|successful [--ids 1,2] [--out file.json]
  *   node tools/db/cli.js group --ids 1,2 --name "综合小说"
  *   node tools/db/cli.js dedupe [--threshold 0.86] [--include-preserved]
+ *   node tools/db/cli.js apply-merge --ids 1,2,3 --source <合并后的书源.json> [--no-validate]  # 替换重复组并自动校验
  *   node tools/db/cli.js delete --ids 1,2
  */
 const fs = require('node:fs');
@@ -132,6 +133,22 @@ async function main() {
         recommended_delete_count: groups.reduce((s, g) => s + g.recommended_delete_ids.length, 0),
         preserved_collision_hidden: result.groups.length - groups.length,
       } }, null, 2));
+      return 0;
+    }
+    if (cmd === 'apply-merge') {
+      const sourceFile = arg('source');
+      if (!sourceFile) throw new Error('用法：apply-merge --ids 1,2,3 --source <合并后的书源.json> [--no-validate]');
+      const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf-8'));
+      const source = Array.isArray(parsed) ? parsed[0] : parsed;
+      const s0 = validateS0(source);
+      if (s0.length) throw new Error('合并书源契约校验未通过：' + s0.join('；') + '，源库未改动');
+      const rep = store.replaceGroupWithMerged({ ids: idsArg(), source, origin: 'merge' });
+      const out = { action: 'applied-merge', replaced_ids: rep.replaced_ids, deleted_ids: rep.deleted_ids,
+        kept_id: rep.kept_id, ...brief(store.get(rep.item.id)) };
+      if (!process.argv.includes('--no-validate')) {
+        out.validation = await validateOne(store, store.get(rep.item.id), Number(arg('timeout', 10000)));
+      }
+      console.log(JSON.stringify(out, null, 2));
       return 0;
     }
     if (cmd === 'group') {

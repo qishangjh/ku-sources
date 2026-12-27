@@ -197,6 +197,14 @@
               <button class="btn sm primary" id="similar-merge-copy">一键复制给 AI</button>
               <button class="btn sm" id="similar-merge-download">下载 merge-prompt.md</button>
             </div>
+            <div style="margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
+              <div style="margin-bottom:6px"><strong style="font-size:12.5px">Agent 返回的合并书源（JSON 数组或单条对象）→ 替换旧书源并自动校验</strong></div>
+              <textarea id="similar-apply-text" rows="4" placeholder="把 Agent 返回的 JSON 粘贴到这里；点下方按钮会用它替换「当前编辑书源 + 相似书源」，并自动校验一次" style="width:100%;font-family:var(--mono);font-size:11.5px"></textarea>
+              <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+                <button class="btn sm primary" id="similar-apply">应用合并结果（替换旧书源并自动校验）</button>
+                <span class="hint" id="similar-apply-hint"></span>
+              </div>
+            </div>
           </div>
         </div>
         <div class="wizard-grid">
@@ -353,6 +361,14 @@
         <div style="display:flex;gap:8px"><button class="btn sm primary" id="dedupe-merge-copy">一键复制给 AI</button><button class="btn sm" id="dedupe-merge-download">下载 .md</button><button class="btn sm ghost" id="dedupe-merge-close">收起</button></div>
       </div>
       <textarea id="dedupe-merge-text" rows="9" readonly style="width:100%;font-family:var(--mono);font-size:11.5px"></textarea>
+      <div style="margin-top:10px;border-top:1px dashed var(--line);padding-top:10px">
+        <div style="margin-bottom:6px"><strong style="font-size:12.5px">Agent 返回的合并书源（JSON 数组，按组顺序）→ 替换各组旧书源并自动校验</strong></div>
+        <textarea id="dedupe-apply-text" rows="4" placeholder="把 Agent 返回的 JSON 数组粘贴到这里（第 1 项对应第 1 组）；确认后会删除旧书源、写入合并结果并自动校验" style="width:100%;font-family:var(--mono);font-size:11.5px"></textarea>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn sm primary" id="dedupe-apply">应用合并结果（替换旧书源并自动校验）</button>
+          <span class="hint" id="dedupe-apply-hint"></span>
+        </div>
+      </div>
     </div>
     <div class="callout warn" style="margin:10px 0 0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>默认勾选每组中较弱的重复项（保留已校验成功、字段更全的一条）；删除只影响本机源库，不会改动 sources/*.json。</span></div>
   </div>

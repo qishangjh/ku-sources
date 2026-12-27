@@ -229,6 +229,30 @@ class LibraryStore {
     return { ...this.get(Number(id)), rules_changed: changed };
   }
 
+  /**
+   * 用「合并结果」替换一组重复书源（合并工作流收口）：
+   * - 组内若已有相同 identity_key 的记录则原地更新（保留 id 与历史），其余旧记录删除；
+   * - 组内没有相同身份键时先删除旧记录，再按新身份入库；
+   * - 只改本机源库，不触碰 sources/*.json；校验状态由调用方随后刷新。
+   */
+  replaceGroupWithMerged({ ids = [], source, origin = 'merge' } = {}) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
+    if (!source.bookSourceUrl) throw new Error('source.bookSourceUrl 缺失，无法计算 identity_key');
+    const oldRows = (ids || []).map(Number).filter(Number.isInteger).map((id) => this.get(id)).filter(Boolean);
+    const key = identityKey(source);
+    const keep = oldRows.find((r) => r.identity_key === key) || null;
+    const deletedIds = oldRows.filter((r) => !keep || r.id !== keep.id).map((r) => r.id);
+    const deleted = deletedIds.length ? this.delete(deletedIds) : 0;
+    const saved = keep ? this.updateSource(keep.id, source) : this.upsert({ source, origin });
+    return {
+      item: saved,
+      replaced_ids: oldRows.map((r) => r.id),
+      deleted_ids: deletedIds,
+      deleted_count: deleted,
+      kept_id: keep ? keep.id : null,
+    };
+  }
+
   /** 从历史校验报告回填元数据；不覆盖库中已有的更新时间与成功时间点。 */
   importValidation(id, rec) {
     const ok = isSuccess(rec);

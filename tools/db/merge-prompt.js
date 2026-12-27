@@ -42,7 +42,8 @@ function buildMergePrompt(groups, { goal = '' } = {}) {
   lines.push('2. 逐项比对 searchUrl / ruleSearch / ruleBookInfo / ruleToc / ruleContent / ruleExplore，取长补短，丢弃失效或冲突的规则；');
   lines.push('3. 统一 bookSourceName、bookSourceUrl、bookSourceType，分组沿用原分组；');
   lines.push('4. 不要包含任何 Cookie、Token、账号等凭据；');
-  lines.push('5. 最终只输出一个 JSON 数组（每项一条合并后的书源），不要输出解释文字；确实无法合并的组，保留校验成功的那条。');
+  lines.push('5. 最终只输出一个 JSON 数组（每项一条合并后的书源），不要输出解释文字；确实无法合并的组，保留校验成功的那条；');
+  lines.push('6. 数组顺序必须与分组顺序一致（第 N 项对应第 N 组），方便粘贴回「应用合并结果」后按组替换旧书源并自动校验。');
   if (goal) { lines.push(''); lines.push('补充目标：' + goal); }
 
   list.forEach((g, gi) => {

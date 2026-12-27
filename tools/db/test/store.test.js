@@ -62,3 +62,41 @@ test('入库默认不导出；校验成功自动记录时间点；三天筛选�
     assert.equal(store.stats().total, 1);
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('合并结果替换重复组：同身份原地更新保留 id，其余删除；无同身份时先删后建', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-merge-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const s1 = sample('a', '画本阅读');
+    const s2 = { ...sample('a', '话本小说'), bookSourceUrl: 'https://example.com/a#', bookSourceType: 0 };
+    const s3 = { ...sample('a', '话本小说2'), bookSourceUrl: 'https://example.com/a?kw=1', bookSourceType: 0 };
+    const r1 = store.upsert({ source: s1 });
+    const r2 = store.upsert({ source: s2 });
+    const r3 = store.upsert({ source: s3 });
+    assert.equal(store.stats().total, 3);
+    // 模拟旧记录已校验成功（保留行原地更新后应清除成功时间并标 stale）
+    store.recordValidation(r1.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+
+    const merged = { ...sample('a', '话本小说'), searchUrl: 'https://example.com/a/s?k={{key}}', bookSourceGroup: '综合书源' };
+    const rep = store.replaceGroupWithMerged({ ids: [r1.id, r2.id, r3.id], source: merged, origin: 'merge' });
+    assert.equal(rep.kept_id, r1.id, '同身份键的旧记录原地保留 id');
+    assert.deepEqual(rep.deleted_ids.sort(), [r2.id, r3.id].sort());
+    assert.equal(store.stats().total, 1);
+    const kept = store.get(r1.id);
+    assert.equal(kept.name, '话本小说');
+    assert.equal(kept.group_name, '综合书源');
+    assert.equal(kept.last_validated_at, null, '规则变更后成功时间失效');
+    assert.equal(kept.verdict, 'stale');
+
+    // 合并结果的 identity_key 与旧记录都不同 → 旧记录全部删除，新身份入库
+    const a = store.upsert({ source: sample('x', '旧X') });
+    const b = store.upsert({ source: sample('y', '旧Y') });
+    const rep2 = store.replaceGroupWithMerged({ ids: [a.id, b.id], source: sample('z', '新Z'), origin: 'merge' });
+    assert.equal(rep2.kept_id, null);
+    assert.equal(rep2.deleted_count, 2);
+    assert.equal(store.get(a.id), null);
+    assert.equal(store.get(b.id), null);
+    assert.equal(rep2.item.name, '新Z');
+    assert.equal(store.stats().total, 2);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

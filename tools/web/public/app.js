@@ -406,7 +406,8 @@ async function runDedupe() {
       include_preserved: $('dedupe-preserved').checked,
     });
     const groups = data.groups || [];
-    dedupeState = { groups };
+    dedupeState = { groups, mergeGroups: [] };
+    $('dedupe-apply-text').value = '';
     $('dedupe-summary').textContent = '共 ' + data.summary.total_groups + ' 组，建议删除 ' + data.summary.recommended_delete_count + ' 条'
       + (data.summary.preserved_collision_hidden ? '（另隐藏 ' + data.summary.preserved_collision_hidden + ' 组同根键碰撞）' : '');
     $('dedupe-list').innerHTML = groups.length ? groups.map((g, gi) => {
@@ -448,7 +449,10 @@ async function generateMergePrompt(groups) {
   if (!payload.length) return toast('没有可合并的重复书源组', 'err');
   try {
     const data = await api('/api/library/merge-prompt', { groups: payload });
+    dedupeState.mergeGroups = groups;
     $('dedupe-merge-text').value = data.prompt;
+    $('dedupe-apply-text').value = '';
+    $('dedupe-apply-hint').textContent = '';
     $('dedupe-merge-panel').classList.remove('hidden');
     toast('✓ 已生成合并 prompt：' + data.group_count + ' 组 / ' + data.source_count + ' 条书源', 'ok');
   } catch (e) { toast('生成合并 prompt 失败：' + e.message, 'err'); }
@@ -473,6 +477,51 @@ $('dedupe-merge-all').addEventListener('click', () => {
 $('dedupe-merge-copy').addEventListener('click', () => copyText($('dedupe-merge-text').value, '已复制合并 prompt，可直接粘贴给 Agent'));
 $('dedupe-merge-download').addEventListener('click', () => { download('merge-prompt.md', $('dedupe-merge-text').value); toast('已下载 merge-prompt.md', 'ok'); });
 $('dedupe-merge-close').addEventListener('click', () => $('dedupe-merge-panel').classList.add('hidden'));
+// 合并工作流收口：把 Agent 返回的 JSON 数组按组替换旧书源，并自动校验
+function parseMergeJson(text) {
+  const parsed = JSON.parse(text);
+  const arr = Array.isArray(parsed) ? parsed : [parsed];
+  if (!arr.length || arr.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) {
+    throw new Error('合并结果必须是书源 JSON 对象，或由书源对象组成的数组');
+  }
+  return arr;
+}
+function applyResultSummary(lib) {
+  return lib.successful ? '校验通过（valid / ENABLE）' : '校验未通过：' + (lib.error_label || lib.verdict || '未知原因') + '（原因已计入分组）';
+}
+$('dedupe-apply').addEventListener('click', async () => {
+  const text = $('dedupe-apply-text').value.trim();
+  if (!text) return toast('请先粘贴 Agent 返回的合并书源 JSON', 'err');
+  const groups = dedupeState.mergeGroups || [];
+  if (!groups.length) return toast('请先点「生成合并 prompt 给 Agent」，再粘贴合并结果', 'err');
+  let sources;
+  try { sources = parseMergeJson(text); } catch (e) { return toast('JSON 解析失败：' + e.message, 'err'); }
+  if (sources.length !== groups.length) {
+    return toast('返回 ' + sources.length + ' 条书源，与请求合并的 ' + groups.length + ' 组不匹配（第 N 项对应第 N 组）', 'err');
+  }
+  const payload = groups.map((g, i) => ({
+    ids: Array.isArray(g.all_ids) && g.all_ids.length ? g.all_ids : (g.items || []).map((x) => x.id),
+    source: sources[i],
+  }));
+  const total = payload.reduce((s, g) => s + g.ids.length, 0);
+  if (!window.confirm('将用 ' + sources.length + ' 条合并结果替换 ' + payload.length + ' 组共 ' + total + ' 条旧书源，并自动校验一次；旧记录会从本机源库删除（不改动 sources/*.json）。继续？')) return;
+  const btn = $('dedupe-apply'); const label = btn.textContent;
+  btn.disabled = true; btn.textContent = '替换并校验中…'; $('dedupe-apply-hint').textContent = '';
+  try {
+    const data = await api('/api/library/apply-merge', { groups: payload, validate: true });
+    const applied = data.applied || [];
+    const libs = applied.map((a) => a.library || a.item);
+    const okCount = libs.filter((x) => x.successful).length;
+    const replaced = applied.reduce((s, a) => s + (a.replaced_ids || []).length, 0);
+    const hint = '已替换 ' + replaced + ' 条 → ' + applied.length + ' 条合并结果；校验通过 ' + okCount + ' 条'
+      + (applied.length - okCount ? '，未通过 ' + (applied.length - okCount) + ' 条（原因已计入分组）' : '');
+    toast('✓ 已应用 ' + applied.length + ' 组合并结果（替换 ' + replaced + ' 条旧书源）：通过 ' + okCount + '，未通过 ' + (applied.length - okCount), applied.length - okCount ? 'err' : 'ok');
+    await refreshLib();
+    await runDedupe();
+    $('dedupe-apply-hint').textContent = hint;
+  } catch (e) { toast('应用合并结果失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = label; }
+});
 $('dedupe-delete').addEventListener('click', async () => {
   const ids = [...document.querySelectorAll('.dedupe-check:checked')].map((x) => Number(x.value));
   if (!ids.length) return;
@@ -675,13 +724,40 @@ $('similar-merge').addEventListener('click', async () => {
   try {
     const reasons = [...new Set(items.flatMap((x) => x.reasons || []))];
     const data = await api('/api/library/merge-prompt', { groups: [{ ids: items.map((x) => x.id), reasons, source: similarState.current }] });
+    similarState.mergeIds = [...new Set([...items.map((x) => x.id), ...(editingId ? [editingId] : [])])];
     $('similar-merge-text').value = data.prompt;
+    $('similar-apply-text').value = '';
+    $('similar-apply-hint').textContent = '';
     $('similar-merge-panel').classList.remove('hidden');
     toast('✓ 已生成合并 prompt（当前输入 + ' + items.length + ' 条相似书源）', 'ok');
   } catch (e) { toast('生成合并 prompt 失败：' + e.message, 'err'); }
 });
 $('similar-merge-copy').addEventListener('click', () => copyText($('similar-merge-text').value, '已复制合并 prompt，可直接粘贴给 Agent'));
 $('similar-merge-download').addEventListener('click', () => { download('merge-prompt.md', $('similar-merge-text').value); toast('已下载 merge-prompt.md', 'ok'); });
+// 应用合并结果：用合并后的书源替换「当前编辑书源 + 相似书源」，并自动校验
+$('similar-apply').addEventListener('click', async () => {
+  const text = $('similar-apply-text').value.trim();
+  if (!text) return toast('请先粘贴 Agent 返回的合并书源 JSON', 'err');
+  let sources;
+  try { sources = parseMergeJson(text); } catch (e) { return toast('JSON 解析失败：' + e.message, 'err'); }
+  const source = sources[0];
+  const ids = [...new Set([...(similarState.mergeIds || []), ...((similarState.items || []).map((x) => x.id)), ...(editingId ? [editingId] : [])])];
+  if (ids.length && !window.confirm('将用合并结果替换 ' + ids.length + ' 条旧书源（#' + ids.join(' #') + '），并自动校验一次；旧记录会从本机源库删除（不改动 sources/*.json）。继续？')) return;
+  const btn = $('similar-apply'); const label = btn.textContent;
+  btn.disabled = true; btn.textContent = '替换并校验中…'; $('similar-apply-hint').textContent = '';
+  try {
+    const data = await api('/api/library/apply-merge', { groups: [{ ids, source }], validate: true });
+    const a = (data.applied || [])[0];
+    if (!a) throw new Error('未返回应用结果');
+    const lib = a.library || a.item;
+    $('similar-apply-hint').textContent = (a.replaced_ids.length ? '已替换 #' + a.replaced_ids.join(' #') + ' → ' : '已入库 ') + '#' + lib.id + ' ' + lib.name + '；' + applyResultSummary(lib);
+    toast((a.replaced_ids.length ? '✓ 已替换 ' + a.replaced_ids.length + ' 条旧书源 → #' + lib.id : '✓ 已入库 #' + lib.id) + ' ' + lib.name + '，' + applyResultSummary(lib), lib.successful ? 'ok' : 'err');
+    $('similar-apply-text').value = '';
+    await refreshLib();
+    await openEditor(lib.id);
+  } catch (e) { toast('应用合并结果失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = label; }
+});
 
 // 视图导航与向导交互
 const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };

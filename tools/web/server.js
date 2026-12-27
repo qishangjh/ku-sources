@@ -400,6 +400,64 @@ async function handle(req, res, store) {
       });
     }
 
+    // 合并工作流收口：用 Agent 返回的合并书源替换整组重复书源，并自动校验一次。
+    // groups = [{ ids: [旧书源 id...], source: 合并后的单条书源 }]；也接受单组简写 { ids, source }。
+    if (pathname === '/api/library/apply-merge') {
+      if (validating) return sendJson(res, 409, { code: 409, message: '已有校验任务进行中，请稍候' });
+      const rawGroups = Array.isArray(body.groups) ? body.groups
+        : (body.source ? [{ ids: body.ids, source: body.source }] : []);
+      if (!rawGroups.length) return sendJson(res, 400, { code: 400, message: '缺少 groups（每项含 ids 与合并后的 source）' });
+      // 先整体校验所有合并书源的契约，全部通过后才改动源库，避免「旧源删了、新源不可用」
+      const groups = [];
+      for (let i = 0; i < rawGroups.length; i++) {
+        const g = rawGroups[i] || {};
+        let source = g.source;
+        if (typeof source === 'string') { try { source = JSON.parse(source); } catch (_) { source = null; } }
+        if (Array.isArray(source)) source = source[0];
+        if (!source || typeof source !== 'object' || Array.isArray(source)) {
+          return sendJson(res, 400, { code: 400, message: `第 ${i + 1} 组的合并书源不是合法的 JSON 对象` });
+        }
+        const s0 = validateS0(source);
+        if (s0.length) {
+          return sendJson(res, 400, { code: 400, message: `第 ${i + 1} 组合并书源契约校验未通过：${s0.join('；')}，源库未改动`, s0 });
+        }
+        const ids = (Array.isArray(g.ids) ? g.ids : []).map(Number).filter(Number.isInteger);
+        groups.push({ ids, source });
+      }
+      const doValidate = body.validate !== false;
+      const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 15000));
+      validating = true;
+      activeValidateAbort = new AbortController();
+      const signal = activeValidateAbort.signal;
+      try {
+        const applied = [];
+        for (let i = 0; i < groups.length; i++) {
+          const g = groups[i];
+          const rep = store.replaceGroupWithMerged({ ids: g.ids, source: g.source, origin: 'merge' });
+          const row = store.get(rep.item.id);
+          let library = briefItem(row);
+          let validated = false;
+          if (doValidate && !signal.aborted) {
+            library = await validateLibraryRow(store, row, timeoutMs, signal);
+            validated = true;
+          }
+          const fresh = store.get(rep.item.id);
+          applied.push({
+            group_index: i,
+            replaced_ids: rep.replaced_ids,
+            deleted_ids: rep.deleted_ids,
+            kept_id: rep.kept_id,
+            validated,
+            item: library,
+            library: briefItem(fresh),
+            log_md: fresh.log_md || '',
+            prompt_md: fresh.prompt_md || '',
+          });
+        }
+        return sendJson(res, 200, { code: 0, applied, stats: store.stats() });
+      } finally { validating = false; activeValidateAbort = null; }
+    }
+
     if (pathname === '/api/library/export') {
       const scope = String(body.scope || 'selected');
       const items = scope === 'successful' ? store.selectSuccessful() : store.selectByIds(body.ids || []);

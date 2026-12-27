@@ -288,3 +288,92 @@ test('编辑与合并：相似书源对比、合并 prompt、保存回源库、�
   assert.equal(up.data.rules_changed, true);
   assert.equal(up.data.item.last_validated_at, null);
 });
+
+test('合并工作流收口：应用合并结果替换整组旧书源并自动校验，契约非法不改源库', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-apply-merge-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const site = http.createServer((req, res) => {
+    const p = new URL(req.url, 'http://127.0.0.1').pathname;
+    const html = p === '/' ? HOME_HTML : p === '/s' ? SEARCH_HTML : p === '/b/1' ? DETAIL_HTML : p === '/catalog/1' ? TOC_HTML : CONTENT_HTML;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  const web = createServer(store);
+  const sitePort = await listen(site);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); await close(site); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${webPort}`;
+  const post = async (p, b) => {
+    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+    return { status: r.status, data: await r.json() };
+  };
+  const siteBase = `http://127.0.0.1:${sitePort}`;
+  const good = {
+    bookSourceName: '本地可用源', bookSourceUrl: `${siteBase}/`, bookSourceType: 0,
+    searchUrl: `${siteBase}/s?keyword={{key}}`,
+    ruleSearch: { bookList: '@css:tbody tr', name: 'tag.td.1@a@text||tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'tag.title@text', tocUrl: '@css:a[href*="catalog"]@href' },
+    ruleToc: { chapterList: '@css:a[href]' }, ruleContent: { content: 'id.content@text' },
+  };
+  // 同站点的 3 条重复书源：一条规则可用、两条规则失效
+  const r1 = store.upsert({ source: { ...good, bookSourceGroup: '综合书源' }, origin: 'test' });
+  const r2 = store.upsert({ source: { ...good, bookSourceName: '重复B', bookSourceUrl: `${siteBase}/#`, bookSourceGroup: '综合书源,搜索目录失效',
+    ruleToc: { chapterList: '@css:.not-exist' } }, origin: 'test' });
+  const r3 = store.upsert({ source: { ...good, bookSourceName: '重复C', bookSourceUrl: `${siteBase}/?v=2`, bookSourceGroup: '综合书源',
+    ruleContent: { content: '@css:.not-exist' } }, origin: 'test' });
+  assert.equal(store.stats().total, 3);
+
+  // 1) 合并结果契约不完整 → 400，且不删除任何旧书源
+  const bad = await post('/api/library/apply-merge', { ids: [r1.id, r2.id, r3.id], source: { bookSourceName: '缺字段', bookSourceUrl: `${siteBase}/` } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.message, /契约校验未通过/);
+  assert.equal(store.stats().total, 3, '契约非法时不得改动源库');
+
+  // 2) 应用合法合并结果：替换 3 条为 1 条（同身份原地保留 id），并自动校验通过
+  const merged = { ...good, bookSourceName: '本地可用源（合并）', bookSourceGroup: '综合书源' };
+  const applied = await post('/api/library/apply-merge', { groups: [{ ids: [r1.id, r2.id, r3.id], source: merged }], validate: true });
+  assert.equal(applied.status, 200);
+  assert.equal(applied.data.applied.length, 1);
+  const a1 = applied.data.applied[0];
+  assert.deepEqual([...a1.replaced_ids].sort((x, y) => x - y), [r1.id, r2.id, r3.id].sort((x, y) => x - y));
+  assert.equal(a1.kept_id, r1.id);
+  assert.deepEqual([...a1.deleted_ids].sort((x, y) => x - y), [r2.id, r3.id].sort((x, y) => x - y));
+  assert.equal(a1.validated, true);
+  assert.equal(a1.library.id, r1.id);
+  assert.equal(a1.library.name, '本地可用源（合并）');
+  assert.equal(a1.library.successful, true);
+  assert.equal(a1.library.verdict, 'valid');
+  assert.equal(a1.library.disposition, 'ENABLE');
+  assert.ok(a1.log_md.length > 0);
+  assert.equal(store.stats().total, 1);
+  assert.equal(store.get(r2.id), null);
+  assert.equal(store.get(r3.id), null);
+
+  // 3) 多组 + 新身份（与旧记录都不同）：旧记录删除、新身份入库并自动校验；未通过的组把原因计入分组
+  const g2a = store.upsert({ source: { ...good, bookSourceName: 'G2-A', bookSourceUrl: `${siteBase}/?g=2`, bookSourceGroup: '分组二' }, origin: 'test' });
+  const g2b = store.upsert({ source: { ...good, bookSourceName: 'G2-B', bookSourceUrl: `${siteBase}/?g=2#`, bookSourceGroup: '分组二' }, origin: 'test' });
+  const g3 = store.upsert({ source: { ...good, bookSourceName: 'G3', bookSourceUrl: `${siteBase}/?g=3`, bookSourceGroup: '分组三' }, origin: 'test' });
+  const multi = await post('/api/library/apply-merge', {
+    groups: [
+      { ids: [g2a.id, g2b.id], source: { ...good, bookSourceName: 'G2-合并', bookSourceUrl: `${siteBase}/g2`, bookSourceGroup: '分组二' } },
+      { ids: [g3.id], source: { ...good, bookSourceName: 'G3-合并（坏规则）', bookSourceUrl: `${siteBase}/?g=3`, bookSourceGroup: '分组三',
+        ruleSearch: { bookList: '@css:.not-exist', name: 'tag.a@text', bookUrl: 'tag.a@href' } } },
+    ],
+    validate: true,
+  });
+  assert.equal(multi.status, 200);
+  assert.equal(multi.data.applied.length, 2);
+  const m0 = multi.data.applied[0];
+  assert.equal(m0.kept_id, null, '新身份不与旧记录同键 → 新建记录');
+  assert.equal(m0.library.name, 'G2-合并');
+  assert.equal(m0.library.successful, true);
+  assert.equal(store.get(g2a.id), null);
+  assert.equal(store.get(g2b.id), null);
+  const m1 = multi.data.applied[1];
+  assert.equal(m1.kept_id, g3.id, '同身份旧记录原地更新');
+  assert.equal(m1.library.successful, false);
+  assert.match(m1.library.group_name || '', /未通过:/);
+  assert.doesNotMatch(String(store.get(g3.id).source.bookSourceGroup || ''), /未通过:/, '自动分组标签不写进书源 JSON');
+  assert.equal(store.stats().total, 3);
+});
