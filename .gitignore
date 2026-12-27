@@ -11,3 +11,4 @@ node_modules/
 *.log
 *.sqlite
 *.sqlite-*
+!tools/db/data/library.sqlite
