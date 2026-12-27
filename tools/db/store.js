@@ -202,6 +202,19 @@ class LibraryStore {
     return this.get(id);
   }
 
+  /** 修改分组：分组不属于规则字段，不清除已校验成功时间点。 */
+  updateGroup(id, groupName) {
+    const row = this.get(Number(id));
+    if (!row) throw new Error('记录不存在：' + id);
+    const group = assertSafeText(String(groupName ?? '').trim()).slice(0, 120);
+    const source = { ...row.source, bookSourceGroup: group };
+    const json = JSON.stringify(source);
+    const now = new Date().toISOString();
+    this.db.prepare('UPDATE book_sources SET group_name=?, source_json=?, source_hash=?, updated_at=? WHERE id=?')
+      .run(group, json, sourceHash(source), now, Number(id));
+    return this.get(Number(id));
+  }
+
   delete(ids) {
     const set = (ids || []).map(Number).filter(Number.isInteger);
     if (!set.length) return 0;

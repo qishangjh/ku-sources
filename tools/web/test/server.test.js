@@ -146,4 +146,23 @@ test('源库 API：抓取入库不导出、多选导出、校验成功记录时�
   const expSuccess = await post('/api/library/export', { scope: 'successful' });
   assert.equal(expSuccess.data.count, 1);
   assert.equal(expSuccess.data.items[0].bookSourceName, okItem.name);
+
+  // 天数筛选 3/7/30、分组修改、未成功显示失败类型
+  const days7 = await getWeb(webPort, '/api/library?days=7');
+  assert.equal(days7.data.stats.days, 7);
+  const days30 = await getWeb(webPort, '/api/library?days=30');
+  assert.equal(days30.data.stats.days, 30);
+  const grouped = await post('/api/library/group', { id: okItem.id, group: '综合小说,综合书源' });
+  assert.equal(grouped.status, 200);
+  assert.equal(grouped.data.item.group_name, '综合小说,综合书源');
+  assert.ok(grouped.data.item.last_validated_at);
+  const badItem = days7.data.items.find((x) => x.id !== okItem.id);
+  assert.equal(badItem.successful, false);
+  assert.equal(badItem.error_type, 'UNVALIDATED');
+  assert.equal(badItem.error_label, '未校验');
+  assert.equal(okItem.type_label, '小说');
 });
+
+function getWeb(port, pathname) {
+  return fetch(`http://127.0.0.1:${port}${pathname}`).then(async (r) => ({ status: r.status, data: await r.json() }));
+}

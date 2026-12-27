@@ -35,6 +35,12 @@ test('入库默认不导出；校验成功自动记录时间点；三天筛选�
     assert.equal(store.exportJson(store.selectSuccessful())[0].bookSourceName, '源a');
     assert.equal(store.exportJson([b.id]).length, 1);
 
+    // 修改分组不清除成功时间
+    const grouped = store.updateGroup(a.id, '综合小说,综合书源');
+    assert.equal(grouped.group_name, '综合小说,综合书源');
+    assert.equal(grouped.source.bookSourceGroup, '综合小说,综合书源');
+    assert.ok(grouped.last_validated_at);
+
     // 将成功时间人为回拨到 4 天前 → 进入「三天内未校验成功」队列
     store.db.prepare('UPDATE book_sources SET last_validated_at_ms=? WHERE id=?').run(Date.now() - 4 * DAY_MS, a.id);
     assert.equal(store.selectDue(3).length, 2);

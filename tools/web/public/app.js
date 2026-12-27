@@ -1,7 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 let state = { source: null, notes: [], result: null, logMd: '', prompt: '' };
-let libState = { items: [], selected: new Set() };
+let libState = { items: [], selected: new Set(), days: 3 };
 
 function showStep(step) {
   for (let i = 1; i <= 4; i++) {
@@ -247,10 +247,10 @@ function fmtTime(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '-';
 
 async function refreshLib() {
   try {
-    const data = await get('/api/library');
+    const data = await get('/api/library?days=' + libState.days);
     libState.items = data.items || [];
     const st = data.stats || {};
-    $('lib-stats').innerHTML = `<strong>源库统计：</strong>共 ${st.total || 0} 条 ｜ 已校验成功 ${st.successful || 0} 条 ｜ 三天内未校验成功 ${st.due_not_successful_within_days || 0} 条 ｜ 最近校验 ${fmtTime(st.last_checked_at)} ｜ 数据库仅本机保存，不自动导出`;
+    $('lib-stats').innerHTML = `<strong>源库统计：</strong>共 ${st.total || 0} 条 ｜ 已校验成功 ${st.successful || 0} 条 ｜ ${st.days || libState.days} 天内未校验成功 ${st.due_not_successful_within_days || 0} 条 ｜ 最近校验 ${fmtTime(st.last_checked_at)} ｜ 数据库仅本机保存，不自动导出`;
     renderLibTable();
   } catch (e) { setStatus('lib-status', e.message, 'err'); }
 }
@@ -259,7 +259,7 @@ function renderLibTable() {
   const validIds = new Set(libState.items.map((x) => x.id));
   libState.selected = new Set([...libState.selected].filter((id) => validIds.has(id)));
   const rows = libState.items.map((r) => {
-    const badge = r.disposition === 'ENABLE' && r.verdict === 'valid' ? 'ENABLE ✓'
+    const badge = r.successful ? 'ENABLE ✓'
       : r.disposition === 'QUARANTINE' ? 'QUARANTINE'
         : r.disposition === 'stale' ? '规则已变更'
           : (r.disposition || '未校验');
@@ -267,18 +267,28 @@ function renderLibTable() {
       <td><input type="checkbox" class="lib-row-check" value="${r.id}" ${libState.selected.has(r.id) ? 'checked' : ''}></td>
       <td>${r.id}</td>
       <td>${escapeHtml(r.name)}</td>
-      <td>${escapeHtml(r.url)}</td>
-      <td>${escapeHtml(r.origin)}${r.template && r.template !== 'generic' ? ' · ' + escapeHtml(r.template) : ''}</td>
+      <td><input class="lib-group-input" data-id="${r.id}" value="${escapeHtml(r.group_name || '')}" placeholder="填写分组" style="width:130px"></td>
+      <td>${escapeHtml(r.type_label)}</td>
+      <td title="${escapeHtml(r.error_type || '')}">${escapeHtml(r.error_label || '—')}</td>
+      <td>${escapeHtml(r.url)}<div class="hint">${escapeHtml(r.origin)}${r.template && r.template !== 'generic' ? ' · ' + escapeHtml(r.template) : ''}</div></td>
       <td>${escapeHtml(badge)}</td>
       <td>${fmtTime(r.last_checked_at)}</td>
       <td>${fmtTime(r.last_validated_at)}</td>
       <td><button data-detail="${r.id}">详情</button></td>
     </tr>`;
   }).join('');
-  document.querySelector('#lib-table tbody').innerHTML = rows || '<tr><td colspan="9">源库为空，先在上方抓取或粘贴单条书源入库</td></tr>';
+  document.querySelector('#lib-table tbody').innerHTML = rows || '<tr><td colspan="11">源库为空，先在上方抓取或粘贴单条书源入库</td></tr>';
   document.querySelectorAll('.lib-row-check').forEach((box) => box.addEventListener('change', () => {
     const id = Number(box.value);
     if (box.checked) libState.selected.add(id); else libState.selected.delete(id);
+  }));
+  document.querySelectorAll('.lib-group-input').forEach((input) => input.addEventListener('change', async () => {
+    const id = Number(input.dataset.id);
+    try {
+      const data = await api('/api/library/group', { id, group: input.value });
+      setStatus('lib-status', `✓ 已保存 #${id} 分组「${data.item.group_name || '空'}」`, 'ok');
+      await refreshLib();
+    } catch (e) { setStatus('lib-status', e.message, 'err'); }
   }));
   document.querySelectorAll('[data-detail]').forEach((btn) => btn.addEventListener('click', () => showLibDetail(Number(btn.dataset.detail))));
   $('lib-check-all').checked = libState.items.length > 0 && libState.selected.size === libState.items.length;
@@ -322,7 +332,7 @@ async function libValidate(scope) {
   $('lib-btn-validate-all').disabled = $('lib-btn-validate-due').disabled = true;
   setStatus('lib-status', '批量校验中（礼貌限频，可能需数分钟）…');
   try {
-    const data = await api('/api/library/validate', { scope, ids: [...libState.selected], days: 3 });
+    const data = await api('/api/library/validate', { scope, ids: [...libState.selected], days: libState.days });
     setStatus('lib-status', `✓ 校验 ${data.total} 条，成功 ${data.successful} 条（成功时间已自动记录）`, 'ok');
     await refreshLib();
   } catch (e) { setStatus('lib-status', e.message, 'err'); }
@@ -362,3 +372,7 @@ $('lib-btn-delete').addEventListener('click', async () => {
   } catch (e) { setStatus('lib-status', e.message, 'err'); }
 });
 $('lib-btn-refresh').addEventListener('click', refreshLib);
+$('lib-days').addEventListener('change', (e) => {
+  libState.days = Number(e.target.value) || 3;
+  refreshLib();
+});

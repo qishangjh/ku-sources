@@ -79,13 +79,35 @@ function serveStatic(res, name) {
   });
 }
 
+const SOURCE_TYPE_LABELS = { 0: '小说', 1: '音频', 2: '漫画', 3: '文件', 4: '视频' };
+const ERROR_KIND_LABELS = {
+  CONTRACT_INVALID: '结构失效', CSS_TOKEN_MISS: '规则未命中', JS_RUNTIME_REQUIRED: '需客户端实测',
+  JS_SANDBOX_NETWORK_BLOCKED: '脚本联网被拦截', READ_TIMEOUT: '读取超时', UNREACHABLE: '无法连接',
+  PARTIAL_CHAIN: '部分链路失败', CONTENT_EMPTY: '正文为空', TOC_EMPTY: '目录为空',
+};
+const VERDICT_LABELS = {
+  valid: '通过', invalid: '结构无效', rule_mismatch: '规则失配', timeout: '超时',
+  auth_required: '需登录/鉴权', unreachable: '无法连接', needs_client_test: '需实测', unknown: '未确认',
+};
+
 function briefItem(row) {
+  const successful = row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid';
+  const errorKind = row.result?.error_kind || (row.verdict === 'stale' ? 'RULES_CHANGED' : null);
+  const errorType = successful ? null
+    : (row.verdict === 'stale' ? 'RULES_CHANGED'
+      : (!row.last_checked_at ? 'UNVALIDATED' : (errorKind || row.verdict || 'UNKNOWN')));
+  const errorLabel = successful ? '—'
+    : (errorType === 'UNVALIDATED' ? '未校验'
+      : errorType === 'RULES_CHANGED' ? '规则已变更，需重测'
+        : (ERROR_KIND_LABELS[errorType] || VERDICT_LABELS[row.verdict] || errorType));
   return {
     id: row.id, name: row.name, url: row.url, type: row.type, group_name: row.group_name,
+    type_label: SOURCE_TYPE_LABELS[row.type] || ('类型' + row.type),
     identity_key: row.identity_key, origin: row.origin, notes: row.notes, template: row.template,
     created_at: row.created_at, updated_at: row.updated_at,
     last_checked_at: row.last_checked_at, last_validated_at: row.last_validated_at,
     verdict: row.verdict, disposition: row.disposition, all_four_pass: row.all_four_pass,
+    successful, error_type: errorType, error_label: errorLabel,
   };
 }
 
@@ -109,7 +131,7 @@ async function handle(req, res, store) {
   if (req.method === 'GET') {
     if (pathname === '/' || pathname === '/index.html') return serveStatic(res, 'index.html');
     if (pathname === '/api/library' || pathname === '/api/library/stats') {
-      const days = Math.max(1, Number(url.searchParams.get('days')) || 3);
+      const days = [3, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 3;
       const scope = url.searchParams.get('scope') || 'all';
       const search = url.searchParams.get('search') || '';
       if (pathname.endsWith('/stats')) return sendJson(res, 200, { code: 0, stats: store.stats(days) });
@@ -236,7 +258,7 @@ async function handle(req, res, store) {
     if (pathname === '/api/library/validate') {
       if (validating) return sendJson(res, 409, { code: 409, message: '已有校验任务进行中，请稍候' });
       const scope = String(body.scope || 'all');
-      const days = Math.max(1, Number(body.days) || 3);
+      const days = [3, 7, 30].includes(Number(body.days)) ? Number(body.days) : 3;
       const rows = scope === 'due' ? store.selectDue(days)
         : scope === 'selected' ? store.selectByIds(body.ids || [])
           : store.list();
@@ -254,6 +276,13 @@ async function handle(req, res, store) {
           successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
           results, stats: store.stats(days) });
       } finally { validating = false; }
+    }
+
+    if (pathname === '/api/library/group') {
+      const id = Number(body.id);
+      if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
+      const item = store.updateGroup(id, body.group);
+      return sendJson(res, 200, { code: 0, item: briefItem(item) });
     }
 
     if (pathname === '/api/library/export') {

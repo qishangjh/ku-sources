@@ -8,6 +8,7 @@
  *   node tools/db/cli.js stats [--days 3]
  *   node tools/db/cli.js validate --scope all|due|selected [--ids 1,2]
  *   node tools/db/cli.js export --scope selected|successful [--ids 1,2] [--out file.json]
+ *   node tools/db/cli.js group --ids 1,2 --name "综合小说"
  *   node tools/db/cli.js delete --ids 1,2
  */
 const fs = require('node:fs');
@@ -119,6 +120,14 @@ async function main() {
       } else {
         process.stdout.write(text);
       }
+      return 0;
+    }
+    if (cmd === 'group') {
+      const name = arg('name');
+      const changed = idsArg().map((id) => {
+        try { return store.updateGroup(id, name); } catch (e) { return { id, error: e.message }; }
+      });
+      console.log(JSON.stringify({ updated: changed.filter((x) => x.id && !x.error).length, items: changed.map((x) => brief(x)) }, null, 2));
       return 0;
     }
     if (cmd === 'delete') {

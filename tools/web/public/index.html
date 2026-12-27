@@ -170,8 +170,9 @@
 
       <h3>批量操作</h3>
       <div class="actions">
+        <label>未成功窗口：<select id="lib-days"><option value="3">3 天</option><option value="7">7 天</option><option value="30">30 天</option></select></label>
         <button id="lib-btn-validate-all">校验全部</button>
-        <button id="lib-btn-validate-due">校验三天内未校验成功的</button>
+        <button id="lib-btn-validate-due">校验窗口内未成功的</button>
         <button id="lib-btn-export-success">导出已校验成功</button>
         <button id="lib-btn-export-selected">导出选中</button>
         <button id="lib-btn-select-all">全选</button>
@@ -179,10 +180,10 @@
         <button id="lib-btn-delete">删除选中</button>
         <button id="lib-btn-refresh">刷新</button>
       </div>
-      <p class="hint">校验成功会自动记录当前时间点；「三天内未校验成功」= 从未成功或成功时间超过 3 天。批量校验按礼貌限频逐条执行，可能耗时较久。</p>
+      <p class="hint">校验成功会自动记录当前时间点；「窗口内未成功」= 从未成功或成功时间早于所选天数（3/7/30 天）。分组可直接改并保存（不影响成功时间）；未成功的显示失败类型。批量校验按礼貌限频逐条执行，可能耗时较久。</p>
       <div style="overflow:auto;max-height:420px">
         <table id="lib-table">
-          <thead><tr><th><input type="checkbox" id="lib-check-all"></th><th>ID</th><th>名称</th><th>站点地址</th><th>来源</th><th>结论</th><th>最近校验</th><th>成功时间</th><th>操作</th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="lib-check-all"></th><th>ID</th><th>名称</th><th>分组（可改）</th><th>源类型</th><th>失败类型</th><th>站点地址 / 来源</th><th>结论</th><th>最近校验</th><th>成功时间</th><th>操作</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
