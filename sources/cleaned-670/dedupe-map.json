@@ -1,0 +1,454 @@
+{
+  "summary": {
+    "input": 670,
+    "valid": 655,
+    "cleaned": 628,
+    "curated": 261,
+    "manga_type2": 40,
+    "adult": 120,
+    "quarantine": 15,
+    "root_key_merge_groups": 21,
+    "root_key_merges": 26,
+    "mirror_merges": 1
+  },
+  "root_key_merges": [
+    {
+      "root_key": "https://www.heiyan.com",
+      "kept_name": "黑岩阅读",
+      "kept_url": "https://www.heiyan.com",
+      "dropped_names": [
+        "黑岩"
+      ],
+      "dropped_urls": [
+        "https://www.heiyan.com#芜恙"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "http://music.163.com",
+      "kept_name": "网易",
+      "kept_url": "http://music.163.com#芜恙",
+      "dropped_names": [
+        "音乐-网易"
+      ],
+      "dropped_urls": [
+        "http://music.163.com"
+      ],
+      "dropped_status": []
+    },
+    {
+      "root_key": "https://dushu.baidu.com",
+      "kept_name": "百度小说·贰",
+      "kept_url": "https://dushu.baidu.com",
+      "dropped_names": [
+        "百度小说 #一程"
+      ],
+      "dropped_urls": [
+        "https://dushu.baidu.com#♤yc"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://www.douhuawenxue.com",
+      "kept_name": "豆花文学2",
+      "kept_url": "https://www.douhuawenxue.com",
+      "dropped_names": [
+        "豆花文学🎃"
+      ],
+      "dropped_urls": [
+        "https://www.douhuawenxue.com#🎃"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://www.zongheng.com",
+      "kept_name": "纵横中文",
+      "kept_url": "https://www.zongheng.com#🎃",
+      "dropped_names": [
+        "纵横中文网api[搜书专用]"
+      ],
+      "dropped_urls": [
+        "https://www.zongheng.com/##zhbyjm7783"
+      ],
+      "dropped_status": []
+    },
+    {
+      "root_key": "http://www.maojiuxs.com",
+      "kept_name": "猫九小说maojiuxs",
+      "kept_url": "http://www.maojiuxs.com",
+      "dropped_names": [
+        "猫九小说"
+      ],
+      "dropped_urls": [
+        "http://www.maojiuxs.com#♤yc"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "http://www.daomubiji.com",
+      "kept_name": "盗墓笔记1",
+      "kept_url": "http://www.daomubiji.com",
+      "dropped_names": [
+        "盗墓笔记🎃"
+      ],
+      "dropped_urls": [
+        "http://www.daomubiji.com#🎃"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://wap.faloo.com",
+      "kept_name": "飞卢小说3",
+      "kept_url": "https://wap.faloo.com",
+      "dropped_names": [
+        "飞卢小说"
+      ],
+      "dropped_urls": [
+        "https://wap.faloo.com#111"
+      ],
+      "dropped_status": []
+    },
+    {
+      "root_key": "http://m.shubl.com",
+      "kept_name": "书耽 🔥 #一程1101",
+      "kept_url": "http://m.shubl.com#yc1101",
+      "dropped_names": [
+        "书耽网站"
+      ],
+      "dropped_urls": [
+        "http://m.shubl.com"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://m.shuhaige.net",
+      "kept_name": "书海阁子",
+      "kept_url": "https://m.shuhaige.net/#pb1101",
+      "dropped_names": [
+        "书海网络",
+        "书海阁吧",
+        "书海阁🎃"
+      ],
+      "dropped_urls": [
+        "https://m.shuhaige.net",
+        "https://m.shuhaige.net#🎃",
+        "https://m.shuhaige.net/#♤pb"
+      ],
+      "dropped_status": [
+        "待验证",
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://m.zjsw.org",
+      "kept_name": "瓜机书屋",
+      "kept_url": "https://m.zjsw.org/##@曦灵",
+      "dropped_names": [
+        "爪机小说"
+      ],
+      "dropped_urls": [
+        "https://m.zjsw.org"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "http://qmbook.taoyuewenhua.net",
+      "kept_name": "淘悦文化",
+      "kept_url": "http://qmbook.taoyuewenhua.net/",
+      "dropped_names": [
+        "全免小说（优）"
+      ],
+      "dropped_urls": [
+        "http://qmbook.taoyuewenhua.net/##@遇知"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://api-bc.wtzw.com",
+      "kept_name": "七猫小说",
+      "kept_url": "https://api-bc.wtzw.com",
+      "dropped_names": [
+        "事貓小说"
+      ],
+      "dropped_urls": [
+        "https://api-bc.wtzw.com#md"
+      ],
+      "dropped_status": [
+        "待验证",
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://m.kanman.com",
+      "kept_name": "看漫画M",
+      "kept_url": "https://m.kanman.com#♤Haxc",
+      "dropped_names": [
+        "彩绘漫画（优）"
+      ],
+      "dropped_urls": [
+        "https://m.kanman.com#Haxc1107"
+      ],
+      "dropped_status": [
+        "待验证",
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://www.56zw.com",
+      "kept_name": "五六中文2",
+      "kept_url": "https://www.56zw.com/",
+      "dropped_names": [
+        "五六中文网"
+      ],
+      "dropped_urls": [
+        "https://www.56zw.com/#♤pb"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://www.20xs.org",
+      "kept_name": "二宝小说",
+      "kept_url": "https://www.20xs.org/#pb1101",
+      "dropped_names": [
+        "壹二小说"
+      ],
+      "dropped_urls": [
+        "https://www.20xs.org"
+      ],
+      "dropped_status": [
+        "校验超时"
+      ]
+    },
+    {
+      "root_key": "https://m.idejian.com",
+      "kept_name": "得间小说",
+      "kept_url": "https://m.idejian.com",
+      "dropped_names": [
+        "得间小说⭐",
+        "得间渊呀"
+      ],
+      "dropped_urls": [
+        "https://m.idejian.com#yuan1107",
+        "https://m.idejian.com#渊呀"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "http://xiaoshuo.uc.cn",
+      "kept_name": "阿巴小说",
+      "kept_url": "http://xiaoshuo.uc.cn#",
+      "dropped_names": [
+        "UC小说 #一程1101",
+        "狐狸小说"
+      ],
+      "dropped_urls": [
+        "http://xiaoshuo.uc.cn#yc1101",
+        "http://xiaoshuo.uc.cn#♤yc"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://www.douban.com",
+      "kept_name": "豆瓣读书",
+      "kept_url": "https://www.douban.com#关耳",
+      "dropped_names": [
+        "豆瓣读书▪︎书评"
+      ],
+      "dropped_urls": [
+        "https://www.douban.com#guaner"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://www.mkzhan.com",
+      "kept_name": "漫客栈子",
+      "kept_url": "https://www.mkzhan.com#♤Haxc",
+      "dropped_names": [
+        "漫客栈"
+      ],
+      "dropped_urls": [
+        "https://www.mkzhan.com#已整理"
+      ],
+      "dropped_status": [
+        "待验证"
+      ]
+    },
+    {
+      "root_key": "https://jyapi.jyacg.com",
+      "kept_name": "鲸云轻说",
+      "kept_url": "https://jyapi.jyacg.com#yc1101",
+      "dropped_names": [
+        "鲸云轻小",
+        "鲸云轻小说"
+      ],
+      "dropped_urls": [
+        "https://jyapi.jyacg.com",
+        "https://jyapi.jyacg.com#yuan1107"
+      ],
+      "dropped_status": []
+    }
+  ],
+  "mirror_merges": [
+    {
+      "registrable_domain": "rouwenapp.com",
+      "fingerprint": "09d5db3e0798a14e92a7127690c2507bf53d2716a957d18738f6bd67fd228167",
+      "kept_name": "自制书源【永久有效】",
+      "kept_url": "https://poto.rouwenapp.com",
+      "dropped_name": "自制永久有效】",
+      "dropped_url": "https://po18to.rouwenapp.com"
+    }
+  ],
+  "quarantine": [
+    {
+      "index": 1,
+      "name": "书库",
+      "url": "calibre://library",
+      "errors": [
+        "缺少 ruleSearch.bookList",
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 11,
+      "name": "绿柠小说",
+      "url": "绿柠APP",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 63,
+      "name": "找小说api",
+      "url": "https://www.hhlqilongzhu.cn",
+      "errors": [
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 127,
+      "name": "南极小说",
+      "url": "🐧",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 178,
+      "name": "西瓜免费",
+      "url": "🥝西瓜免费小说App🍒",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 190,
+      "name": "QB男生<qq♛",
+      "url": "DragonQuestQBall",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 194,
+      "name": "QB女生<kd♛",
+      "url": "DragonQuestQBkd1",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 240,
+      "name": "松庭鹤沐🇨🇳",
+      "url": "DQuestQBall",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 266,
+      "name": "晋江纯爱",
+      "url": "晋江纯爱/无cp标签",
+      "errors": [
+        "bookSourceUrl 非法（须为 http(s) 或 calibre://library）"
+      ]
+    },
+    {
+      "index": 342,
+      "name": "八零阅读",
+      "url": "http://www.txt80.cc",
+      "errors": [
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 355,
+      "name": "当书网",
+      "url": "https://www.downbook.cc/",
+      "errors": [
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 366,
+      "name": "轻音潇社",
+      "url": "http://fuciyuanbang.ciyuans.com",
+      "errors": [
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 403,
+      "name": "华语中文",
+      "url": "https://www.cnnovel.xyz",
+      "errors": [
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 407,
+      "name": "免费小说网",
+      "url": "http://www.freexiaoshuo.com",
+      "errors": [
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    },
+    {
+      "index": 586,
+      "name": "知轩藏书",
+      "url": "https://zxcs.zip/##@鱼",
+      "errors": [
+        "缺少 ruleToc.chapterList",
+        "缺少 ruleContent.content"
+      ]
+    }
+  ]
+}

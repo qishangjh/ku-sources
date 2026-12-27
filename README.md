@@ -116,6 +116,10 @@ java -cp scripts:<gson-jar> CheckGsonCompat sources/*.json
 - [`reports/2026-12-27-github-latest.md`](reports/2026-12-27-github-latest.md) — GitHub 仓库盘点、6 个精选源与 49 个新源探测明细
 - [`reports/2026-12-27-manhuadaquan.md`](reports/2026-12-27-manhuadaquan.md) — 漫画大全 25 个旧源连通性排查
 
+## 扩展：670 混合书源清洗包
+
+除上述漫画源外，另新增一份 670 条混合书源的清洗与去重结果，存放于 [`sources/cleaned-670/`](sources/cleaned-670/README.md)，含全量 628、精选 261、`bookSourceType=2` 漫画子集 40、成人向归档 120、隔离 15 及完整去重明细；审计报告见 [`reports/2026-12-27-booksource-670-audit.md`](reports/2026-12-27-booksource-670-audit.md)，生成脚本见 [`scripts/clean_book_sources.py`](scripts/clean_book_sources.py)。该清洗包为混合类型，**仅 `manga-type2.json` 适用于本仓库的漫画导入契约**。
+
 ---
 
 ## 免责声明
