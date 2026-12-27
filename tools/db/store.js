@@ -253,6 +253,27 @@ class LibraryStore {
     };
   }
 
+  /**
+   * 历史数据回填：早期校验失败的记录分组里还没有 `未通过:<原因>` 标签时补写。
+   * labelFn(result, row) 返回失败原因文本；只改 group_name 列，不写书源 JSON，幂等可重跑。
+   */
+  backfillFailGroups(labelFn) {
+    if (typeof labelFn !== 'function') return 0;
+    const rows = this.list();
+    const stmt = this.db.prepare('UPDATE book_sources SET group_name=? WHERE id=?');
+    let updated = 0;
+    for (const r of rows) {
+      if (!r.last_checked_at) continue;
+      if (r.disposition === 'ENABLE' && r.verdict === 'valid') continue;
+      if (String(r.group_name || '').includes(AUTO_FAIL_PREFIX)) continue;
+      const label = labelFn(r.result || { verdict: r.verdict, disposition: r.disposition, all_four_pass: r.all_four_pass }, r);
+      if (!label) continue;
+      const group = mergeFailGroup(r.group_name, label, false);
+      if (group && group !== r.group_name) { stmt.run(group, r.id); updated += 1; }
+    }
+    return updated;
+  }
+
   /** 从历史校验报告回填元数据；不覆盖库中已有的更新时间与成功时间点。 */
   importValidation(id, rec) {
     const ok = isSuccess(rec);

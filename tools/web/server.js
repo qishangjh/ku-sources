@@ -306,14 +306,18 @@ async function handle(req, res, store) {
         running: true, scope, total: rows.length, completed: 0, successful: 0, failed: 0,
         stopped: false, started_at: new Date().toISOString(), finished_at: null,
         workers: Math.max(1, Math.min(8, Number(body.workers) || 4)),
-        active: [], last_item: null,
+        active: [], last_item: null, recent: [],
       };
       validateProgress = progress;
       const markDone = (row, ok, extra = {}) => {
         progress.completed += 1;
         if (ok) progress.successful += 1; else progress.failed += 1;
         progress.active = progress.active.filter((x) => x !== row.name);
-        progress.last_item = { id: row.id, name: row.name, ok, ...extra };
+        progress.last_item = { id: row.id, name: row.name, ok, error_label: extra.error_label || null, error: extra.error || null };
+        if (extra.brief) {
+          progress.recent.push(extra.brief);
+          if (progress.recent.length > 80) progress.recent.splice(0, progress.recent.length - 80);
+        }
       };
       try {
         const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
@@ -324,7 +328,7 @@ async function handle(req, res, store) {
           try {
             const r = await validateLibraryRow(store, row, timeoutMs, signal);
             const ok = r.disposition === 'ENABLE' && r.verdict === 'valid';
-            markDone(row, ok, { error_label: ok ? null : (r.error_label || r.verdict || null) });
+            markDone(row, ok, { error_label: ok ? null : (r.error_label || r.verdict || null), brief: r });
             return r;
           } catch (e) {
             if (signal.aborted) return null;
@@ -516,7 +520,13 @@ function createServer(store = new LibraryStore()) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 8765);
-  const server = createServer();
+  const store = new LibraryStore();
+  // 启动时幂等回填：把早期校验失败的记录也补上「未通过:<失败类型>」分组标签
+  try {
+    const fixed = store.backfillFailGroups(failGroupLabel);
+    if (fixed) console.log(`已回填 ${fixed} 条历史失败记录的分组标签（未通过:<失败类型>）`);
+  } catch (e) { console.warn('回填失败分组标签跳过：' + e.message); }
+  const server = createServer(store);
   server.listen(port, '127.0.0.1', () => {
     console.log(`单条书源傻瓜工具已启动：http://127.0.0.1:${port}`);
     console.log('提示：仅监听本机 127.0.0.1；请勿输入个人 Cookie / 登录态 / GitHub PAT');

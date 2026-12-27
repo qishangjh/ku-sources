@@ -100,3 +100,30 @@ test('合并结果替换重复组：同身份原地更新保留 id，其余删�
     assert.equal(store.stats().total, 2);
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('历史失败记录回填分组标签：只补缺失的「未通过:<失败类型>」，不写书源 JSON，幂等', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-backfill-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: { ...sample('a', '失败旧记录'), bookSourceGroup: '综合书源' }, origin: 'test' });
+    const b = store.upsert({ source: sample('b', '成功记录'), origin: 'test' });
+    const c = store.upsert({ source: { ...sample('c', '已有标签'), bookSourceGroup: '综合书源' }, origin: 'test' });
+    // a：旧校验失败但 group_name 只有原分组（无标签）
+    store.db.prepare("UPDATE book_sources SET last_checked_at=?, verdict=?, disposition=?, report_json=? WHERE id=?").run(
+      new Date().toISOString(), 'unknown', 'REVIEW',
+      JSON.stringify({ verdict: 'unknown', disposition: 'REVIEW', error_kind: 'CSS_TOKEN_MISS', kuyue_groups: ['网站失效'] }), a.id);
+    // b：校验成功不应回填
+    store.recordValidation(b.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    // c：已有标签不应重复追加
+    store.recordValidation(c.id, { verdict: 'unknown', disposition: 'REVIEW', all_four_pass: false, kuyue_groups: ['搜索失效'] }, { failGroup: '搜索失效' });
+
+    const labelFn = (result) => (Array.isArray(result.kuyue_groups) && result.kuyue_groups[0]) || result.error_kind || '';
+    const fixed = store.backfillFailGroups(labelFn);
+    assert.equal(fixed, 1);
+    assert.equal(store.get(a.id).group_name, '综合书源,未通过:网站失效');
+    assert.equal(store.get(a.id).source.bookSourceGroup, '综合书源', '不写进书源 JSON');
+    assert.equal(store.get(b.id).group_name, '');
+    assert.equal(store.get(c.id).group_name, '综合书源,未通过:搜索失效', '已有标签不重复追加');
+    assert.equal(store.backfillFailGroups(labelFn), 0, '幂等可重跑');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

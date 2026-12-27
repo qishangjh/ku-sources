@@ -86,7 +86,12 @@ function matchCol(item, col, key) {
     if (key === 'null') return item.last_validated_at === null;
     return isDue(item, Number(key.slice(3)));
   }
-  if (col === 'group') return String(item.group_name || '') === (key === '__empty__' ? '' : key);
+  if (col === 'group') {
+    const g = String(item.group_name || '').trim();
+    if (key === '__empty__') return g === '';
+    // 分组可多值（逗号分隔，含自动写入的「未通过:<失败类型>」）：任一值命中即算匹配
+    return g.split(/[,，]/).map((s) => s.trim()).includes(key);
+  }
   if (col === 'type') return String(item.type_label || '') === key;
   return true;
 }
@@ -94,11 +99,16 @@ function filtered(ignoreCol = null) {
   return items.filter((x) => ['time', 'group', 'type'].every((col) => col === ignoreCol || matchCol(x, col, filters[col])));
 }
 function distinctOptions(col) {
-  const field = col === 'group' ? 'group_name' : 'type_label';
   const counts = new Map();
   for (const x of filtered(col)) {
-    const k = String(x[field] || '') || '__empty__';
-    counts.set(k, (counts.get(k) || 0) + 1);
+    if (col === 'group') {
+      const raw = String(x.group_name || '').trim();
+      const tokens = raw ? [...new Set(raw.split(/[,，]/).map((s) => s.trim()).filter(Boolean))] : ['__empty__'];
+      for (const t of tokens) counts.set(t, (counts.get(t) || 0) + 1);
+    } else {
+      const k = String(x.type_label || '') || '__empty__';
+      counts.set(k, (counts.get(k) || 0) + 1);
+    }
   }
   return [...counts.entries()].map(([key, count]) => ({
     key,
@@ -360,7 +370,8 @@ async function runValidate(scope) {
   $('progress-num').textContent = '0 / ' + total;
   const started = Date.now();
   const elapsed = () => ((Date.now() - started) / 1000).toFixed(1) + 's';
-  // 实时进度：轮询服务端批量校验进度（POST /api/library/validate 要等整批结束才返回）
+  let mergedCount = -1;
+  // 实时进度 + 行内实时更新：轮询服务端批量校验进度（POST /api/library/validate 要等整批结束才返回）
   const poll = setInterval(async () => {
     try {
       const st = await api('/api/library/validate/status');
@@ -375,6 +386,16 @@ async function runValidate(scope) {
         + (p.last_item.ok ? '' : '（' + (p.last_item.error_label || p.last_item.error || '未通过') + '）') : '';
       $('progress-meta').textContent = '已用时 ' + elapsed() + ' · 已完成 ' + done + ' / ' + p.total
         + '（成功 ' + (p.successful || 0) + '，未通过 ' + (p.failed || 0) + '）' + active + last;
+      // 把刚校验完的行（分组里的「未通过:<失败类型>」、失败类型、成功时间等）实时合并进表格
+      if (Array.isArray(p.recent) && p.recent.length && p.completed !== mergedCount) {
+        mergedCount = p.completed;
+        let touched = false;
+        for (const fresh of p.recent) {
+          const idx = items.findIndex((x) => x.id === fresh.id);
+          if (idx >= 0) { items[idx] = { ...items[idx], ...fresh }; touched = true; }
+        }
+        if (touched) renderAll();
+      }
     } catch (_) {
       $('progress-meta').textContent = '已用时 ' + elapsed() + ' · 正在校验…';
     }

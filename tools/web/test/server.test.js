@@ -408,6 +408,8 @@ test('批量校验进度：运行中轮询 /api/library/validate/status 能看�
   assert.equal(mid.data.progress.total, 3);
   assert.ok(mid.data.progress.completed >= 1 && mid.data.progress.completed < 3, '运行中应能轮询到递增的已完成数');
   assert.ok(Array.isArray(mid.data.progress.active) && mid.data.progress.active.length === 1, '应能看到当前进行中的书源');
+  assert.ok(Array.isArray(mid.data.progress.recent) && mid.data.progress.recent.length >= 1, '应返回最近完成的行用于实时刷新表格');
+  assert.match(mid.data.progress.recent[0].group_name, /未通过:/, '失败行的分组应实时带上未通过原因');
   const done = await task;
   assert.equal(done.total, 3);
   const after = await getWeb(web.address().port, '/api/library/validate/status');
