@@ -377,3 +377,41 @@ test('合并工作流收口：应用合并结果替换整组旧书源并自动�
   assert.doesNotMatch(String(store.get(g3.id).source.bookSourceGroup || ''), /未通过:/, '自动分组标签不写进书源 JSON');
   assert.equal(store.stats().total, 3);
 });
+
+test('批量校验进度：运行中轮询 /api/library/validate/status 能看到实时完成数，结束后 running=false', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-progress-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const slow = http.createServer((_req, res) => {
+    setTimeout(() => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(HOME_HTML); }, 350);
+  });
+  const web = createServer(store);
+  await Promise.all([new Promise((r) => slow.listen(0, '127.0.0.1', r)), new Promise((r) => web.listen(0, '127.0.0.1', r))]);
+  t.after(async () => {
+    await Promise.all([new Promise((r) => web.close(r)), new Promise((r) => slow.close(r))]);
+    store.close(); fs.rmSync(tmpDb, { recursive: true, force: true });
+  });
+  const base = `http://127.0.0.1:${web.address().port}`;
+  const post = async (p, b) => (await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) })).json();
+  for (let i = 0; i < 3; i++) {
+    store.upsert({ source: {
+      bookSourceName: '慢站点' + i, bookSourceUrl: `http://127.0.0.1:${slow.address().port}/?n=${i}`, bookSourceType: 0,
+      searchUrl: `http://127.0.0.1:${slow.address().port}/search?q={{key}}`,
+      ruleSearch: { bookList: '@css:tbody tr', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+      ruleToc: { chapterList: '@css:a[href]' }, ruleContent: { content: 'id.content@text' },
+    }, origin: 'test' });
+  }
+  const task = post('/api/library/validate', { scope: 'all', workers: 1, timeoutMs: 5000 });
+  await new Promise((r) => setTimeout(r, 550));
+  const mid = await getWeb(web.address().port, '/api/library/validate/status');
+  assert.equal(mid.data.progress.running, true);
+  assert.equal(mid.data.progress.total, 3);
+  assert.ok(mid.data.progress.completed >= 1 && mid.data.progress.completed < 3, '运行中应能轮询到递增的已完成数');
+  assert.ok(Array.isArray(mid.data.progress.active) && mid.data.progress.active.length === 1, '应能看到当前进行中的书源');
+  const done = await task;
+  assert.equal(done.total, 3);
+  const after = await getWeb(web.address().port, '/api/library/validate/status');
+  assert.equal(after.data.progress.running, false);
+  assert.equal(after.data.progress.completed, 3);
+  assert.equal(after.data.progress.active.length, 0);
+});

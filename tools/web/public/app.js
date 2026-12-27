@@ -355,13 +355,30 @@ async function runValidate(scope) {
   renderCounts();
   $('progress-banner').classList.remove('hidden');
   $('progress-label').textContent = scopeLabel + '…（' + ($('lib-workers').value || 4) + ' 路并发，同根域仍 1s 限频）';
-  $('progress-meta').textContent = '已用时 0.0s · 批量校验可能需数分钟；期间按钮禁用';
-  $('progress-fill').style.width = '4%';
+  $('progress-meta').textContent = '已用时 0.0s · 正在准备…';
+  $('progress-fill').style.width = '2%';
   $('progress-num').textContent = '0 / ' + total;
   const started = Date.now();
-  const timer = setInterval(() => {
-    $('progress-meta').textContent = '已用时 ' + ((Date.now() - started) / 1000).toFixed(1) + 's · 批量校验可能需数分钟；期间按钮禁用';
-  }, 500);
+  const elapsed = () => ((Date.now() - started) / 1000).toFixed(1) + 's';
+  // 实时进度：轮询服务端批量校验进度（POST /api/library/validate 要等整批结束才返回）
+  const poll = setInterval(async () => {
+    try {
+      const st = await api('/api/library/validate/status');
+      const p = st && st.progress;
+      if (!p || !p.total) { $('progress-meta').textContent = '已用时 ' + elapsed() + ' · 正在校验…'; return; }
+      const done = Math.min(p.completed || 0, p.total);
+      const pct = Math.max(2, Math.round((done / p.total) * 100));
+      $('progress-fill').style.width = pct + '%';
+      $('progress-num').textContent = done + ' / ' + p.total;
+      const active = Array.isArray(p.active) && p.active.length ? ' · 进行中：' + p.active.slice(0, 3).join('、') : '';
+      const last = p.last_item ? ' · 最近：' + (p.last_item.ok ? '✓ ' : '✗ ') + p.last_item.name
+        + (p.last_item.ok ? '' : '（' + (p.last_item.error_label || p.last_item.error || '未通过') + '）') : '';
+      $('progress-meta').textContent = '已用时 ' + elapsed() + ' · 已完成 ' + done + ' / ' + p.total
+        + '（成功 ' + (p.successful || 0) + '，未通过 ' + (p.failed || 0) + '）' + active + last;
+    } catch (_) {
+      $('progress-meta').textContent = '已用时 ' + elapsed() + ' · 正在校验…';
+    }
+  }, 700);
   try {
     const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays(), workers: Number($('lib-workers').value) || 4 });
     $('progress-fill').style.width = '100%';
@@ -372,7 +389,7 @@ async function runValidate(scope) {
   } catch (e) {
     toast('校验失败：' + e.message, 'err');
   } finally {
-    clearInterval(timer);
+    clearInterval(poll);
     validating = false;
     $('progress-banner').classList.add('hidden');
     renderCounts();

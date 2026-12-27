@@ -31,6 +31,7 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
 let validating = false;
 let activeValidateAbort = null;
+let validateProgress = null; // 批量校验实时进度（供 GET /api/library/validate/status 轮询）
 let evidenceBusy = false;
 
 function sendJson(res, code, data) {
@@ -161,6 +162,9 @@ async function handle(req, res, store) {
       const search = url.searchParams.get('search') || '';
       if (pathname.endsWith('/stats')) return sendJson(res, 200, { code: 0, stats: store.stats(days) });
       return sendJson(res, 200, { code: 0, items: store.list({ scope, days, search }).map(briefItem), stats: store.stats(days) });
+    }
+    if (pathname === '/api/library/validate/status') {
+      return sendJson(res, 200, { code: 0, progress: validateProgress || { running: false, total: 0, completed: 0, successful: 0, failed: 0, stopped: false } });
     }
     const m = pathname.match(/^\/api\/library\/(\d+)$/);
     if (m) {
@@ -298,27 +302,53 @@ async function handle(req, res, store) {
       validating = true;
       activeValidateAbort = new AbortController();
       const signal = activeValidateAbort.signal;
+      const progress = {
+        running: true, scope, total: rows.length, completed: 0, successful: 0, failed: 0,
+        stopped: false, started_at: new Date().toISOString(), finished_at: null,
+        workers: Math.max(1, Math.min(8, Number(body.workers) || 4)),
+        active: [], last_item: null,
+      };
+      validateProgress = progress;
+      const markDone = (row, ok, extra = {}) => {
+        progress.completed += 1;
+        if (ok) progress.successful += 1; else progress.failed += 1;
+        progress.active = progress.active.filter((x) => x !== row.name);
+        progress.last_item = { id: row.id, name: row.name, ok, ...extra };
+      };
       try {
         const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
-        const workers = Math.max(1, Math.min(8, Number(body.workers) || 4));
+        const workers = progress.workers;
         const results = await mapWithConcurrency(rows, workers, async (row) => {
           if (signal.aborted) return null;
+          progress.active.push(row.name);
           try {
-            return await validateLibraryRow(store, row, timeoutMs, signal);
+            const r = await validateLibraryRow(store, row, timeoutMs, signal);
+            const ok = r.disposition === 'ENABLE' && r.verdict === 'valid';
+            markDone(row, ok, { error_label: ok ? null : (r.error_label || r.verdict || null) });
+            return r;
           } catch (e) {
             if (signal.aborted) return null;
-            return { id: row.id, name: row.name, error: String(e.message || e).slice(0, 160) };
+            const msg = String(e.message || e).slice(0, 160);
+            markDone(row, false, { error: msg });
+            return { id: row.id, name: row.name, error: msg };
           }
         }, signal);
         return sendJson(res, 200, { code: 0, scope, total: rows.length, workers,
           stopped: signal.aborted, completed: results.length,
           successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
           results, stats: store.stats(days) });
-      } finally { validating = false; activeValidateAbort = null; }
+      } finally {
+        progress.running = false;
+        progress.stopped = signal.aborted;
+        progress.finished_at = new Date().toISOString();
+        progress.active = [];
+        validating = false; activeValidateAbort = null;
+      }
     }
 
     if (pathname === '/api/library/validate/stop') {
       if (!validating || !activeValidateAbort) return sendJson(res, 200, { code: 0, stopped: false, message: '当前没有进行中的校验' });
+      if (validateProgress) validateProgress.stopped = true;
       activeValidateAbort.abort();
       return sendJson(res, 200, { code: 0, stopped: true, message: '已请求停止，正在中断在途请求并保留已完成结果' });
     }
