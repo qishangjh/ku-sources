@@ -27,6 +27,7 @@
 | 15. 契约校验回归修复（P1-6） | `validate_json.py` 修复 `--expected-type -1`，新增 `--allow-root-collisions` 对齐 `identity_key` 口径 | ✅ | 主文件与候选集 6/6 全部通过 |
 | 16. 站点提取模板库首条（P2 预演） | `tools/mvp/src/templates.js`：晋江手机版实测模板，命中后从 URL 抓取即四端全通；`--template off` 可回退通用提取 | ✅ | 晋江 CLI + Web 全流程实测通过 |
 | 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
+| 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（154）与 `sources/not-passed.json`（644）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
 
 ## 三、书源资产清单
 
@@ -37,6 +38,8 @@
 | `sources/manga.json` | 67 | **漫画源**：`bookSourceType=2`，原实测 44 + 清洗包 35 去重合并 |
 | `sources/full-670-normalized.json` | 656 | 最初 670 条清洗/去重/分类后的全量（含禁用源，供复核与再处理） |
 | `sources/excluded-389.json` | 389 | 被清洗/剔除的分级集合（L0 结构失效 15 / L1 重复 27 / L2 状态禁用 266 / L3 分类剔除 81），每条带 `_excludeLevel`/`_excludeReason` |
+| `sources/verified.json` | 154 | **已校验通过**：全量源池 798 条中权威 `disposition == ENABLE`，可直接导入 |
+| `sources/not-passed.json` | 644 | **未通过自动校验**：REVIEW 399 / QUARANTINE 103 / UNVALIDATED 142，复核清单（非失效删除清单），逐条诊断见 `reports/verified-split/index.json` |
 
 > 三个主导入文件（`all/books/manga.json`）保持原样，不影响既有 KUreader 网络导入直链。扩展集合位于 `sources/` 但**不建议整批导入漫画阅读器**（混合类型）。
 

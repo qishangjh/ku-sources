@@ -1,0 +1,34 @@
+{
+  "generated_at": "2026-12-27T13:00:45.789Z",
+  "inputs": {
+    "sources": [
+      "full-670-normalized.json",
+      "manga.json",
+      "all.json",
+      "books.json",
+      "excluded-389.json"
+    ],
+    "reports": [
+      "670-validation-report.json"
+    ],
+    "kuyue_reports": []
+  },
+  "unique_sources": 798,
+  "verified_count": 154,
+  "not_passed_count": 644,
+  "disposition_counts": {
+    "QUARANTINE": 103,
+    "REVIEW": 399,
+    "ENABLE": 154,
+    "UNVALIDATED": 142
+  },
+  "kuyue_diagnostic_only": {
+    "reported": 0,
+    "all_four_pass": 0
+  },
+  "backed_up": [
+    "D:\\caliber\\ku-sources\\sources\\verified.json",
+    "D:\\caliber\\ku-sources\\sources\\not-passed.json"
+  ],
+  "caveat": "候选书源保留原始规则文本（含站点 API 规则中的 token= 等代码，非用户凭据）；索引与报告输出强制脱敏。"
+}

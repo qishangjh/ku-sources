@@ -14,6 +14,8 @@
 | [`sources/books.json`](sources/books.json) | 246 | **推荐首次导入**：常规书源（非漫画、非成人向、非工具） |
 | [`sources/manga.json`](sources/manga.json) | 67 | 漫画源：`bookSourceType=2`，原实测源 + 清洗包合并去重 |
 
+**全量拆分版（798 条去重源池）**：[`sources/verified.json`](sources/verified.json) 154 条（已校验通过 `ENABLE`）、[`sources/not-passed.json`](sources/not-passed.json) 644 条（未通过自动校验：REVIEW 399 / QUARANTINE 103 / UNVALIDATED 142，详见 `reports/verified-split/summary.md`）。
+
 例如：`https://raw.githubusercontent.com/qishangjh/ku-sources/main/sources/books.json`
 
 > 酷阅口径候选集（154 / 119 / 13 条）与字段级 diff 已生成在 `reports/kuyue-candidates/`，
@@ -40,6 +42,7 @@ scripts/
   validation/                  规则解析、在线探测、缓存、报告与酷阅链路模块
   client_evidence.py           客户端实测证据闭环（record/status/verify/apply）
   build_kuyue_sources.py       酷阅口径候选生成、字段级 diff、备份写回与回滚
+  split_verified.py            全量书源拆分为已校验/未通过两版与逐条诊断索引
   kuyue_retest.py / test_*.py  复测脚本与离线单元测试
 data/client-verifications.json 客户端实测证据库（脱敏、绑定 identity_key + rules_hash）
 tools/mvp/                     Node.js 单条执行 MVP（网页提取→校验→日志→AI prompt）
@@ -75,6 +78,9 @@ python3 scripts/client_evidence.py apply --report reports/670-validation-report.
 
 # 酷阅口径可行版候选与字段级 diff（默认 dry-run，不改写主导入文件）
 python3 scripts/build_kuyue_sources.py
+
+# 全量书源拆分为「已校验 / 未通过」两个可导入版本
+python3 scripts/split_verified.py
 
 # 离线回归测试
 python3 -m unittest discover -s scripts -p 'test_*.py'
