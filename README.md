@@ -30,6 +30,7 @@ npm start
 - **① 输入 → ② 预览/修改 → ③ 日志/求助**：单条即时流程，可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验。
 - **④ 源库**：抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。
 - **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
+- **合并手机客户端校验结果**：`merge-client --file bookSource.json` 读入酷阅/Legado 导出的书源数组，按 `identity_key` 对齐源库：`bookSourceGroup` 未带失效类标签（`失效` / `校验超时`）即记为校验成功（`valid/ENABLE`、写成功时间、清除旧 `未通过:` 标签）；带失效标签（如 `网站失效`、`搜索目录失效`、`js失效`、`校验超时`）或注释首行 `// Error: xxx`（如 `下载链接为空`）记为未通过，原因写入失败类型与分组 `未通过:<原因>`；同时剔除旧分组里客户端历史残留的失效标签（书源 JSON 的 `bookSourceGroup` 同步清理，规则字段不动）。导出中未命中的书源以 `unmatched` 列出并给出同站点候选。
 
 ### 方式二：源库命令行
 
@@ -43,6 +44,7 @@ node tools/db/cli.js validate --scope due                    # 校验三天内�
 node tools/db/cli.js export --scope selected --ids 1,2 --out selected.json
 node tools/db/cli.js export --scope successful --out ok.json
 node tools/db/cli.js apply-merge --ids 650,635,797,798,680 --source merged.json  # 用合并结果替换重复组并自动校验（--no-validate 可跳过）
+node tools/db/cli.js merge-client --file bookSource.json                          # 合并手机客户端导出的校验结果（--dry-run 预演，--group-only 只按分组判定）
 ```
 
 ### 方式三：单条 MVP 命令行
@@ -86,7 +88,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 tools/
   web/                  3 步向导 + 源库管理 Web 服务与前端（server.js / public/ / test/）
-  db/                   本地 SQLite 源库（store.js / cli.js / data/library.sqlite，gitignore）
+  db/                   本地 SQLite 源库（store.js / cli.js / client-merge.js / data/library.sqlite，gitignore）
   mvp/                  单条执行引擎（CLI、提取、规则求值、沙箱、日志、prompt）
     src/
       cli.js            CLI 入口

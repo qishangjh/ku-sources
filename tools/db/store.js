@@ -15,12 +15,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
-const { assertNoPlaintextSecrets } = require('../mvp/src/prompt');
+const { assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 
 const DEFAULT_DB = process.env.BOOKSOURCE_DB || path.join(__dirname, 'data', 'library.sqlite');
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** 校验不通过原因自动计入分组时的标签前缀；校验通过后自动清除，不影响用户自定义分组。 */
 const AUTO_FAIL_PREFIX = '未通过:';
+/** 手机客户端校验写入分组/注释的失效类标签（如 网站失效 / 搜索目录失效 / 校验超时），合并时从原分组中剔除。 */
+const CLIENT_FAIL_TOKEN_RE = /失效|校验超时/;
 
 function splitGroups(name) {
   return String(name || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean);
@@ -313,6 +315,90 @@ class LibraryStore {
       String(rec.verdict || 'unknown'), String(rec.disposition || 'REVIEW'),
       rec.all_four_pass ? 1 : 0, JSON.stringify(summary), Number(id));
     return this.get(id);
+  }
+
+  /**
+   * 合并手机客户端（酷阅 / Legado）导出的校验结果（由 tools/db/client-merge.js 解析规划后调用）：
+   * - entries: [{ id, ok, failGroups: string[], clientGroup, clientError }]
+   * - 成功：verdict=valid / disposition=ENABLE，写成功时间点，并清除 `未通过:` 标签；
+   * - 失败：verdict=unknown / disposition=REVIEW，error_kind 与分组标签写客户端给出的失败原因
+   *   （如「网站失效」「搜索目录失效」「校验超时」），替换掉旧的自动失败标签；
+   * - 只更新校验状态与分组标签列，不改书源 JSON 与规则；校验报告标注 source=client 便于区分来源。
+   */
+  applyClientValidation(entries, { source = 'client', checkedAt = null } = {}) {
+    const now = checkedAt || new Date().toISOString();
+    const ms = Date.parse(now);
+    const stmt = this.db.prepare(`
+      UPDATE book_sources SET last_checked_at=?, last_validated_at=?, last_validated_at_ms=?,
+        verdict=?, disposition=?, all_four_pass=?, report_json=?, log_md=?, prompt_md=?, updated_at=?, group_name=?,
+        source_json=?, source_hash=?
+      WHERE id=?
+    `);
+    const updatedIds = [];
+    let success = 0, failed = 0, skipped = 0;
+    for (const e of entries || []) {
+      const row = this.get(Number(e.id));
+      if (!row) { skipped += 1; continue; }
+      const ok = Boolean(e.ok);
+      const rawGroups = Array.isArray(e.failGroups) ? e.failGroups.map((g) => String(g || '').trim()).filter(Boolean) : [];
+      const groups = ok ? [] : (rawGroups.length ? rawGroups : ['客户端校验未通过']);
+      const label = ok ? '' : groups[0].slice(0, 40);
+      const clientError = redactDeep(String(e.clientError || '')).slice(0, 200);
+      const clientGroup = redactDeep(String(e.clientGroup || '')).slice(0, 160);
+      const result = {
+        verdict: ok ? 'valid' : 'unknown',
+        disposition: ok ? 'ENABLE' : 'REVIEW',
+        error_kind: ok ? null : label,
+        authoritative: true,
+        source,
+        all_four_pass: ok,
+        failed_stages: [],
+        failed_stage_labels: [],
+        kuyue_groups: groups,
+        stage_matrix: {},
+        checked_at: now,
+        duration_ms: 0,
+        human_explanation: ok
+          ? '手机客户端校验通过（分组未标记失效）'
+          : `手机客户端校验未通过：${groups.join('、')}`,
+        client: { group: clientGroup, error: clientError },
+      };
+      assertSafeText(JSON.stringify(result));
+      // 旧分组里可能残留客户端历史写入的失效标签（如「游戏,待验证,校验超时」），合并时统一剔除，
+      // 再用本次客户端结果决定是否追加 `未通过:<原因>`；书源 JSON 的 bookSourceGroup 同步为干净分组。
+      const baseTokens = stripAutoFailTags(splitGroups(row.group_name)).filter((g) => !CLIENT_FAIL_TOKEN_RE.test(g));
+      const base = baseTokens.join(',');
+      const group = ok ? base : mergeFailGroup(base, label, false);
+      const srcGroupTokens = splitGroups(row.source.bookSourceGroup);
+      const cleanSrcGroupTokens = srcGroupTokens.filter((g) => !CLIENT_FAIL_TOKEN_RE.test(g));
+      let sourceJson = JSON.stringify(row.source);
+      let sourceHashValue = row.source_hash;
+      if (cleanSrcGroupTokens.length !== srcGroupTokens.length) {
+        const nextSource = { ...row.source, bookSourceGroup: cleanSrcGroupTokens.join(',') };
+        sourceJson = JSON.stringify(nextSource);
+        sourceHashValue = sourceHash(nextSource);
+      }
+      const logMd = [
+        '# 手机客户端校验结果',
+        '',
+        `- 来源：${source}`,
+        `- 导入时间：${now}`,
+        `- 结果：${ok ? '通过（未标记失效）' : '未通过'}`,
+        ok ? null : `- 失败原因：${groups.join('、')}`,
+        clientGroup ? `- 客户端分组：${clientGroup}` : null,
+        clientError ? `- 客户端报错：${clientError}` : null,
+      ].filter((x) => x !== null).join('\n') + '\n';
+      stmt.run(now, ok ? now : null, ok ? ms : null,
+        result.verdict, result.disposition, ok ? 1 : 0,
+        JSON.stringify(result), logMd, '', now, group, sourceJson, sourceHashValue, row.id);
+      if (ok) success += 1; else failed += 1;
+      updatedIds.push(row.id);
+    }
+    return {
+      source, checked_at: now,
+      total: (entries || []).length, updated: success + failed,
+      success, failed, skipped, ids: updatedIds,
+    };
   }
 
   /** 修改分组：分组不属于规则字段，不清除已校验成功时间点。 */

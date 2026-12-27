@@ -95,6 +95,15 @@ const VERDICT_LABELS = {
   auth_required: '需登录/鉴权', unreachable: '无法连接', needs_client_test: '需实测', unknown: '未确认',
 };
 
+/** 失败类型/原因文案：已知枚举用中文映射；客户端校验给出的中文原因（如「网站失效」「校验超时」）直接展示。 */
+function errorKindLabel(errorType, verdict) {
+  if (!errorType) return VERDICT_LABELS[verdict] || verdict || '未知原因';
+  if (ERROR_KIND_LABELS[errorType]) return ERROR_KIND_LABELS[errorType];
+  if (VERDICT_LABELS[errorType]) return VERDICT_LABELS[errorType];
+  if (/^[A-Z0-9_]+$/.test(errorType)) return VERDICT_LABELS[verdict] || errorType;
+  return errorType;
+}
+
 function briefItem(row) {
   const successful = row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid';
   const errorKind = row.result?.error_kind || (row.verdict === 'stale' ? 'RULES_CHANGED' : null);
@@ -106,7 +115,7 @@ function briefItem(row) {
   const baseLabel = successful ? '—'
     : (errorType === 'UNVALIDATED' ? '未校验'
       : errorType === 'RULES_CHANGED' ? '规则已变更，需重测'
-        : (ERROR_KIND_LABELS[errorType] || VERDICT_LABELS[row.verdict] || errorType));
+        : errorKindLabel(errorType, row.verdict));
   const errorLabel = errorType === 'PARTIAL_CHAIN' && failStages.length
     ? baseLabel + '（' + failStages.join('、') + '）'
     : baseLabel;
@@ -134,7 +143,7 @@ function failGroupLabel(result) {
   const groups = Array.isArray(result.kuyue_groups) ? result.kuyue_groups.filter(Boolean) : [];
   if (groups.length) return String(groups[0]);
   const kind = result.error_kind;
-  let label = String(ERROR_KIND_LABELS[kind] || VERDICT_LABELS[result.verdict] || kind || result.verdict || '未知原因');
+  let label = errorKindLabel(kind || result.verdict, result.verdict);
   if (kind === 'PARTIAL_CHAIN') {
     const names = failedStageNames(result);
     if (names.length) label += '（' + names.join('、') + '）';

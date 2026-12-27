@@ -11,6 +11,7 @@
  *   node tools/db/cli.js group --ids 1,2 --name "综合小说"
  *   node tools/db/cli.js dedupe [--threshold 0.86] [--include-preserved]
  *   node tools/db/cli.js apply-merge --ids 1,2,3 --source <合并后的书源.json> [--no-validate]  # 替换重复组并自动校验
+ *   node tools/db/cli.js merge-client --file <客户端导出.json> [--group-only] [--dry-run]      # 合并手机客户端校验结果
  *   node tools/db/cli.js delete --ids 1,2
  */
 const fs = require('node:fs');
@@ -19,6 +20,7 @@ const { LibraryStore } = require('./store');
 const { importExistingSources } = require('./import-existing');
 const { mapWithConcurrency } = require('./pool');
 const { detectDuplicates } = require('./dedupe');
+const { planClientMerge } = require('./client-merge');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt } = require('../mvp/src/prompt');
@@ -149,6 +151,26 @@ async function main() {
         out.validation = await validateOne(store, store.get(rep.item.id), Number(arg('timeout', 10000)));
       }
       console.log(JSON.stringify(out, null, 2));
+      return 0;
+    }
+    if (cmd === 'merge-client') {
+      const file = arg('file');
+      if (!file) throw new Error('用法：merge-client --file <客户端导出.json> [--group-only] [--dry-run]');
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const sources = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.sources) ? parsed.sources : [parsed]);
+      const plan = planClientMerge(sources, store.list(), { groupOnly: process.argv.includes('--group-only') });
+      const dryRun = process.argv.includes('--dry-run');
+      const sourceLabel = 'client:' + path.basename(file);
+      const applied = dryRun ? null : store.applyClientValidation(plan.entries, { source: sourceLabel });
+      const appliedBrief = applied ? { ...applied, ids: undefined, updated_ids_count: applied.ids.length } : null;
+      console.log(JSON.stringify({
+        action: dryRun ? 'merge-client-plan' : 'merge-client',
+        file, dry_run: dryRun,
+        summary: plan.summary,
+        applied: appliedBrief,
+        unmatched: plan.unmatched,
+        stats: store.stats(Number(arg('days', 7))),
+      }, null, 2));
       return 0;
     }
     if (cmd === 'group') {
