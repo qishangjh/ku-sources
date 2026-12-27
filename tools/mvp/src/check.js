@@ -81,8 +81,12 @@ function detectAntiCrawl(resp) {
   const status = Number(resp.status || 0);
   const body = String(resp.body || '');
   if (status === 429) return { kind: 'RATE_LIMITED', reason: '站点限频（HTTP 429），请降低校验频率后重试' };
-  const blockMarker = /WAF拦截页面|请求已中断|waf-attack|访问拦截|captcha|人机验证|安全验证|Just a moment|Access Denied|Attention Required|robot check|验证码/i;
-  if (body.length > 0 && body.length < 30000 && blockMarker.test(body)) {
+  // 正常内容页里常内嵌隐藏的验证码弹层（如 <div id="popup-captcha" style="display:none">），
+  // 不能仅凭关键词误判；只有「短页面 + 无正常内容容器 + 命中拦截/验证特征」才算反爬拦截页。
+  const looksLikeContent = /biginfo|searchresult|hb-list-page|id="contentsource"|class="chapters|class="y-list__item"/i.test(body);
+  const strongMarker = /WAF拦截页面|请求已中断|waf-attack|访问拦截|Just a moment|Access Denied|Attention Required|robot check/i;
+  const weakMarker = /captcha|人机验证|安全验证|验证码/i;
+  if (body.length > 0 && body.length < 30000 && !looksLikeContent && (strongMarker.test(body) || weakMarker.test(body))) {
     return { kind: 'ANTI_CRAWL_BLOCK', reason: `站点返回反爬/风控拦截页（HTTP ${status}），工具不绕过反爬校验；请降低频率稍后重试，或改用站点公开的静态入口` };
   }
   if (status === 403) return { kind: 'HTTP_403', reason: '站点拒绝访问（HTTP 403），可能触发了反爬风控' };
@@ -379,9 +383,19 @@ async function checkSource(source, opts = {}) {
           // 通用回退：非 tr[itemprop~=chapter] 的站点从 ruleToc.chapterUrl 或章节列表 CSS 提取首章链接
           if (!firstHref) {
             const declarative = chapterExpr.split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
+            // 优先在「首章元素」内应用 chapterUrl 规则（与 Legado 逐章求值语义一致），避免误取页面首个 <a>
             if (declarative && !isScriptRule(chapterExpr)) {
-              const val = evaluateRule(declarative, resp.body, resp.finalUrl).value;
-              firstHref = val.split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
+              const listSel = selectElements(expr, resp.body, resp.finalUrl, { $: $toc });
+              if (listSel.elements && listSel.elements.length) {
+                const firstEl = listSel.elements.eq(0);
+                const valIn = evaluateRule(declarative, $toc.html(firstEl), resp.finalUrl).value;
+                firstHref = String(valIn || '').split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
+                if (firstHref) firstTitle = firstEl.text().trim();
+              }
+              if (!firstHref) {
+                const val = evaluateRule(declarative, resp.body, resp.finalUrl).value;
+                firstHref = val.split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
+              }
             }
             if (!firstHref) {
               const css = String(expr).replace(/^@css:/i, '').replace(/:(lt|eq|gt|first|last)\([^)]*\)/g, '').trim();
