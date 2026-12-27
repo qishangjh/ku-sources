@@ -209,3 +209,21 @@ test('反爬/风控拦截页给出中文原因并按软失败处理（REVIEW，�
   assert.equal(result.disposition, 'REVIEW');
   assert.notEqual(result.verdict, 'invalid');
 });
+
+test('部分链路失败定位具体环节：failedStages 列出 failed 环节，边界情况归到卡住的第一环', () => {
+  const { failedStages, STAGE_LABELS } = require('../src/check');
+  const st = (search, discovery, info, toc, content) => ({
+    search: { status: search }, discovery: { status: discovery }, info: { status: info }, toc: { status: toc }, content: { status: content },
+  });
+  // 正常：直接列出 failed 的环节
+  assert.deepEqual(failedStages(st('passed', 'not_applicable', 'passed', 'failed', 'failed')), ['toc', 'content']);
+  assert.deepEqual(failedStages(st('failed', 'not_applicable', 'skipped', 'skipped', 'skipped')), ['search']);
+  assert.deepEqual(failedStages(st('passed', 'failed', 'failed', 'passed', 'passed')), ['discovery', 'info']);
+  // 边界：搜索链接不可解析 → 归到搜索
+  assert.deepEqual(failedStages(st('not_applicable', 'not_applicable', 'skipped', 'skipped', 'skipped')), ['search']);
+  // 边界：搜索命中但首条书缺链接，导致目录/正文 skipped → 归到搜索
+  assert.deepEqual(failedStages(st('passed', 'not_applicable', 'passed', 'skipped', 'skipped')), ['search']);
+  // 边界：详情规则缺失（info skipped）但目录/正文通过 → 归到详情
+  assert.deepEqual(failedStages(st('passed', 'not_applicable', 'skipped', 'passed', 'passed')), ['info']);
+  assert.deepEqual(STAGE_LABELS, { search: '搜索', discovery: '发现', info: '详情', toc: '目录', content: '正文' });
+});

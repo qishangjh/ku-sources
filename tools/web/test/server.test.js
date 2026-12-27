@@ -417,3 +417,35 @@ test('批量校验进度：运行中轮询 /api/library/validate/status 能看�
   assert.equal(after.data.progress.completed, 3);
   assert.equal(after.data.progress.active.length, 0);
 });
+
+test('部分链路失败给出具体环节：失败类型带（目录）且分组标签可回填为具体链路', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const { failGroupLabel } = require('../server');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-partial-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const web = createServer(store);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const row = store.upsert({ source: {
+    bookSourceName: '目录坏源', bookSourceUrl: 'https://partial.test/', bookSourceType: 0,
+    searchUrl: 'https://partial.test/s?q={{key}}', ruleSearch: { bookList: 'li' }, ruleToc: { chapterList: 'li' }, ruleContent: { content: 'div' },
+  }, origin: 'test' });
+  const result = {
+    verdict: 'unknown', disposition: 'REVIEW', error_kind: 'PARTIAL_CHAIN', all_four_pass: false, kuyue_groups: [],
+    stage_matrix: {
+      search: { status: 'passed' }, discovery: { status: 'not_applicable' }, info: { status: 'passed' },
+      toc: { status: 'failed', error_kind: 'TOC_EMPTY' }, content: { status: 'skipped' },
+    },
+  };
+  store.recordValidation(row.id, result, { failGroup: failGroupLabel(result) });
+  assert.equal(failGroupLabel(result), '部分链路失败（目录）');
+  const list = await getWeb(webPort, '/api/library?days=7');
+  const item = list.data.items.find((x) => x.id === row.id);
+  assert.equal(item.error_type, 'PARTIAL_CHAIN');
+  assert.equal(item.error_label, '部分链路失败（目录）');
+  assert.deepEqual(item.failed_stages, ['目录']);
+  assert.match(item.group_name, /未通过:部分链路失败（目录）/);
+  // 多条链路失败时按链路顺序列出
+  const two = { ...result, stage_matrix: { ...result.stage_matrix, toc: { status: 'failed' }, content: { status: 'failed' } } };
+  assert.equal(failGroupLabel(two), '部分链路失败（目录、正文）');
+});

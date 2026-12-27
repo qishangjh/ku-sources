@@ -254,22 +254,34 @@ class LibraryStore {
   }
 
   /**
-   * 历史数据回填：早期校验失败的记录分组里还没有 `未通过:<原因>` 标签时补写。
+   * 历史数据回填：早期校验失败的记录分组里还没有 `未通过:<原因>` 标签时补写；
+   * 若已有笼统的「未通过:部分链路失败」而新原因更具体（如「部分链路失败（目录）」），也升级为具体原因。
    * labelFn(result, row) 返回失败原因文本；只改 group_name 列，不写书源 JSON，幂等可重跑。
    */
   backfillFailGroups(labelFn) {
     if (typeof labelFn !== 'function') return 0;
     const rows = this.list();
     const stmt = this.db.prepare('UPDATE book_sources SET group_name=? WHERE id=?');
+    const GENERIC_PARTIAL = AUTO_FAIL_PREFIX + '部分链路失败';
     let updated = 0;
     for (const r of rows) {
       if (!r.last_checked_at) continue;
       if (r.disposition === 'ENABLE' && r.verdict === 'valid') continue;
-      if (String(r.group_name || '').includes(AUTO_FAIL_PREFIX)) continue;
       const label = labelFn(r.result || { verdict: r.verdict, disposition: r.disposition, all_four_pass: r.all_four_pass }, r);
       if (!label) continue;
-      const group = mergeFailGroup(r.group_name, label, false);
-      if (group && group !== r.group_name) { stmt.run(group, r.id); updated += 1; }
+      const cur = String(r.group_name || '');
+      const autoTags = splitGroups(cur).filter((g) => g.startsWith(AUTO_FAIL_PREFIX));
+      if (autoTags.length) {
+        const moreSpecific = autoTags.length === 1 && autoTags[0] === GENERIC_PARTIAL
+          && label !== '部分链路失败' && String(label).startsWith('部分链路失败');
+        if (!moreSpecific) continue;
+        const base = stripAutoFailTags(splitGroups(cur)).join(',');
+        const group = mergeFailGroup(base, label, false);
+        if (group && group !== cur) { stmt.run(group, r.id); updated += 1; }
+        continue;
+      }
+      const group = mergeFailGroup(cur, label, false);
+      if (group && group !== cur) { stmt.run(group, r.id); updated += 1; }
     }
     return updated;
   }

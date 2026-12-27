@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
-const { checkSource, validateS0 } = require('../mvp/src/check');
+const { checkSource, validateS0, failedStages, STAGE_LABELS } = require('../mvp/src/check');
 const { buildPrompt, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore } = require('../db/store');
@@ -101,10 +101,15 @@ function briefItem(row) {
   const errorType = successful ? null
     : (row.verdict === 'stale' ? 'RULES_CHANGED'
       : (!row.last_checked_at ? 'UNVALIDATED' : (errorKind || row.verdict || 'UNKNOWN')));
-  const errorLabel = successful ? '—'
+  // 部分链路失败（PARTIAL_CHAIN）时给出具体是哪条链路（搜索/发现/详情/目录/正文）
+  const failStages = errorType === 'PARTIAL_CHAIN' ? failedStageNames(row.result || {}) : [];
+  const baseLabel = successful ? '—'
     : (errorType === 'UNVALIDATED' ? '未校验'
       : errorType === 'RULES_CHANGED' ? '规则已变更，需重测'
         : (ERROR_KIND_LABELS[errorType] || VERDICT_LABELS[row.verdict] || errorType));
+  const errorLabel = errorType === 'PARTIAL_CHAIN' && failStages.length
+    ? baseLabel + '（' + failStages.join('、') + '）'
+    : baseLabel;
   return {
     id: row.id, name: row.name, url: row.url, type: row.type, group_name: row.group_name,
     type_label: SOURCE_TYPE_LABELS[row.type] || ('类型' + row.type),
@@ -112,17 +117,29 @@ function briefItem(row) {
     created_at: row.created_at, updated_at: row.updated_at,
     last_checked_at: row.last_checked_at, last_validated_at: row.last_validated_at,
     verdict: row.verdict, disposition: row.disposition, all_four_pass: row.all_four_pass,
-    successful, error_type: errorType, error_label: errorLabel,
+    successful, error_type: errorType, error_label: errorLabel, failed_stages: failStages,
   };
 }
 
-/** 校验不通过时计入分组的原因标签（优先酷阅诊断分组，其次失败类型中文名）。 */
+/** 从校验结果里取「具体失败的链路」中文名（新报告直接读 failed_stages，旧报告回退解析 stage_matrix）。 */
+function failedStageNames(result) {
+  const r = result || {};
+  const keys = Array.isArray(r.failed_stages) ? r.failed_stages : failedStages(r.stage_matrix || {});
+  return keys.map((k) => STAGE_LABELS[k] || k);
+}
+
+/** 校验不通过时计入分组的原因标签（优先酷阅诊断分组，其次失败类型中文名，部分链路失败附带具体链路）。 */
 function failGroupLabel(result) {
   if (!result) return '';
   const groups = Array.isArray(result.kuyue_groups) ? result.kuyue_groups.filter(Boolean) : [];
   if (groups.length) return String(groups[0]);
   const kind = result.error_kind;
-  return String(ERROR_KIND_LABELS[kind] || VERDICT_LABELS[result.verdict] || kind || result.verdict || '未知原因');
+  let label = String(ERROR_KIND_LABELS[kind] || VERDICT_LABELS[result.verdict] || kind || result.verdict || '未知原因');
+  if (kind === 'PARTIAL_CHAIN') {
+    const names = failedStageNames(result);
+    if (names.length) label += '（' + names.join('、') + '）';
+  }
+  return label;
 }
 
 /** 书源关键规则摘要（脱敏、截断），用于相似书源并排对比。 */
@@ -533,4 +550,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, makeLogMd };
+module.exports = { createServer, makeLogMd, failGroupLabel, briefItem };

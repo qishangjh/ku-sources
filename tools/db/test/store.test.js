@@ -127,3 +127,20 @@ test('历史失败记录回填分组标签：只补缺失的「未通过:<失败
     assert.equal(store.backfillFailGroups(labelFn), 0, '幂等可重跑');
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('回填升级：笼统的「未通过:部分链路失败」升级为具体链路（如 部分链路失败（目录））', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-upgrade-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: { ...sample('a', '部分链路旧记录'), bookSourceGroup: '综合书源' }, origin: 'test' });
+    store.recordValidation(a.id, { verdict: 'unknown', disposition: 'REVIEW', error_kind: 'PARTIAL_CHAIN', all_four_pass: false, kuyue_groups: [] }, { failGroup: '部分链路失败' });
+    assert.equal(store.get(a.id).group_name, '综合书源,未通过:部分链路失败');
+    assert.equal(store.backfillFailGroups(() => '部分链路失败（目录）'), 1);
+    assert.equal(store.get(a.id).group_name, '综合书源,未通过:部分链路失败（目录）');
+    assert.equal(store.get(a.id).source.bookSourceGroup, '综合书源', '只改分组列，不写书源 JSON');
+    assert.equal(store.backfillFailGroups(() => '部分链路失败（目录）'), 0, '幂等');
+    // 已有的具体标签不会被其它原因覆盖
+    assert.equal(store.backfillFailGroups(() => '部分链路失败（搜索、正文）'), 0);
+    assert.equal(store.get(a.id).group_name, '综合书源,未通过:部分链路失败（目录）');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

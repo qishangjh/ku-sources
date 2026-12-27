@@ -169,6 +169,25 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
   return { book, status: 'passed', errorKind: null, events: jsEvents };
 }
 
+/**
+ * 定位「部分链路失败（PARTIAL_CHAIN）」具体是哪条链路没过：
+ * 优先列出 status=failed 的环节；没有 failed 时按链路顺序找卡住的第一环
+ * （搜索链接不可解析 / 搜索命中但首条书缺链接导致后续 skipped / 详情规则缺失被跳过）。
+ */
+const STAGE_LABELS = { search: '搜索', discovery: '发现', info: '详情', toc: '目录', content: '正文' };
+function failedStages(stage) {
+  const s = stage || {};
+  const keys = ['search', 'discovery', 'info', 'toc', 'content'];
+  const failed = keys.filter((k) => s[k] && s[k].status === 'failed');
+  if (failed.length) return failed;
+  if (s.search && s.search.status === 'not_applicable') return ['search'];
+  if (s.search && s.search.status === 'passed' && s.toc && s.toc.status === 'skipped') return ['search'];
+  if (s.discovery && s.discovery.status === 'passed' && s.toc && s.toc.status === 'skipped') return ['discovery'];
+  if (s.info && (s.info.status === 'skipped' || s.info.status === 'needs_client_test')) return ['info'];
+  if (s.toc && s.toc.status === 'skipped' && s.content && s.content.status === 'passed') return ['toc'];
+  return [];
+}
+
 async function checkSource(source, opts = {}) {
   const started = Date.now();
   const startedAt = new Date().toISOString();
@@ -490,13 +509,16 @@ async function checkSource(source, opts = {}) {
 
   const groups = [...kuyueGroups];
   const invalidGroups = groups.filter((g) => g.includes('失效') || g === '校验超时');
+  const failed = verdict === 'valid' ? [] : failedStages(stage);
+  const failedLabels = failed.map((k) => STAGE_LABELS[k] || k);
 
-  addLog('DONE', `verdict=${verdict} / disposition=${disposition} / all_four_pass=${allFourPass} / 酷阅分组=${groups.join(',') || '无'}`, { status: verdict });
+  addLog('DONE', `verdict=${verdict} / disposition=${disposition} / all_four_pass=${allFourPass} / 失败环节=${failedLabels.join(',') || '无'} / 酷阅分组=${groups.join(',') || '无'}`, { status: verdict });
 
   return {
     verdict, disposition, error_kind: errorKind, authoritative: true,
     stage_matrix: { ...stage, entry_branch: entryBranch, all_four_pass: allFourPass },
     all_four_pass: allFourPass,
+    failed_stages: failed, failed_stage_labels: failedLabels,
     kuyue_groups: groups, kuyue_invalid_group_names: invalidGroups,
     sandbox_events: sandboxEvents,
     steps, log, evidence,
@@ -504,4 +526,4 @@ async function checkSource(source, opts = {}) {
   };
 }
 
-module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, redact, redactUrl };
+module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, redact, redactUrl, failedStages, STAGE_LABELS };
