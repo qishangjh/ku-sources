@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { LibraryStore } = require('./store');
 const { importExistingSources } = require('./import-existing');
+const { mapWithConcurrency } = require('./pool');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt } = require('../mvp/src/prompt');
@@ -94,15 +95,12 @@ async function main() {
           : store.list();
       if (!rows.length) { console.log(JSON.stringify({ scope, total: 0, results: [] }, null, 2)); return 0; }
       const timeoutMs = Number(arg('timeout', 10000));
-      const results = [];
-      for (const row of rows) {
-        try {
-          results.push(await validateOne(store, row, timeoutMs));
-        } catch (e) {
-          results.push({ id: row.id, name: row.name, error: String(e.message || e) });
-        }
-      }
-      console.log(JSON.stringify({ scope, total: rows.length,
+      const workers = Math.max(1, Math.min(8, Number(arg('workers', 4))));
+      const results = await mapWithConcurrency(rows, workers, async (row) => {
+        try { return await validateOne(store, row, timeoutMs); }
+        catch (e) { return { id: row.id, name: row.name, error: String(e.message || e) }; }
+      });
+      console.log(JSON.stringify({ scope, total: rows.length, workers,
         successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
         results }, null, 2));
       return 0;

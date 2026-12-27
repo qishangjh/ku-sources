@@ -135,8 +135,9 @@ test('源库 API：抓取入库不导出、多选导出、校验成功记录时�
   assert.equal(exported.data.count, 2);
 
   // 校验选中（本地 mock 站点四端全通）
-  const validated = await post('/api/library/validate', { scope: 'selected', ids: [raw.data.item.id] });
+  const validated = await post('/api/library/validate', { scope: 'selected', ids: [raw.data.item.id], workers: 2 });
   assert.equal(validated.status, 200);
+  assert.equal(validated.data.workers, 2);
   assert.equal(validated.data.successful, 1);
   const okItem = validated.data.results[0];
   assert.equal(okItem.disposition, 'ENABLE');

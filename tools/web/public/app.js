@@ -301,7 +301,7 @@ async function runValidate(scope) {
   validating = true;
   renderCounts();
   $('progress-banner').classList.remove('hidden');
-  $('progress-label').textContent = scopeLabel + '…（礼貌限频 1s/根域）';
+  $('progress-label').textContent = scopeLabel + '…（' + ($('lib-workers').value || 4) + ' 路并发，同根域仍 1s 限频）';
   $('progress-meta').textContent = '已用时 0.0s · 批量校验可能需数分钟；期间按钮禁用';
   $('progress-fill').style.width = '4%';
   $('progress-num').textContent = '0 / ' + total;
@@ -310,7 +310,7 @@ async function runValidate(scope) {
     $('progress-meta').textContent = '已用时 ' + ((Date.now() - started) / 1000).toFixed(1) + 's · 批量校验可能需数分钟；期间按钮禁用';
   }, 500);
   try {
-    const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays() });
+    const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays(), workers: Number($('lib-workers').value) || 4 });
     $('progress-fill').style.width = '100%';
     $('progress-num').textContent = data.total + ' / ' + data.total;
     await refreshLib();

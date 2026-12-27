@@ -71,6 +71,7 @@
             <button class="btn" id="btn-export-selected">导出选中 <span class="num" id="esel-n">(0)</span></button>
           </div>
           <div class="tool-group">
+            <label class="hint" style="display:flex;align-items:center;gap:5px" title="不同根域并行校验；同一根域仍严格 1 并发且间隔 ≥1000ms">并发 <select id="lib-workers" style="width:56px;height:27px"><option value="1">1</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option></select></label>
             <button class="btn ghost" id="btn-select-all">全选当前筛选</button>
             <button class="btn ghost" id="btn-clear-sel">清空选择</button>
             <button class="btn danger" id="btn-delete-selected">删除选中 <span class="num" id="dsel-n">(0)</span></button>

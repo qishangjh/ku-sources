@@ -18,6 +18,7 @@ const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt, assertNoPlaintextSecrets } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore } = require('../db/store');
+const { mapWithConcurrency } = require('../db/pool');
 
 const WEB_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -264,15 +265,16 @@ async function handle(req, res, store) {
           : store.list();
       validating = true;
       try {
-        const results = [];
-        for (const row of rows) {
+        const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
+        const workers = Math.max(1, Math.min(8, Number(body.workers) || 4));
+        const results = await mapWithConcurrency(rows, workers, async (row) => {
           try {
-            results.push(await validateLibraryRow(store, row, Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000))));
+            return await validateLibraryRow(store, row, timeoutMs);
           } catch (e) {
-            results.push({ id: row.id, name: row.name, error: String(e.message || e).slice(0, 160) });
+            return { id: row.id, name: row.name, error: String(e.message || e).slice(0, 160) };
           }
-        }
-        return sendJson(res, 200, { code: 0, scope, total: rows.length,
+        });
+        return sendJson(res, 200, { code: 0, scope, total: rows.length, workers,
           successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
           results, stats: store.stats(days) });
       } finally { validating = false; }
