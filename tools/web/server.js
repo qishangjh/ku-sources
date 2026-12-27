@@ -15,11 +15,12 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0 } = require('../mvp/src/check');
-const { buildPrompt, assertNoPlaintextSecrets } = require('../mvp/src/prompt');
+const { buildPrompt, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore } = require('../db/store');
 const { mapWithConcurrency } = require('../db/pool');
-const { detectDuplicates } = require('../db/dedupe');
+const { detectDuplicates, findSimilar } = require('../db/dedupe');
+const { buildMergePrompt } = require('../db/merge-prompt');
 
 const WEB_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -114,6 +115,27 @@ function briefItem(row) {
   };
 }
 
+/** 校验不通过时计入分组的原因标签（优先酷阅诊断分组，其次失败类型中文名）。 */
+function failGroupLabel(result) {
+  if (!result) return '';
+  const groups = Array.isArray(result.kuyue_groups) ? result.kuyue_groups.filter(Boolean) : [];
+  if (groups.length) return String(groups[0]);
+  const kind = result.error_kind;
+  return String(ERROR_KIND_LABELS[kind] || VERDICT_LABELS[result.verdict] || kind || result.verdict || '未知原因');
+}
+
+/** 书源关键规则摘要（脱敏、截断），用于相似书源并排对比。 */
+function ruleSummary(source) {
+  const s = source || {};
+  const cut = (v, n) => redactDeep(String(v || '')).slice(0, n);
+  return {
+    searchUrl: cut(s.searchUrl, 200),
+    bookList: cut((s.ruleSearch || {}).bookList, 160),
+    chapterList: cut((s.ruleToc || {}).chapterList, 160),
+    content: cut((s.ruleContent || {}).content, 160),
+  };
+}
+
 async function validateLibraryRow(store, row, timeoutMs, signal = null) {
   const s0 = validateS0(row.source);
   const result = s0.length
@@ -125,7 +147,7 @@ async function validateLibraryRow(store, row, timeoutMs, signal = null) {
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
-  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd }));
+  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd, failGroup: failGroupLabel(result) }));
 }
 
 async function handle(req, res, store) {
@@ -200,7 +222,15 @@ async function handle(req, res, store) {
         const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' ? 'rules_only' : 'full', goal: String(body.goal || '') });
         const logMd = makeLogMd(source, result, notes);
         assertNoPlaintextSecrets(logMd);
-        return sendJson(res, 200, { code: 0, source, result, logMd, prompt, s0 });
+        // 从源库点进编辑页时（带 libraryId）：把修改写回源库并记录本次校验结果（失败原因自动计入分组）
+        let library = null;
+        const libId = Number(body.libraryId);
+        if (Number.isInteger(libId) && libId > 0 && store.get(libId)) {
+          try { store.updateSource(libId, source); } catch (e) { /* 身份冲突等保存失败不阻断校验 */ }
+          const saved = store.recordValidation(libId, result, { logMd, promptMd: prompt, failGroup: failGroupLabel(result) });
+          library = saved ? briefItem(saved) : null;
+        }
+        return sendJson(res, 200, { code: 0, source, result, logMd, prompt, s0, library });
       } finally { validating = false; }
     }
 
@@ -309,6 +339,65 @@ async function handle(req, res, store) {
       if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
       const item = store.updateGroup(id, body.group);
       return sendJson(res, 200, { code: 0, item: briefItem(item) });
+    }
+
+    // 编辑页「保存到源库」：按 id 写回修改后的完整书源
+    if (pathname === '/api/library/update') {
+      const id = Number(body.id);
+      if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
+      if (!body.source || typeof body.source !== 'object' || Array.isArray(body.source)) {
+        return sendJson(res, 400, { code: 400, message: 'source 必须是单条书源对象' });
+      }
+      const saved = store.updateSource(id, body.source);
+      return sendJson(res, 200, { code: 0, item: briefItem(saved), rules_changed: saved.rules_changed, stats: store.stats() });
+    }
+
+    // 源库中与当前输入 / 正在编辑书源相似的书源（并排对比）
+    if (pathname === '/api/library/similar') {
+      const threshold = Math.max(0.4, Math.min(1, Number(body.threshold) || 0.6));
+      const excludeId = Number(body.exclude_id) || 0;
+      let input = null;
+      if (body.source && typeof body.source === 'object' && !Array.isArray(body.source)) {
+        input = {
+          name: body.source.bookSourceName, url: body.source.bookSourceUrl,
+          type: body.source.bookSourceType, source: body.source,
+        };
+      } else if (body.url) {
+        input = { name: body.name || '', url: String(body.url), type: body.type };
+      }
+      if (!input || !input.url) return sendJson(res, 400, { code: 400, message: '缺少 source 或 url' });
+      const rows = store.list().filter((r) => r.id !== excludeId);
+      const matches = findSimilar(input, rows.map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
+      return sendJson(res, 200, {
+        code: 0, total: matches.length, threshold,
+        items: matches.map(({ item, reasons, score }) => ({
+          id: item.id, name: item.name, url: item.url, type: item.type, type_label: item.type_label,
+          group_name: item.group_name, successful: item.successful, last_validated_at: item.last_validated_at,
+          verdict: item.verdict, disposition: item.disposition, error_label: item.error_label,
+          origin: item.origin, template: item.template, reasons, score,
+          rules: ruleSummary(item.source),
+        })),
+      });
+    }
+
+    // 给 Agent 的「重复书源合并」prompt：groups = [{ ids: [..], reasons?: [..], source?: 草稿 }]
+    if (pathname === '/api/library/merge-prompt') {
+      const rawGroups = Array.isArray(body.groups) ? body.groups : [];
+      const groups = [];
+      for (const g of rawGroups) {
+        const isPlain = Array.isArray(g);
+        const ids = (isPlain ? g : (g && Array.isArray(g.ids) ? g.ids : [])).map(Number).filter(Number.isInteger);
+        const draft = !isPlain && g && g.source && typeof g.source === 'object' && !Array.isArray(g.source) ? g.source : null;
+        const rows = ids.map((id) => store.get(id)).filter(Boolean);
+        if (!rows.length && !draft) continue;
+        groups.push({ ids, reasons: !isPlain && Array.isArray(g.reasons) ? g.reasons : [], draft, rows });
+      }
+      if (!groups.length) return sendJson(res, 400, { code: 400, message: '缺少要合并的书源 ids 或 source' });
+      const prompt = buildMergePrompt(groups, { goal: String(body.goal || '') });
+      return sendJson(res, 200, {
+        code: 0, prompt, group_count: groups.length,
+        source_count: groups.reduce((s, g) => s + g.rows.length + (g.draft ? 1 : 0), 0),
+      });
     }
 
     if (pathname === '/api/library/export') {

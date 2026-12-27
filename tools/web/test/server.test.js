@@ -209,3 +209,82 @@ test('停止校验：中断在途请求并保留已完成结果', async (t) => {
   assert.equal(done.stopped, true);
   assert.ok(done.completed < done.total, '停止后不应完成全部任务');
 });
+
+test('编辑与合并：相似书源对比、合并 prompt、保存回源库、未通过原因计入分组', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-edit-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const site = http.createServer((req, res) => {
+    const p = new URL(req.url, 'http://127.0.0.1').pathname;
+    const html = p === '/' ? HOME_HTML : p === '/s' ? SEARCH_HTML : p === '/b/1' ? DETAIL_HTML : p === '/catalog/1' ? TOC_HTML : CONTENT_HTML;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  const web = createServer(store);
+  const sitePort = await listen(site);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); await close(site); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${webPort}`;
+  const post = async (p, b) => {
+    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+    return { status: r.status, data: await r.json() };
+  };
+  const siteBase = `http://127.0.0.1:${sitePort}`;
+  const good = {
+    bookSourceName: '本地可用源', bookSourceUrl: `${siteBase}/`, bookSourceType: 0,
+    searchUrl: `${siteBase}/s?keyword={{key}}`,
+    ruleSearch: { bookList: '@css:tbody tr', name: 'tag.td.1@a@text||tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'tag.title@text', tocUrl: '@css:a[href*="catalog"]@href' },
+    ruleToc: { chapterList: '@css:a[href]' }, ruleContent: { content: 'id.content@text' },
+  };
+  // 同根不同身份键（带 query）：一条规则可用，一条规则失效
+  const bad = { ...good, bookSourceName: '本地可用源（坏规则）', bookSourceUrl: `${siteBase}/?v=2`,
+    ruleSearch: { bookList: '@css:.not-exist', name: 'tag.a@text', bookUrl: 'tag.a@href' } };
+  const imp1 = await post('/api/library/import', { mode: 'source', source: good });
+  const imp2 = await post('/api/library/import', { mode: 'source', source: bad });
+  assert.equal(imp1.status, 200);
+  assert.equal(imp2.status, 200);
+  assert.notEqual(imp1.data.item.id, imp2.data.item.id);
+
+  // 1) 相似书源：输入 bad 时并排返回 good（同根 URL）
+  const sim = await post('/api/library/similar', { source: bad, exclude_id: imp2.data.item.id });
+  assert.equal(sim.status, 200);
+  const hit = sim.data.items.find((x) => x.id === imp1.data.item.id);
+  assert.ok(hit, '应命中同根 URL 的已有书源');
+  assert.ok(hit.reasons.includes('exact_root'));
+  assert.ok(hit.rules && typeof hit.rules.bookList === 'string');
+
+  // 2) 合并 prompt：包含当前草稿 + 两条库内书源
+  const mp = await post('/api/library/merge-prompt', { groups: [{ ids: [imp1.data.item.id, imp2.data.item.id], reasons: ['exact_root'], source: bad }] });
+  assert.equal(mp.status, 200);
+  assert.match(mp.data.prompt, /重复 \/ 相似书源合并求助/);
+  assert.match(mp.data.prompt, /合并要求/);
+  assert.match(mp.data.prompt, /当前输入草稿/);
+  assert.match(mp.data.prompt, /"bookSourceName": "本地可用源"/);
+  assert.equal(mp.data.source_count, 3);
+
+  // 3) 校验未通过：失败原因自动计入分组，且不污染书源 JSON 的 bookSourceGroup
+  const v1 = await post('/api/library/validate', { scope: 'selected', ids: [imp2.data.item.id] });
+  assert.equal(v1.status, 200);
+  const failed = v1.data.results[0];
+  assert.equal(failed.successful, false);
+  assert.match(failed.group_name, /未通过:/);
+  const rowAfterFail = store.get(imp2.data.item.id);
+  assert.doesNotMatch(String(rowAfterFail.source.bookSourceGroup || ''), /未通过:/, '自动分组标签只写 group_name 列，不写进书源 JSON');
+
+  // 4) 编辑页提交校验（带 libraryId）：修好规则后写回源库、通过并清除未通过标签
+  const fixed = { ...good, bookSourceUrl: bad.bookSourceUrl };
+  const v2 = await post('/api/validate', { source: fixed, libraryId: imp2.data.item.id });
+  assert.equal(v2.status, 200);
+  assert.equal(v2.data.result.disposition, 'ENABLE');
+  assert.equal(v2.data.library.id, imp2.data.item.id);
+  assert.ok(v2.data.library.last_validated_at);
+  assert.doesNotMatch(v2.data.library.group_name || '', /未通过:/);
+
+  // 5) 保存到源库：规则变更 → 成功时间失效；规则未变 → 保留
+  const up = await post('/api/library/update', { id: imp2.data.item.id, source: { ...fixed, bookSourceName: '本地可用源（已编辑）' } });
+  assert.equal(up.status, 200);
+  assert.equal(up.data.item.name, '本地可用源（已编辑）');
+  assert.equal(up.data.rules_changed, true);
+  assert.equal(up.data.item.last_validated_at, null);
+});

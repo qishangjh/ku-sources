@@ -164,6 +164,7 @@ function detectDuplicates(items, { threshold = 0.86 } = {}) {
       preserved_collision: preserved,
       keep_id: sorted[0].id,
       recommended_delete_ids: preserved ? [] : sorted.slice(1).map((x) => x.id),
+      all_ids: sorted.map((x) => x.id),
       items: sorted.slice(0, 12).map((x) => ({
         id: x.id, name: x.name, url: x.url, type_label: x.type_label,
         group_name: x.group_name, successful: x.successful, last_validated_at: x.last_validated_at,
@@ -186,4 +187,52 @@ function detectDuplicates(items, { threshold = 0.86 } = {}) {
   };
 }
 
-module.exports = { detectDuplicates, normalizeRoot, ruleSignature, similarity };
+/**
+ * 找出与「当前输入 / 正在编辑的书源」相似的已有书源（用于并排对比）。
+ * input: { name, url, type, source? }
+ * 命中原因：exact_root 同根 URL / same_rules 规则签名一致 / similar_url 同域 URL 高相似 / similar_name 名称高相似 / same_host 同域名
+ */
+function findSimilar(input, items, { threshold = 0.6, limit = 60 } = {}) {
+  const inUrl = String(input?.url || '').trim();
+  const inName = String(input?.name || '').trim();
+  const inSource = input?.source || null;
+  const inSig = inSource ? ruleSignature(inSource) : '';
+  const emptySig = '["","","","","",""]';
+  const inRoot = normalizeRoot(inUrl);
+  const inHost = hostOf(inUrl);
+  const na = normName(inName);
+  const out = [];
+  for (const item of items || []) {
+    if (!item) continue;
+    const reasons = [];
+    let score = 0;
+    const itemUrl = String(item.url || '');
+    if (inRoot && normalizeRoot(itemUrl) === inRoot) {
+      reasons.push('exact_root');
+      score = Math.max(score, 100);
+    } else if (inHost && hostOf(itemUrl) === inHost) {
+      const sim = similarity(itemUrl.split('#')[0], inUrl.split('#')[0]);
+      if (sim >= threshold) { reasons.push('similar_url'); score = Math.max(score, 70 + sim * 20); }
+      else { reasons.push('same_host'); score = Math.max(score, 50 + sim * 10); }
+    }
+    if (inSig && inSig !== emptySig && item.source && ruleSignature(item.source) === inSig) {
+      reasons.push('same_rules');
+      score = Math.max(score, 95);
+    }
+    const nb = normName(item.name);
+    if (na && nb) {
+      const sim = similarity(na, nb);
+      if (sim >= threshold) {
+        reasons.push('similar_name');
+        score = Math.max(score, 60 + sim * 20);
+        if (input?.type !== undefined && input?.type !== null && Number(item.type) === Number(input.type)) score += 2;
+      }
+    }
+    if (!reasons.length) continue;
+    out.push({ item, reasons, score: Math.round(score * 100) / 100 });
+  }
+  out.sort((a, b) => b.score - a.score || (a.item.id || 0) - (b.item.id || 0));
+  return out.slice(0, limit);
+}
+
+module.exports = { detectDuplicates, findSimilar, normalizeRoot, ruleSignature, similarity, hostOf, normName };

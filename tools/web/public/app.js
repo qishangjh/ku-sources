@@ -56,6 +56,9 @@ let detailItem = null;
 let validating = false;
 let extractNotes = [];
 let step3 = { source: null, result: null, logMd: '', prompt: '' };
+let editingId = null; // 当前在 step2 编辑的源库书源 id（null 表示新草稿）
+let similarState = { current: null, items: [], excludeId: 0 };
+let dedupeState = { groups: [] };
 
 async function refreshLib() {
   const data = await api('/api/library?days=' + activeDays());
@@ -164,7 +167,7 @@ function renderBody() {
       '<td>' + (r.last_validated_at
         ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
         : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
-      '<td><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button></td>' +
+      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button></td>' +
     '</tr>';
   }).join('');
   document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
@@ -179,7 +182,13 @@ function renderBody() {
       if (e.key === 'Escape') { inp.value = items.find((x) => x.id === Number(inp.dataset.id)).group_name || ''; inp.blur(); }
     });
   });
-  document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', () => openDetail(Number(btn.dataset.id))));
+  document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openDetail(Number(btn.dataset.id)); }));
+  document.querySelectorAll('.edit-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openEditor(Number(btn.dataset.id)); }));
+  // 点击整行（非勾选框 / 分组输入 / 按钮）即可跳转到编辑书源界面
+  document.querySelectorAll('#lib-tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', (e) => {
+    if (e.target.closest('input,button,a,select,textarea,label')) return;
+    openEditor(Number(tr.dataset.id));
+  }));
 }
 async function saveGroup(inp) {
   const id = Number(inp.dataset.id);
@@ -397,6 +406,7 @@ async function runDedupe() {
       include_preserved: $('dedupe-preserved').checked,
     });
     const groups = data.groups || [];
+    dedupeState = { groups };
     $('dedupe-summary').textContent = '共 ' + data.summary.total_groups + ' 组，建议删除 ' + data.summary.recommended_delete_count + ' 条'
       + (data.summary.preserved_collision_hidden ? '（另隐藏 ' + data.summary.preserved_collision_hidden + ' 组同根键碰撞）' : '');
     $('dedupe-list').innerHTML = groups.length ? groups.map((g, gi) => {
@@ -404,20 +414,44 @@ async function runDedupe() {
       const rows = g.items.map((x) => {
         const isKeep = x.id === g.keep_id;
         const checked = !isKeep && g.recommended_delete_ids.includes(x.id) ? 'checked' : '';
-        return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)">'
+        return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)">'
           + '<input type="checkbox" class="dedupe-check" value="' + x.id + '" ' + checked + ' ' + (isKeep ? 'disabled' : '') + '>'
           + '<span class="tag ' + (isKeep ? 'ok' : '') + '">' + (isKeep ? '保留' : '#' + x.id) + '</span>'
-          + '<span style="flex:1;min-width:0"><span style="font-weight:600">' + esc(x.name) + '</span> <span class="hint mono">' + esc(x.url) + '</span></span>'
-          + '<span class="hint">' + esc(x.type_label) + ' · ' + esc(x.successful ? '已成功' : (x.group_name || '未分组')) + '</span></label>';
+          + '<span style="flex:1;min-width:0;overflow:hidden"><span style="font-weight:600">' + esc(x.name) + '</span> <span class="hint mono">' + esc(x.url) + '</span></span>'
+          + '<span class="hint" style="white-space:nowrap">' + esc(x.type_label) + ' · ' + esc(x.successful ? '已成功' : (x.group_name || '未分组')) + '</span>'
+          + '<button type="button" class="btn sm ghost dedupe-edit" data-id="' + x.id + '" title="跳转到书源编辑界面">编辑</button></div>';
       }).join('');
       return '<div class="card" style="margin-bottom:10px;padding:12px 14px">'
         + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px"><strong>组 ' + (gi + 1) + '</strong>' + tags
         + (g.preserved_collision ? '<span class="tag">同根键碰撞（设计保留）</span>' : '')
-        + '<span class="hint">共 ' + g.total_items + ' 条</span></div>' + rows + '</div>';
+        + '<span class="hint">共 ' + g.total_items + ' 条</span>'
+        + '<button type="button" class="btn sm" style="margin-left:auto" data-merge-group="' + gi + '">合并本组 → Agent prompt</button></div>' + rows + '</div>';
     }).join('') : '<div class="empty-state"><div style="font-weight:600">未发现重复或相似书源</div><div class="hint" style="margin-top:4px">可调低相似度阈值或勾选「包含同根键碰撞」</div></div>';
+    document.querySelectorAll('.dedupe-edit').forEach((b) => b.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      openEditor(Number(b.dataset.id));
+    }));
+    document.querySelectorAll('[data-merge-group]').forEach((b) => b.addEventListener('click', () => {
+      const g = dedupeState.groups[Number(b.dataset.mergeGroup)];
+      if (g) generateMergePrompt([g]);
+    }));
     updateDedupeCount();
   } catch (e) { toast('查重失败：' + e.message, 'err'); }
   finally { $('dedupe-run').disabled = false; }
+}
+// 把重复书源组发给 Agent：生成合并 prompt（含全部书源 JSON，已脱敏）
+async function generateMergePrompt(groups) {
+  const payload = (groups || []).map((g) => ({
+    ids: Array.isArray(g.all_ids) && g.all_ids.length ? g.all_ids : (g.items || []).map((x) => x.id),
+    reasons: g.reasons || [],
+  })).filter((g) => g.ids.length);
+  if (!payload.length) return toast('没有可合并的重复书源组', 'err');
+  try {
+    const data = await api('/api/library/merge-prompt', { groups: payload });
+    $('dedupe-merge-text').value = data.prompt;
+    $('dedupe-merge-panel').classList.remove('hidden');
+    toast('✓ 已生成合并 prompt：' + data.group_count + ' 组 / ' + data.source_count + ' 条书源', 'ok');
+  } catch (e) { toast('生成合并 prompt 失败：' + e.message, 'err'); }
 }
 function updateDedupeCount() {
   const n = document.querySelectorAll('.dedupe-check:checked').length;
@@ -431,6 +465,14 @@ $('dedupe-run').addEventListener('click', runDedupe);
 $('dedupe-preserved').addEventListener('change', runDedupe);
 $('dedupe-threshold').addEventListener('change', runDedupe);
 $('dedupe-list').addEventListener('change', updateDedupeCount);
+$('dedupe-merge-all').addEventListener('click', () => {
+  const groups = (dedupeState.groups || []).filter((g) => (g.items || []).length > 1);
+  if (!groups.length) return toast('当前没有可合并的重复书源组', 'err');
+  generateMergePrompt(groups);
+});
+$('dedupe-merge-copy').addEventListener('click', () => copyText($('dedupe-merge-text').value, '已复制合并 prompt，可直接粘贴给 Agent'));
+$('dedupe-merge-download').addEventListener('click', () => { download('merge-prompt.md', $('dedupe-merge-text').value); toast('已下载 merge-prompt.md', 'ok'); });
+$('dedupe-merge-close').addEventListener('click', () => $('dedupe-merge-panel').classList.add('hidden'));
 $('dedupe-delete').addEventListener('click', async () => {
   const ids = [...document.querySelectorAll('.dedupe-check:checked')].map((x) => Number(x.value));
   if (!ids.length) return;
@@ -545,16 +587,118 @@ $('import-submit').addEventListener('click', async () => {
   finally { $('import-submit').disabled = false; }
 });
 
+// 点击源库行 / 查重项 → 进入编辑书源界面（step2 完整 86 字段编辑器）
+async function openEditor(id) {
+  try {
+    const data = await api('/api/library/' + id);
+    const item = data.item;
+    if (!item || !item.source) return toast('该记录缺少书源内容，无法编辑', 'err');
+    editingId = item.id;
+    state2.source = JSON.parse(JSON.stringify(item.source));
+    state2.collapsed.clear();
+    extractNotes = [];
+    closeModals();
+    renderFormFields();
+    syncJsonFromForm();
+    showView('step2');
+    $('s2-title').textContent = '编辑书源 · #' + item.id + ' ' + (item.name || '');
+    $('s2-desc').textContent = '直接修改源库中已有书源的规则；点右上角「保存到源库」或「一键提交校验」写回源库（规则变更会使成功时间失效）。';
+    $('s2-callout-text').innerHTML = '正在编辑源库 <strong>#' + item.id + '</strong> ' + esc(item.name) + '（' + esc(item.url) + '）'
+      + ' · ' + (item.successful ? '已校验成功' : esc(item.error_label || '未校验'))
+      + (item.group_name ? ' · 分组：' + esc(item.group_name) : '')
+      + '；改完点右上角提交，提交按钮已固定在页面最上方。';
+    loadSimilar(item.source, item.id).catch(() => {});
+  } catch (e) { toast('打开编辑失败：' + e.message, 'err'); }
+}
+function resetEditor() {
+  editingId = null;
+  state2.source = JSON.parse(JSON.stringify(EXAMPLE_SOURCE));
+  state2.collapsed.clear();
+  extractNotes = [];
+  renderFormFields();
+  syncJsonFromForm();
+  $('s2-title').textContent = '单条制作 · 预览与修改';
+  $('s2-desc').textContent = '检查草稿字段与规则，表单或 JSON 两种编辑方式实时同步。';
+  $('s2-callout-text').textContent = '已按 BookSource 契约展开全部 8 个分区、86 个字段；未填项留空，可直接补全。修改规则会使该源的「成功时间」失效。';
+  hideSimilar();
+}
+// 相似书源：并排对比当前输入与源库中所有相似书源
+const SIMILAR_REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似', same_host: '同域名' };
+function hideSimilar() {
+  similarState = { current: null, items: [], excludeId: 0 };
+  $('similar-card').classList.add('hidden');
+  $('similar-merge-panel').classList.add('hidden');
+}
+async function loadSimilar(source, excludeId) {
+  if (!source || !source.bookSourceUrl) { hideSimilar(); return; }
+  try {
+    const data = await api('/api/library/similar', { source, exclude_id: excludeId || 0, threshold: 0.6 });
+    similarState = { current: source, items: data.items || [], excludeId: excludeId || 0 };
+    renderSimilar();
+  } catch (e) { hideSimilar(); }
+}
+function renderSimilar() {
+  const items = similarState.items || [];
+  if (!items.length) { hideSimilar(); return; }
+  const cur = similarState.current || {};
+  const TYPE_ZH = { 0: '小说', 1: '音频', 2: '漫画', 3: '文件', 4: '视频' };
+  const curRules = { bookList: (cur.ruleSearch || {}).bookList, chapterList: (cur.ruleToc || {}).chapterList, content: (cur.ruleContent || {}).content };
+  const ruleLines = (r) => ['搜索: ' + (r.bookList || '—'), '目录: ' + (r.chapterList || '—'), '正文: ' + (r.content || '—')]
+    .map((t) => '<div class="cc-rule" title="' + esc(t) + '">' + esc(t) + '</div>').join('');
+  const curCard = '<div class="compare-card current">'
+    + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="tag info">当前输入</span><span class="tag">' + esc(TYPE_ZH[cur.bookSourceType] || ('类型' + cur.bookSourceType)) + '</span></div>'
+    + '<div class="cc-title" title="' + esc(cur.bookSourceName || '') + '">' + esc(cur.bookSourceName || '未命名草稿') + '</div>'
+    + '<div class="cc-url" title="' + esc(cur.bookSourceUrl || '') + '">' + esc(cur.bookSourceUrl || '') + '</div>'
+    + ruleLines(curRules) + '</div>';
+  const itemCards = items.map((x) => {
+    const reasons = (x.reasons || []).map((r) => '<span class="tag info">' + esc(SIMILAR_REASON_ZH[r] || r) + '</span>').join(' ');
+    return '<div class="compare-card">'
+      + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span class="tag">#' + x.id + '</span>'
+      + '<span class="tag ' + (x.successful ? 'ok' : 'warn') + '">' + esc(x.successful ? '已成功' : (x.error_label || '未校验')) + '</span>' + reasons + '</div>'
+      + '<div class="cc-title" title="' + esc(x.name) + '">' + esc(x.name) + '</div>'
+      + '<div class="cc-url" title="' + esc(x.url) + '">' + esc(x.url) + '</div>'
+      + '<div class="hint">' + esc(x.group_name || '未分组') + ' · ' + esc(x.type_label) + '</div>'
+      + ruleLines(x.rules || {})
+      + '<div class="cc-foot"><button class="btn sm" data-edit-id="' + x.id + '">编辑</button><button class="btn sm ghost" data-detail-id="' + x.id + '">详情</button></div></div>';
+  }).join('');
+  $('similar-summary').textContent = '源库中有 ' + items.length + ' 条相似书源，可与当前输入并排对比；点「编辑」可直接打开该源';
+  $('similar-list').innerHTML = curCard + itemCards;
+  $('similar-merge-panel').classList.add('hidden');
+  $('similar-card').classList.remove('hidden');
+  document.querySelectorAll('#similar-list [data-edit-id]').forEach((b) => b.addEventListener('click', () => openEditor(Number(b.dataset.editId))));
+  document.querySelectorAll('#similar-list [data-detail-id]').forEach((b) => b.addEventListener('click', () => openDetail(Number(b.dataset.detailId))));
+}
+$('similar-hide').addEventListener('click', () => $('similar-card').classList.add('hidden'));
+$('similar-merge').addEventListener('click', async () => {
+  const items = similarState.items || [];
+  if (!items.length) return toast('当前没有相似书源可合并', 'err');
+  try {
+    const reasons = [...new Set(items.flatMap((x) => x.reasons || []))];
+    const data = await api('/api/library/merge-prompt', { groups: [{ ids: items.map((x) => x.id), reasons, source: similarState.current }] });
+    $('similar-merge-text').value = data.prompt;
+    $('similar-merge-panel').classList.remove('hidden');
+    toast('✓ 已生成合并 prompt（当前输入 + ' + items.length + ' 条相似书源）', 'ok');
+  } catch (e) { toast('生成合并 prompt 失败：' + e.message, 'err'); }
+});
+$('similar-merge-copy').addEventListener('click', () => copyText($('similar-merge-text').value, '已复制合并 prompt，可直接粘贴给 Agent'));
+$('similar-merge-download').addEventListener('click', () => { download('merge-prompt.md', $('similar-merge-text').value); toast('已下载 merge-prompt.md', 'ok'); });
+
 // 视图导航与向导交互
 const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };
 function showView(v) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
-  $('crumb-title').textContent = VIEW_TITLES[v];
+  $('crumb-title').textContent = (v === 'step2' && editingId) ? ('编辑书源 #' + editingId) : VIEW_TITLES[v];
   closePopover();
   window.scrollTo({ top: 0 });
+  const sc = document.querySelector('.content');
+  if (sc) sc.scrollTop = 0;
 }
-document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view)));
+document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => {
+  if (b.dataset.view === 'step1') editingId = null;
+  showView(b.dataset.view);
+}));
+$('s2-back').addEventListener('click', () => { resetEditor(); showView('step1'); });
 document.querySelectorAll('#s1-modes button').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('#s1-modes button').forEach((v) => v.classList.toggle('active', v === b));
   ['url','html','source'].forEach((m) => $('s1-' + m).classList.toggle('hidden', m !== b.dataset.mode));
@@ -569,15 +713,20 @@ $('s1-submit').addEventListener('click', async () => {
   $('s1-submit').disabled = true;
   try {
     const data = await api('/api/extract', payload);
+    editingId = null;
     state2.source = data.source;
     state2.collapsed.clear();
     extractNotes = data.notes || [];
+    $('s2-title').textContent = '单条制作 · 预览与修改';
+    $('s2-desc').textContent = '检查草稿字段与规则，表单或 JSON 两种编辑方式实时同步。';
     $('s2-callout-text').textContent = extractNotes.length
       ? '提取说明：' + extractNotes.join('；') + '。已按 BookSource 契约展开全部 8 个分区、86 个字段；修改规则会使成功时间失效。'
       : '已按 BookSource 契约展开全部 8 个分区、86 个字段；修改规则会使成功时间失效。';
     renderFormFields();
+    syncJsonFromForm();
     if (data.s0 && data.s0.length) toast('S0 字段提示：' + data.s0.join('；'), 'err');
     showView('step2');
+    loadSimilar(data.source, 0).catch(() => {});
   } catch (e) { toast('提取失败：' + e.message, 'err'); }
   finally { $('s1-submit').disabled = false; }
 });
@@ -594,14 +743,44 @@ async function submitValidate() {
   try { source = currentSource(); } catch (e) { return toast(e.message, 'err'); }
   $('s2-submit').disabled = true;
   try {
-    const data = await api('/api/validate', { source, extractNotes, scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() });
+    const payload = { source, extractNotes, scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() };
+    if (editingId) payload.libraryId = editingId;
+    const data = await api('/api/validate', payload);
     step3 = { source, result: data.result, logMd: data.logMd, prompt: data.prompt };
     renderStep3();
+    if (data.library) {
+      await refreshLib();
+      toast('✓ 已写回源库 #' + data.library.id + (data.result.disposition === 'ENABLE' ? '' : '；未通过原因已计入分组'), data.result.disposition === 'ENABLE' ? 'ok' : '');
+    }
     showView('step3');
   } catch (e) { toast('校验失败：' + e.message, 'err'); }
   finally { $('s2-submit').disabled = false; }
 }
 $('s2-submit').addEventListener('click', submitValidate);
+$('s2-save').addEventListener('click', async () => {
+  let source;
+  try { source = currentSource(); } catch (e) { return toast(e.message, 'err'); }
+  $('s2-save').disabled = true;
+  try {
+    let data;
+    if (editingId) data = await api('/api/library/update', { id: editingId, source });
+    else {
+      data = await api('/api/library/import', { mode: 'source', source });
+      editingId = data.item.id;
+    }
+    const savedId = data.item ? data.item.id : editingId;
+    await refreshLib();
+    showView('step2');
+    $('s2-title').textContent = '编辑书源 · #' + savedId + ' ' + (source.bookSourceName || '');
+    $('crumb-title').textContent = '编辑书源 #' + savedId;
+    $('s2-callout-text').innerHTML = '已保存到源库 <strong>#' + savedId + '</strong> ' + esc(source.bookSourceName || '')
+      + (data.rules_changed === false ? '（规则未变化，成功时间保留）' : '（规则已变更，成功时间已失效，请重新校验）')
+      + '；可继续修改或点右上角「一键提交校验」。';
+    toast('✓ 已保存到源库 #' + savedId, 'ok');
+    loadSimilar(source, savedId).catch(() => {});
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+  finally { $('s2-save').disabled = false; }
+});
 $('s3-revalidate').addEventListener('click', submitValidate);
 $('s3-export').addEventListener('click', () => {
   if (!step3.source) return toast('请先完成校验', 'err');

@@ -19,6 +19,23 @@ const { assertNoPlaintextSecrets } = require('../mvp/src/prompt');
 
 const DEFAULT_DB = process.env.BOOKSOURCE_DB || path.join(__dirname, 'data', 'library.sqlite');
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** 校验不通过原因自动计入分组时的标签前缀；校验通过后自动清除，不影响用户自定义分组。 */
+const AUTO_FAIL_PREFIX = '未通过:';
+
+function splitGroups(name) {
+  return String(name || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+}
+function stripAutoFailTags(list) {
+  return list.filter((g) => !g.startsWith(AUTO_FAIL_PREFIX));
+}
+function mergeFailGroup(currentGroup, failGroup, ok) {
+  const base = stripAutoFailTags(splitGroups(currentGroup));
+  if (ok) return base.join(',');
+  if (!failGroup) return currentGroup || '';
+  const tag = AUTO_FAIL_PREFIX + String(failGroup).trim().slice(0, 40);
+  if (!base.includes(tag)) base.push(tag);
+  return base.join(',').slice(0, 160);
+}
 
 function identityKey(source) {
   return `${String(source?.bookSourceUrl || '').trim().toLowerCase()}|${source?.bookSourceType}`;
@@ -158,19 +175,58 @@ class LibraryStore {
     return this.list().filter((r) => set.has(r.id));
   }
 
-  recordValidation(id, result, { logMd = '', promptMd = '' } = {}) {
+  recordValidation(id, result, { logMd = '', promptMd = '', failGroup = '' } = {}) {
     const now = new Date().toISOString();
     const ok = isSuccess(result);
     assertSafeText(JSON.stringify(result));
+    const row = this.get(Number(id));
+    if (!row) return null;
+    // 校验不通过的原因计入分组（group_name 列自动标签 `未通过:原因`）；不污染 source_json 里的 bookSourceGroup，
+    // 导出到 KUreader 的 JSON 保持干净；下次校验通过会自动移除该标签。
+    const group = mergeFailGroup(row.group_name, failGroup, ok);
     this.db.prepare(`
       UPDATE book_sources SET last_checked_at=?,
         last_validated_at=?, last_validated_at_ms=?,
-        verdict=?, disposition=?, all_four_pass=?, report_json=?, log_md=?, prompt_md=?, updated_at=?
+        verdict=?, disposition=?, all_four_pass=?, report_json=?, log_md=?, prompt_md=?, updated_at=?,
+        group_name=?
       WHERE id=?
     `).run(now, ok ? now : null, ok ? Date.now() : null,
       String(result.verdict || 'unknown'), String(result.disposition || 'REVIEW'),
-      result.all_four_pass ? 1 : 0, JSON.stringify(result), String(logMd || ''), String(promptMd || ''), now, Number(id));
-    return this.get(id);
+      result.all_four_pass ? 1 : 0, JSON.stringify(result), String(logMd || ''), String(promptMd || ''), now,
+      group, Number(id));
+    return this.get(Number(id));
+  }
+
+  /** 编辑书源后保存回源库：规则变更会清除成功时间并标记 stale；保留已有自动失败分组标签。 */
+  updateSource(id, source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
+    const row = this.get(Number(id));
+    if (!row) throw new Error('记录不存在：' + id);
+    if (!source.bookSourceUrl) throw new Error('source.bookSourceUrl 缺失，无法计算 identity_key');
+    const key = identityKey(source);
+    if (key !== row.identity_key) {
+      const conflict = this.getByKey(key);
+      if (conflict && conflict.id !== row.id) {
+        throw Object.assign(new Error(`已存在相同站点地址与类型的书源 #${conflict.id}，无法保存为重复身份`), { status: 409 });
+      }
+    }
+    const json = JSON.stringify(source);
+    const hash = sourceHash(source);
+    const changed = hash !== row.source_hash;
+    const now = new Date().toISOString();
+    const autoTags = splitGroups(row.group_name).filter((g) => g.startsWith(AUTO_FAIL_PREFIX));
+    const group = [String(source.bookSourceGroup || '').trim(), ...autoTags].filter(Boolean).join(',').slice(0, 160);
+    this.db.prepare(`
+      UPDATE book_sources SET identity_key=?, name=?, url=?, type=?, group_name=?, source_json=?, source_hash=?, updated_at=?,
+        last_validated_at=CASE WHEN ? THEN NULL ELSE last_validated_at END,
+        last_validated_at_ms=CASE WHEN ? THEN NULL ELSE last_validated_at_ms END,
+        verdict=CASE WHEN ? THEN 'stale' ELSE verdict END,
+        disposition=CASE WHEN ? THEN 'REVIEW' ELSE disposition END
+      WHERE id=?
+    `).run(key, String(source.bookSourceName || ''), String(source.bookSourceUrl || ''), Number(source.bookSourceType ?? 0),
+      group, json, hash, now,
+      changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, Number(id));
+    return { ...this.get(Number(id)), rules_changed: changed };
   }
 
   /** 从历史校验报告回填元数据；不覆盖库中已有的更新时间与成功时间点。 */
@@ -245,4 +301,4 @@ class LibraryStore {
   }
 }
 
-module.exports = { LibraryStore, DEFAULT_DB, DAY_MS, identityKey, sourceHash, isSuccess };
+module.exports = { LibraryStore, DEFAULT_DB, DAY_MS, identityKey, sourceHash, isSuccess, AUTO_FAIL_PREFIX, mergeFailGroup };

@@ -43,3 +43,24 @@ test('保留已校验成功的源作为推荐保留项', () => {
   assert.equal(res.groups[0].keep_id, 11);
   assert.deepEqual(res.groups[0].recommended_delete_ids, [10]);
 });
+
+test('findSimilar：按同根 / 同规则 / 同域 / 名称相似找出库中相似书源', () => {
+  const { findSimilar } = require('../dedupe');
+  const items = [
+    base(1, '晋江文学城手机版', 'https://m.jjwxc.net/free'),
+    base(2, '晋江文学城（备用）', 'https://m.jjwxc.net/free#alt'),
+    base(3, '起点中文网（手机版）', 'https://m.qidian.com/'),
+    base(4, '无关站点', 'https://other.example.org/x'),
+  ];
+  const input = { name: '晋江文学城手机版', url: 'https://m.jjwxc.net/free', type: 0 };
+  const hits = findSimilar(input, items, { threshold: 0.6 });
+  assert.ok(hits.length >= 2);
+  assert.equal(hits[0].item.id, 1);
+  assert.ok(hits[0].reasons.includes('exact_root'));
+  const ids = hits.map((h) => h.item.id);
+  assert.ok(ids.includes(2));
+  assert.ok(!ids.includes(4));
+  // 仅同域名也能命中（同站点不同路径）
+  const hostHits = findSimilar({ name: 'x', url: 'https://m.jjwxc.net/other', type: 0 }, items, { threshold: 0.6 });
+  assert.ok(hostHits.some((h) => h.item.id === 1 && (h.reasons.includes('same_host') || h.reasons.includes('similar_url'))));
+});

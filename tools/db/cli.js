@@ -48,7 +48,8 @@ async function validateOne(store, row, timeoutMs) {
     : await checkSource(row.source, { timeoutMs });
   const logMd = makeLogMd(row.source, result, row.notes ? [row.notes] : []);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: row.notes ? [row.notes] : [] });
-  const updated = store.recordValidation(row.id, result, { logMd, promptMd });
+  const failGroup = (Array.isArray(result.kuyue_groups) && result.kuyue_groups.find(Boolean)) || result.error_kind || result.verdict || '';
+  const updated = store.recordValidation(row.id, result, { logMd, promptMd, failGroup });
   return { id: row.id, name: row.name, verdict: updated.verdict, disposition: updated.disposition,
     all_four_pass: updated.all_four_pass, last_validated_at: updated.last_validated_at };
 }
