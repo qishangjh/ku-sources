@@ -13,6 +13,7 @@
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
 | **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志 |
+| **本地源库（只存不导出）** | SQLite 小库 `tools/db/data/library.sqlite` 存放已抓取/上传的源；默认不写 `sources/*.json`，用户按需多选导出、校验全部、校验三天内未校验成功的、导出已校验成功；**校验成功自动记录当前时间点** |
 
 **安全边界**：所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘。
 
@@ -26,9 +27,22 @@ npm start
 # 浏览器打开 http://127.0.0.1:8765
 ```
 
-按 ① 输入 → ② 预览/修改 → ③ 日志/求助 走完即可；可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验。
+- **① 输入 → ② 预览/修改 → ③ 日志/求助**：单条即时流程，可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验。
+- **④ 源库**：抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。
 
-### 方式二：命令行（单条 MVP）
+### 方式二：源库命令行
+
+```bash
+node tools/db/cli.js import --url https://m.jjwxc.net/free   # 抓取入库（不导出）
+node tools/db/cli.js stats                                   # 总数 / 成功 / 三天内未成功
+node tools/db/cli.js list --scope due --days 3               # 待校验队列
+node tools/db/cli.js validate --scope all                    # 校验全部
+node tools/db/cli.js validate --scope due                    # 校验三天内未校验成功的
+node tools/db/cli.js export --scope selected --ids 1,2 --out selected.json
+node tools/db/cli.js export --scope successful --out ok.json
+```
+
+### 方式三：单条 MVP 命令行
 
 ```bash
 cd tools/mvp
@@ -61,14 +75,15 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/web && npm test)
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)
 ```
 
 ## 目录结构（工具主线）
 
 ```
 tools/
-  web/                  3 步向导 Web 服务与前端（server.js / public/ / test/）
+  web/                  3 步向导 + 源库管理 Web 服务与前端（server.js / public/ / test/）
+  db/                   本地 SQLite 源库（store.js / cli.js / data/library.sqlite，gitignore）
   mvp/                  单条执行引擎（CLI、提取、规则求值、沙箱、日志、prompt）
     src/
       cli.js            CLI 入口

@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * 抓取源库 CLI（默认只存不导出，除非显式 export）。
+ *   node tools/db/cli.js import --url <URL> | --source <file.json>
+ *   node tools/db/cli.js list [--scope all|successful|due] [--days 3]
+ *   node tools/db/cli.js stats [--days 3]
+ *   node tools/db/cli.js validate --scope all|due|selected [--ids 1,2]
+ *   node tools/db/cli.js export --scope selected|successful [--ids 1,2] [--out file.json]
+ *   node tools/db/cli.js delete --ids 1,2
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { LibraryStore } = require('./store');
+const { extractFromInput } = require('../mvp/src/extract');
+const { checkSource, validateS0 } = require('../mvp/src/check');
+const { buildPrompt } = require('../mvp/src/prompt');
+const { makeLogMd } = require('../mvp/src/log');
+
+function arg(name, def = '') {
+  const i = process.argv.indexOf('--' + name);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
+}
+function idsArg() {
+  return String(arg('ids', '')).split(',').map((x) => Number(x.trim())).filter(Number.isInteger);
+}
+function brief(row) {
+  return {
+    id: row.id, name: row.name, url: row.url, type: row.type,
+    disposition: row.disposition, verdict: row.verdict,
+    last_checked_at: row.last_checked_at, last_validated_at: row.last_validated_at,
+    notes: row.notes, template: row.template,
+  };
+}
+
+async function validateOne(store, row, timeoutMs) {
+  const s0 = validateS0(row.source);
+  const result = s0.length
+    ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
+        stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
+        evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
+    : await checkSource(row.source, { timeoutMs });
+  const logMd = makeLogMd(row.source, result, row.notes ? [row.notes] : []);
+  const promptMd = buildPrompt({ source: row.source, result, extractNotes: row.notes ? [row.notes] : [] });
+  const updated = store.recordValidation(row.id, result, { logMd, promptMd });
+  return { id: row.id, name: row.name, verdict: updated.verdict, disposition: updated.disposition,
+    all_four_pass: updated.all_four_pass, last_validated_at: updated.last_validated_at };
+}
+
+async function main() {
+  const cmd = process.argv[2] || 'stats';
+  const store = new LibraryStore();
+  try {
+    if (cmd === 'import') {
+      const url = arg('url');
+      const sourceFile = arg('source');
+      let source, notes = [], template = '', origin = 'cli';
+      if (sourceFile) {
+        const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf-8'));
+        source = Array.isArray(parsed) ? parsed[0] : parsed;
+        origin = 'upload';
+      } else if (url) {
+        const info = await extractFromInput({ url, useTemplate: arg('template', 'auto') !== 'off' });
+        source = info.draft;
+        notes = info.notes;
+        template = info.template || 'generic';
+        origin = 'url';
+      } else {
+        throw new Error('用法：import --url <URL> | --source <单条书源.json>');
+      }
+      const saved = store.upsert({ source, origin, notes, template });
+      console.log(JSON.stringify({ action: 'imported', ...brief(saved), rules_changed: saved.rules_changed }, null, 2));
+      return 0;
+    }
+    if (cmd === 'list' || cmd === 'stats') {
+      const days = Number(arg('days', 3));
+      const scope = arg('scope', 'all');
+      if (cmd === 'stats') console.log(JSON.stringify(store.stats(days), null, 2));
+      else console.log(JSON.stringify(store.list({ scope, days }).map(brief), null, 2));
+      return 0;
+    }
+    if (cmd === 'validate') {
+      const scope = arg('scope', 'all');
+      const days = Number(arg('days', 3));
+      let rows = scope === 'due' ? store.selectDue(days)
+        : scope === 'selected' ? store.selectByIds(idsArg())
+          : store.list();
+      if (!rows.length) { console.log(JSON.stringify({ scope, total: 0, results: [] }, null, 2)); return 0; }
+      const timeoutMs = Number(arg('timeout', 10000));
+      const results = [];
+      for (const row of rows) {
+        try {
+          results.push(await validateOne(store, row, timeoutMs));
+        } catch (e) {
+          results.push({ id: row.id, name: row.name, error: String(e.message || e) });
+        }
+      }
+      console.log(JSON.stringify({ scope, total: rows.length,
+        successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
+        results }, null, 2));
+      return 0;
+    }
+    if (cmd === 'export') {
+      const scope = arg('scope', 'selected');
+      const items = scope === 'successful' ? store.selectSuccessful() : store.selectByIds(idsArg());
+      const out = store.exportJson(items);
+      const outFile = arg('out');
+      const text = JSON.stringify(out, null, 2) + '\n';
+      if (outFile) {
+        fs.mkdirSync(path.dirname(path.resolve(outFile)), { recursive: true });
+        fs.writeFileSync(outFile, text, 'utf-8');
+        console.log(JSON.stringify({ exported: out.length, scope, out: outFile }, null, 2));
+      } else {
+        process.stdout.write(text);
+      }
+      return 0;
+    }
+    if (cmd === 'delete') {
+      const count = store.delete(idsArg());
+      console.log(JSON.stringify({ deleted: count }, null, 2));
+      return 0;
+    }
+    throw new Error(`未知命令：${cmd}`);
+  } finally { store.close(); }
+}
+
+main().catch((e) => { console.error('错误：' + e.message); process.exit(2); });

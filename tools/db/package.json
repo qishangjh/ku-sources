@@ -1,0 +1,9 @@
+{
+  "name": "booksource-library-db",
+  "version": "1.0.0",
+  "private": true,
+  "description": "书源抓取工具专用本地 SQLite 源库",
+  "scripts": {
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+  }
+}

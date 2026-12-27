@@ -1,0 +1,206 @@
+'use strict';
+/**
+ * 书源抓取工具专用本地小数据库（SQLite，Node 22+ 内置 node:sqlite，零额外依赖）。
+ * 默认只存不导出：抓取/上传的源入库后不会自动写 sources/*.json，
+ * 只有用户显式选择并调用 export 才产出 JSON。
+ *
+ * 表 book_sources 关键字段：
+ *   identity_key         bookSourceUrl|bookSourceType（保留 #/## 后缀）
+ *   source_json          完整书源 JSON（入库前脱敏断言）
+ *   last_checked_at      最近一次校验时间（无论成败）
+ *   last_validated_at    最近一次「校验成功」时间点（成功时自动写入当前时间）
+ *   last_validated_at_ms 同上毫秒时间戳，用于「三天内未校验成功」筛选
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+const { assertNoPlaintextSecrets } = require('../mvp/src/prompt');
+
+const DEFAULT_DB = process.env.BOOKSOURCE_DB || path.join(__dirname, 'data', 'library.sqlite');
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function identityKey(source) {
+  return `${String(source?.bookSourceUrl || '').trim().toLowerCase()}|${source?.bookSourceType}`;
+}
+
+function sourceHash(source) {
+  return crypto.createHash('sha256').update(JSON.stringify(source)).digest('hex').slice(0, 16);
+}
+
+function isSuccess(result) {
+  return Boolean(result && result.verdict === 'valid' && result.disposition === 'ENABLE');
+}
+
+function assertSafeText(text) {
+  assertNoPlaintextSecrets(String(text ?? ''));
+  return String(text ?? '');
+}
+
+class LibraryStore {
+  constructor(dbPath = DEFAULT_DB) {
+    this.dbPath = dbPath;
+    if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS book_sources (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        identity_key TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL DEFAULT '',
+        url TEXT NOT NULL DEFAULT '',
+        type INTEGER NOT NULL DEFAULT 0,
+        group_name TEXT NOT NULL DEFAULT '',
+        source_json TEXT NOT NULL,
+        source_hash TEXT NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'web',
+        notes TEXT NOT NULL DEFAULT '',
+        template TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_checked_at TEXT,
+        last_validated_at TEXT,
+        last_validated_at_ms INTEGER,
+        verdict TEXT,
+        disposition TEXT,
+        all_four_pass INTEGER,
+        report_json TEXT,
+        log_md TEXT,
+        prompt_md TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_bs_validated ON book_sources(last_validated_at_ms);
+      CREATE INDEX IF NOT EXISTS idx_bs_disposition ON book_sources(disposition);
+    `);
+  }
+
+  close() { this.db.close(); }
+
+  upsert({ source, origin = 'web', notes = '', template = '' }) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
+    const key = identityKey(source);
+    if (!source.bookSourceUrl) throw new Error('source.bookSourceUrl 缺失，无法计算 identity_key');
+    const json = assertSafeText(JSON.stringify(source));
+    const hash = sourceHash(source);
+    const now = new Date().toISOString();
+    const safeNotes = assertSafeText(Array.isArray(notes) ? notes.join('；') : notes);
+    const safeTpl = assertSafeText(template);
+    const existing = this.getByKey(key);
+    if (existing) {
+      const changed = existing.source_hash !== hash;
+      this.db.prepare(`
+        UPDATE book_sources SET name=?, url=?, type=?, group_name=?, source_json=?, source_hash=?,
+          origin=?, notes=?, template=?, updated_at=?,
+          last_validated_at=CASE WHEN ? THEN NULL ELSE last_validated_at END,
+          last_validated_at_ms=CASE WHEN ? THEN NULL ELSE last_validated_at_ms END,
+          verdict=CASE WHEN ? THEN 'stale' ELSE verdict END,
+          disposition=CASE WHEN ? THEN 'REVIEW' ELSE disposition END
+        WHERE identity_key=?
+      `).run(
+        String(source.bookSourceName || ''), String(source.bookSourceUrl || ''), Number(source.bookSourceType ?? 0),
+        String(source.bookSourceGroup || ''), json, hash, String(origin), safeNotes, safeTpl, now,
+        changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, key
+      );
+      return { ...this.getByKey(key), updated: true, rules_changed: changed };
+    }
+    this.db.prepare(`
+      INSERT INTO book_sources (identity_key, name, url, type, group_name, source_json, source_hash,
+        origin, notes, template, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(key, String(source.bookSourceName || ''), String(source.bookSourceUrl || ''),
+      Number(source.bookSourceType ?? 0), String(source.bookSourceGroup || ''), json, hash,
+      String(origin), safeNotes, safeTpl, now, now);
+    return { ...this.getByKey(key), updated: false, rules_changed: false };
+  }
+
+  rowToItem(row) {
+    if (!row) return null;
+    const { source_json, report_json, log_md, prompt_md, ...rest } = row;
+    return {
+      ...rest,
+      source: JSON.parse(source_json),
+      result: report_json ? JSON.parse(report_json) : null,
+      log_md: log_md || '',
+      prompt_md: prompt_md || '',
+      all_four_pass: row.all_four_pass === null ? null : Boolean(row.all_four_pass),
+    };
+  }
+
+  get(id) {
+    return this.rowToItem(this.db.prepare('SELECT * FROM book_sources WHERE id=?').get(Number(id)));
+  }
+
+  getByKey(key) {
+    return this.rowToItem(this.db.prepare('SELECT * FROM book_sources WHERE identity_key=?').get(String(key)));
+  }
+
+  list({ search = '', scope = 'all', days = 3 } = {}) {
+    let rows = this.db.prepare('SELECT * FROM book_sources ORDER BY updated_at DESC, id DESC').all().map((r) => this.rowToItem(r));
+    if (search) {
+      const q = String(search).toLowerCase();
+      rows = rows.filter((r) => [r.name, r.url, r.identity_key, r.group_name].some((v) => String(v || '').toLowerCase().includes(q)));
+    }
+    if (scope === 'successful') rows = rows.filter((r) => r.last_validated_at_ms !== null && r.disposition === 'ENABLE' && r.verdict === 'valid');
+    if (scope === 'due') rows = rows.filter((r) => this.isDue(r, days));
+    return rows;
+  }
+
+  isDue(item, days = 3) {
+    const cutoff = Date.now() - Number(days) * DAY_MS;
+    return item.last_validated_at_ms === null || item.last_validated_at_ms < cutoff;
+  }
+
+  selectDue(days = 3) { return this.list({ scope: 'due', days }); }
+  selectSuccessful() { return this.list({ scope: 'successful' }); }
+
+  selectByIds(ids) {
+    const set = new Set((ids || []).map(Number).filter(Number.isInteger));
+    return this.list().filter((r) => set.has(r.id));
+  }
+
+  recordValidation(id, result, { logMd = '', promptMd = '' } = {}) {
+    const now = new Date().toISOString();
+    const ok = isSuccess(result);
+    assertSafeText(JSON.stringify(result));
+    this.db.prepare(`
+      UPDATE book_sources SET last_checked_at=?,
+        last_validated_at=?, last_validated_at_ms=?,
+        verdict=?, disposition=?, all_four_pass=?, report_json=?, log_md=?, prompt_md=?, updated_at=?
+      WHERE id=?
+    `).run(now, ok ? now : null, ok ? Date.now() : null,
+      String(result.verdict || 'unknown'), String(result.disposition || 'REVIEW'),
+      result.all_four_pass ? 1 : 0, JSON.stringify(result), String(logMd || ''), String(promptMd || ''), now, Number(id));
+    return this.get(id);
+  }
+
+  delete(ids) {
+    const set = (ids || []).map(Number).filter(Number.isInteger);
+    if (!set.length) return 0;
+    const stmt = this.db.prepare('DELETE FROM book_sources WHERE id=?');
+    let count = 0;
+    for (const id of set) count += stmt.run(id).changes;
+    return count;
+  }
+
+  exportJson(items) {
+    const out = (items || []).map((r) => (typeof r === 'number' ? this.get(r)?.source : r.source || r));
+    const clean = out.filter(Boolean);
+    assertSafeText(JSON.stringify(clean));
+    return clean;
+  }
+
+  stats(days = 3) {
+    const rows = this.list();
+    const successful = rows.filter((r) => r.last_validated_at_ms !== null && r.disposition === 'ENABLE' && r.verdict === 'valid');
+    const due = rows.filter((r) => this.isDue(r, days));
+    const lastChecked = rows.map((r) => r.last_checked_at).filter(Boolean).sort().pop() || null;
+    return {
+      total: rows.length,
+      successful: successful.length,
+      due_not_successful_within_days: due.length,
+      days,
+      last_checked_at: lastChecked,
+      db_path: this.dbPath,
+    };
+  }
+}
+
+module.exports = { LibraryStore, DEFAULT_DB, DAY_MS, identityKey, sourceHash, isSuccess };

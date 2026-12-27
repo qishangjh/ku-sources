@@ -14,8 +14,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
-const { checkSource, validateS0, redactUrl } = require('../mvp/src/check');
+const { checkSource, validateS0 } = require('../mvp/src/check');
 const { buildPrompt, assertNoPlaintextSecrets } = require('../mvp/src/prompt');
+const { makeLogMd } = require('../mvp/src/log');
+const { LibraryStore } = require('../db/store');
 
 const WEB_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -52,30 +54,6 @@ async function readJson(req) {
   return doc;
 }
 
-function makeLogMd(source, result, notes = []) {
-  const sm = result.stage_matrix || {};
-  return [
-    '# 单条书源校验日志',
-    '',
-    `- 书源：${source.bookSourceName || '<未命名>'} | ${redactUrl(source.bookSourceUrl || '')}`,
-    `- 时间：${result.checked_at} ｜ 耗时：${result.duration_ms}ms`,
-    `- 结论：${result.verdict} / ${result.disposition} ｜ all_four_pass=${result.all_four_pass}`,
-    `- 酷阅诊断分组：${(result.kuyue_groups || []).join('、') || '无'}（仅诊断，不自动禁用）`,
-    notes.length ? `- 网页提取说明：${notes.join('；')}` : '',
-    '',
-    '## 逐环节日志',
-    ...(result.log || []).map((x) => `- [${x.at}] ${x.phase}: ${x.message}`),
-    '',
-    '## 五列矩阵',
-    '| 环节 | 状态 | error_kind | 耗时(ms) | 原因 |',
-    '|---|---|---|---:|---|',
-    ...['search', 'discovery', 'info', 'toc', 'content'].map((k) => {
-      const c = sm[k] || {};
-      return `| ${k} | ${c.status || '-'} | ${c.error_kind || '-'} | ${c.latency_ms || 0} | ${c.reason || '-'} |`;
-    }),
-  ].filter((x) => x !== '').join('\n') + '\n';
-}
-
 function runEvidenceCli(args) {
   return new Promise((resolve) => {
     const python = process.env.PYTHON || 'python';
@@ -101,11 +79,47 @@ function serveStatic(res, name) {
   });
 }
 
-async function handle(req, res) {
+function briefItem(row) {
+  return {
+    id: row.id, name: row.name, url: row.url, type: row.type, group_name: row.group_name,
+    identity_key: row.identity_key, origin: row.origin, notes: row.notes, template: row.template,
+    created_at: row.created_at, updated_at: row.updated_at,
+    last_checked_at: row.last_checked_at, last_validated_at: row.last_validated_at,
+    verdict: row.verdict, disposition: row.disposition, all_four_pass: row.all_four_pass,
+  };
+}
+
+async function validateLibraryRow(store, row, timeoutMs) {
+  const s0 = validateS0(row.source);
+  const result = s0.length
+    ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
+        stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [],
+        log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
+        evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
+    : await checkSource(row.source, { timeoutMs });
+  const notes = row.notes ? [row.notes] : [];
+  const logMd = makeLogMd(row.source, result, notes);
+  const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
+  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd }));
+}
+
+async function handle(req, res, store) {
   const url = new URL(req.url, 'http://127.0.0.1');
   const pathname = url.pathname;
   if (req.method === 'GET') {
     if (pathname === '/' || pathname === '/index.html') return serveStatic(res, 'index.html');
+    if (pathname === '/api/library' || pathname === '/api/library/stats') {
+      const days = Math.max(1, Number(url.searchParams.get('days')) || 3);
+      const scope = url.searchParams.get('scope') || 'all';
+      const search = url.searchParams.get('search') || '';
+      if (pathname.endsWith('/stats')) return sendJson(res, 200, { code: 0, stats: store.stats(days) });
+      return sendJson(res, 200, { code: 0, items: store.list({ scope, days, search }).map(briefItem), stats: store.stats(days) });
+    }
+    const m = pathname.match(/^\/api\/library\/(\d+)$/);
+    if (m) {
+      const item = store.get(Number(m[1]));
+      return item ? sendJson(res, 200, { code: 0, item }) : sendJson(res, 404, { code: 404, message: '记录不存在' });
+    }
     if (pathname.startsWith('/') && !pathname.includes('..')) return serveStatic(res, pathname.slice(1));
     return sendJson(res, 404, { code: 404, message: 'Not found' });
   }
@@ -194,6 +208,66 @@ async function handle(req, res) {
       return sendJson(res, out.code === 0 ? 200 : 400, { code: out.code === 0 ? 0 : 400, data: out.code === 0 ? JSON.parse(out.stdout) : null, message: out.stderr.trim() });
     }
 
+    // ---- 抓取源库（默认只存不导出） ----
+    if (pathname === '/api/library/import') {
+      const mode = String(body.mode || 'url');
+      let source, notes = [], template = '', origin = 'web';
+      if (mode === 'source') {
+        const parsed = typeof body.source === 'string' ? JSON.parse(body.source) : body.source;
+        if (Array.isArray(parsed)) {
+          if (parsed.length !== 1) throw Object.assign(new Error(`一次只支持单条书源，收到 ${parsed.length} 条`), { status: 400 });
+          source = parsed[0];
+        } else source = parsed;
+        if (!source || typeof source !== 'object') throw Object.assign(new Error('书源必须是 JSON 对象'), { status: 400 });
+        origin = 'upload';
+      } else if (mode === 'url' || mode === 'html') {
+        const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
+        source = info.draft;
+        notes = info.notes || [];
+        template = info.template || 'generic';
+        origin = mode;
+      } else {
+        throw Object.assign(new Error('mode 仅支持 url / html / source'), { status: 400 });
+      }
+      const saved = store.upsert({ source, origin, notes, template });
+      return sendJson(res, 200, { code: 0, item: briefItem(saved), stats: store.stats() });
+    }
+
+    if (pathname === '/api/library/validate') {
+      if (validating) return sendJson(res, 409, { code: 409, message: '已有校验任务进行中，请稍候' });
+      const scope = String(body.scope || 'all');
+      const days = Math.max(1, Number(body.days) || 3);
+      const rows = scope === 'due' ? store.selectDue(days)
+        : scope === 'selected' ? store.selectByIds(body.ids || [])
+          : store.list();
+      validating = true;
+      try {
+        const results = [];
+        for (const row of rows) {
+          try {
+            results.push(await validateLibraryRow(store, row, Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000))));
+          } catch (e) {
+            results.push({ id: row.id, name: row.name, error: String(e.message || e).slice(0, 160) });
+          }
+        }
+        return sendJson(res, 200, { code: 0, scope, total: rows.length,
+          successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
+          results, stats: store.stats(days) });
+      } finally { validating = false; }
+    }
+
+    if (pathname === '/api/library/export') {
+      const scope = String(body.scope || 'selected');
+      const items = scope === 'successful' ? store.selectSuccessful() : store.selectByIds(body.ids || []);
+      const exported = store.exportJson(items);
+      return sendJson(res, 200, { code: 0, scope, count: exported.length, items: exported });
+    }
+
+    if (pathname === '/api/library/delete') {
+      const deleted = store.delete(body.ids || []);
+      return sendJson(res, 200, { code: 0, deleted, stats: store.stats() });
+    }
+
     return sendJson(res, 404, { code: 404, message: 'Not found' });
   } catch (e) {
     const status = e.status || (e instanceof SyntaxError ? 400 : 500);
@@ -202,9 +276,9 @@ async function handle(req, res) {
   }
 }
 
-function createServer() {
+function createServer(store = new LibraryStore()) {
   return http.createServer((req, res) => {
-    handle(req, res).catch((e) => sendJson(res, 500, { code: 500, message: e.message }));
+    handle(req, res, store).catch((e) => sendJson(res, 500, { code: 500, message: e.message }));
   });
 }
 

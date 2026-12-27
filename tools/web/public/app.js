@@ -1,18 +1,20 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 let state = { source: null, notes: [], result: null, logMd: '', prompt: '' };
+let libState = { items: [], selected: new Set() };
 
 function showStep(step) {
-  for (let i = 1; i <= 3; i++) {
+  for (let i = 1; i <= 4; i++) {
     $(`panel-${i}`).classList.toggle('hidden', i !== step);
     const btn = document.querySelector(`.step[data-step="${i}"]`);
     if (btn) btn.classList.toggle('active', i === step);
   }
+  if (step === 4) refreshLib();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 document.querySelectorAll('.step').forEach((btn) => btn.addEventListener('click', () => {
   const s = Number(btn.dataset.step);
-  if (s === 1 || (s === 2 && state.source) || (s === 3 && state.result)) showStep(s);
+  if (s === 1 || s === 4 || (s === 2 && state.source) || (s === 3 && state.result)) showStep(s);
 }));
 
 function setStatus(id, text, kind = '') {
@@ -232,3 +234,131 @@ $('btn-evidence').addEventListener('click', async () => {
   } catch (e) { setStatus('status-evidence', e.message, 'err'); }
   finally { $('btn-evidence').disabled = false; }
 });
+
+// ===== 源库：只入库不导出，按需多选导出 / 批量校验 =====
+function get(pathname) {
+  return fetch(pathname).then(async (r) => {
+    const data = await r.json();
+    if (!r.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || `HTTP ${r.status}`);
+    return data;
+  });
+}
+function fmtTime(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '-'; }
+
+async function refreshLib() {
+  try {
+    const data = await get('/api/library');
+    libState.items = data.items || [];
+    const st = data.stats || {};
+    $('lib-stats').innerHTML = `<strong>源库统计：</strong>共 ${st.total || 0} 条 ｜ 已校验成功 ${st.successful || 0} 条 ｜ 三天内未校验成功 ${st.due_not_successful_within_days || 0} 条 ｜ 最近校验 ${fmtTime(st.last_checked_at)} ｜ 数据库仅本机保存，不自动导出`;
+    renderLibTable();
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+}
+
+function renderLibTable() {
+  const validIds = new Set(libState.items.map((x) => x.id));
+  libState.selected = new Set([...libState.selected].filter((id) => validIds.has(id)));
+  const rows = libState.items.map((r) => {
+    const badge = r.disposition === 'ENABLE' && r.verdict === 'valid' ? 'ENABLE ✓'
+      : r.disposition === 'QUARANTINE' ? 'QUARANTINE'
+        : r.disposition === 'stale' ? '规则已变更'
+          : (r.disposition || '未校验');
+    return `<tr>
+      <td><input type="checkbox" class="lib-row-check" value="${r.id}" ${libState.selected.has(r.id) ? 'checked' : ''}></td>
+      <td>${r.id}</td>
+      <td>${escapeHtml(r.name)}</td>
+      <td>${escapeHtml(r.url)}</td>
+      <td>${escapeHtml(r.origin)}${r.template && r.template !== 'generic' ? ' · ' + escapeHtml(r.template) : ''}</td>
+      <td>${escapeHtml(badge)}</td>
+      <td>${fmtTime(r.last_checked_at)}</td>
+      <td>${fmtTime(r.last_validated_at)}</td>
+      <td><button data-detail="${r.id}">详情</button></td>
+    </tr>`;
+  }).join('');
+  document.querySelector('#lib-table tbody').innerHTML = rows || '<tr><td colspan="9">源库为空，先在上方抓取或粘贴单条书源入库</td></tr>';
+  document.querySelectorAll('.lib-row-check').forEach((box) => box.addEventListener('change', () => {
+    const id = Number(box.value);
+    if (box.checked) libState.selected.add(id); else libState.selected.delete(id);
+  }));
+  document.querySelectorAll('[data-detail]').forEach((btn) => btn.addEventListener('click', () => showLibDetail(Number(btn.dataset.detail))));
+  $('lib-check-all').checked = libState.items.length > 0 && libState.selected.size === libState.items.length;
+}
+
+async function showLibDetail(id) {
+  try {
+    const { item } = await get('/api/library/' + id);
+    const text = item.log_md ? item.log_md + '\n\n--- 书源 JSON ---\n' + JSON.stringify(item.source, null, 2)
+      : JSON.stringify(item.source, null, 2);
+    $('lib-detail-text').textContent = text;
+    $('lib-detail').classList.remove('hidden');
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+}
+
+document.querySelectorAll('input[name="lib-mode"]').forEach((radio) => radio.addEventListener('change', () => {
+  const mode = radio.value;
+  ['url', 'html', 'source'].forEach((m) => $(`lib-input-${m}`).classList.toggle('hidden', m !== mode));
+}));
+
+$('lib-btn-import').addEventListener('click', async () => {
+  const mode = document.querySelector('input[name="lib-mode"]:checked').value;
+  const payload = { mode };
+  if (mode === 'url') payload.url = $('lib-url').value.trim();
+  else if (mode === 'html') payload.html = $('lib-html').value.trim();
+  else payload.source = $('lib-source').value.trim();
+  if (!payload[mode]) return setStatus('lib-status', '请先填写输入内容', 'err');
+  $('lib-btn-import').disabled = true;
+  setStatus('lib-status', '抓取入库中…');
+  try {
+    const data = await api('/api/library/import', payload);
+    libState.selected.add(data.item.id);
+    setStatus('lib-status', `✓ 已入库 #${data.item.id} ${data.item.name}（未导出）`, 'ok');
+    await refreshLib();
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+  finally { $('lib-btn-import').disabled = false; }
+});
+
+async function libValidate(scope) {
+  if (scope === 'selected' && !libState.selected.size) return setStatus('lib-status', '请先勾选要校验的源', 'err');
+  $('lib-btn-validate-all').disabled = $('lib-btn-validate-due').disabled = true;
+  setStatus('lib-status', '批量校验中（礼貌限频，可能需数分钟）…');
+  try {
+    const data = await api('/api/library/validate', { scope, ids: [...libState.selected], days: 3 });
+    setStatus('lib-status', `✓ 校验 ${data.total} 条，成功 ${data.successful} 条（成功时间已自动记录）`, 'ok');
+    await refreshLib();
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+  finally { $('lib-btn-validate-all').disabled = $('lib-btn-validate-due').disabled = false; }
+}
+$('lib-btn-validate-all').addEventListener('click', () => libValidate('all'));
+$('lib-btn-validate-due').addEventListener('click', () => libValidate('due'));
+
+async function libExport(scope) {
+  if (scope === 'selected' && !libState.selected.size) return setStatus('lib-status', '请先勾选要导出的源', 'err');
+  try {
+    const data = await api('/api/library/export', { scope, ids: [...libState.selected] });
+    const name = 'sources-' + scope + '-' + new Date().toISOString().slice(0, 10) + '.json';
+    download(name, JSON.stringify(data.items, null, 2) + '\n');
+    setStatus('lib-status', `✓ 已导出 ${data.count} 条（${name}）`, 'ok');
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+}
+$('lib-btn-export-selected').addEventListener('click', () => libExport('selected'));
+$('lib-btn-export-success').addEventListener('click', () => libExport('successful'));
+$('lib-btn-select-all').addEventListener('click', () => {
+  libState.selected = new Set(libState.items.map((x) => x.id));
+  renderLibTable();
+});
+$('lib-btn-clear-sel').addEventListener('click', () => { libState.selected.clear(); renderLibTable(); });
+$('lib-check-all').addEventListener('change', (e) => {
+  libState.selected = e.target.checked ? new Set(libState.items.map((x) => x.id)) : new Set();
+  renderLibTable();
+});
+$('lib-btn-delete').addEventListener('click', async () => {
+  if (!libState.selected.size) return setStatus('lib-status', '请先勾选要删除的源', 'err');
+  if (!window.confirm(`确定从源库删除选中的 ${libState.selected.size} 条？不会改动 sources/*.json`)) return;
+  try {
+    const data = await api('/api/library/delete', { ids: [...libState.selected] });
+    libState.selected.clear();
+    setStatus('lib-status', `✓ 已删除 ${data.deleted} 条`, 'ok');
+    await refreshLib();
+  } catch (e) { setStatus('lib-status', e.message, 'err'); }
+});
+$('lib-btn-refresh').addEventListener('click', refreshLib);

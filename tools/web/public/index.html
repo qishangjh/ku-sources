@@ -16,6 +16,7 @@
       <button class="step active" data-step="1">① 输入</button>
       <button class="step" data-step="2">② 预览 / 修改</button>
       <button class="step" data-step="3">③ 日志 / 求助</button>
+      <button class="step" data-step="4">④ 源库</button>
     </nav>
   </header>
   <div class="privacy">脱敏提醒：请勿在本工具填入个人 Cookie、登录态、GitHub PAT 或付费账号信息；输出自动脱敏，不自动禁用任何书源。</div>
@@ -138,6 +139,56 @@
         <button id="btn-back-2">← 返回修改</button>
         <button id="btn-revalidate">重新校验</button>
         <button id="btn-export">导出单条 JSON</button>
+      </div>
+    </section>
+
+    <!-- Step 4 / 源库 -->
+    <section class="panel hidden" id="panel-4">
+      <h2>源库 · 抓取后只入库，不导出</h2>
+      <div id="lib-stats" class="notes"></div>
+      <div class="modes" id="lib-modes">
+        <label><input type="radio" name="lib-mode" value="url" checked> 网页 URL</label>
+        <label><input type="radio" name="lib-mode" value="html"> 粘贴 HTML</label>
+        <label><input type="radio" name="lib-mode" value="source"> 粘贴单条书源 JSON</label>
+      </div>
+      <div id="lib-input-url" class="field">
+        <label>站点页面地址</label>
+        <input id="lib-url" type="url" placeholder="https://m.jjwxc.net/free">
+      </div>
+      <div id="lib-input-html" class="field hidden">
+        <label>HTML 内容</label>
+        <textarea id="lib-html" rows="5" placeholder="粘贴站点页面 HTML"></textarea>
+      </div>
+      <div id="lib-input-source" class="field hidden">
+        <label>单条书源 JSON</label>
+        <textarea id="lib-source" rows="6" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
+      </div>
+      <div class="actions">
+        <button id="lib-btn-import" class="primary">抓取入库（不导出）</button>
+        <span id="lib-status" class="status"></span>
+      </div>
+
+      <h3>批量操作</h3>
+      <div class="actions">
+        <button id="lib-btn-validate-all">校验全部</button>
+        <button id="lib-btn-validate-due">校验三天内未校验成功的</button>
+        <button id="lib-btn-export-success">导出已校验成功</button>
+        <button id="lib-btn-export-selected">导出选中</button>
+        <button id="lib-btn-select-all">全选</button>
+        <button id="lib-btn-clear-sel">清空选择</button>
+        <button id="lib-btn-delete">删除选中</button>
+        <button id="lib-btn-refresh">刷新</button>
+      </div>
+      <p class="hint">校验成功会自动记录当前时间点；「三天内未校验成功」= 从未成功或成功时间超过 3 天。批量校验按礼貌限频逐条执行，可能耗时较久。</p>
+      <div style="overflow:auto;max-height:420px">
+        <table id="lib-table">
+          <thead><tr><th><input type="checkbox" id="lib-check-all"></th><th>ID</th><th>名称</th><th>站点地址</th><th>来源</th><th>结论</th><th>最近校验</th><th>成功时间</th><th>操作</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div id="lib-detail" class="hidden" style="margin-top:14px">
+        <h3>详情 / 逐环节日志</h3>
+        <pre id="lib-detail-text" class="log"></pre>
       </div>
     </section>
   </main>

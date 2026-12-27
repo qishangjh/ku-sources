@@ -87,3 +87,63 @@ test('3 步向导端到端：提取 → 校验 → prompt → 证据登记（全
   assert.equal(store.records.length, 1);
   assert.equal(store.records[0].result, 'pass');
 });
+
+test('源库 API：抓取入库不导出、多选导出、校验成功记录时间点、三天筛选', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-webdb-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const site = http.createServer((req, res) => {
+    const p = new URL(req.url, 'http://127.0.0.1').pathname;
+    const html = p === '/' ? HOME_HTML : p === '/s' ? SEARCH_HTML : p === '/b/1' ? DETAIL_HTML : p === '/catalog/1' ? TOC_HTML : CONTENT_HTML;
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  const web = createServer(store);
+  const sitePort = await listen(site);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); await close(site); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${webPort}`;
+  const post = async (p, b) => {
+    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+    return { status: r.status, data: await r.json() };
+  };
+
+  const imported = await post('/api/library/import', { mode: 'url', url: `http://127.0.0.1:${sitePort}/?from=home` });
+  assert.equal(imported.status, 200);
+  assert.equal(imported.data.item.last_validated_at, null);
+  assert.equal(imported.data.stats.total, 1);
+  assert.equal(imported.data.stats.due_not_successful_within_days, 1);
+
+  const mockBase = `http://127.0.0.1:${sitePort}`;
+  const raw = await post('/api/library/import', {
+    mode: 'source',
+    source: {
+      bookSourceName: '本地可用源', bookSourceUrl: mockBase + '/', bookSourceType: 0,
+      searchUrl: `${mockBase}/s?keyword={{key}}`,
+      ruleSearch: { bookList: '@css:tbody tr', name: 'tag.td.1@a@text||tag.a@text', bookUrl: 'tag.a@href' },
+      ruleBookInfo: { name: 'tag.title@text', tocUrl: '@css:a[href*="catalog"]@href' },
+      ruleToc: { chapterList: '@css:a[href]' }, ruleContent: { content: 'id.content@text' },
+    },
+  });
+  assert.equal(raw.status, 200);
+  assert.equal(raw.data.stats.total, 2);
+
+  // 选中导出 2 条
+  const ids = [imported.data.item.id, raw.data.item.id];
+  const exported = await post('/api/library/export', { scope: 'selected', ids });
+  assert.equal(exported.status, 200);
+  assert.equal(exported.data.count, 2);
+
+  // 校验选中（本地 mock 站点四端全通）
+  const validated = await post('/api/library/validate', { scope: 'selected', ids: [raw.data.item.id] });
+  assert.equal(validated.status, 200);
+  assert.equal(validated.data.successful, 1);
+  const okItem = validated.data.results[0];
+  assert.equal(okItem.disposition, 'ENABLE');
+  assert.ok(okItem.last_validated_at);
+  assert.equal(store.stats().due_not_successful_within_days, 1);
+
+  const expSuccess = await post('/api/library/export', { scope: 'successful' });
+  assert.equal(expSuccess.data.count, 1);
+  assert.equal(expSuccess.data.items[0].bookSourceName, okItem.name);
+});

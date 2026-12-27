@@ -19,7 +19,7 @@ const SITE_TEMPLATES = [
     name: '晋江文学城（手机版）',
     match: (url) => /jjwxc\.net/i.test(String(url || '')),
     load: () => loadExample('jjwxc-source.json'),
-    note: '命中站点模板「晋江文学城（手机版）」：规则来自仓库实测样例（搜索/详情/目录/正文四端全通，发现页 @js: 需客户端实测）',
+    note: '命中站点模板「晋江文学城（手机版）」：规则来自仓库实测样例（搜索/发现/详情/目录/正文五列全通，发现页 @js: 在只读沙箱内求值）',
   },
 ];
 

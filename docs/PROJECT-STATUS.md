@@ -28,6 +28,7 @@
 | 16. 站点提取模板库首条（P2 预演） | `tools/mvp/src/templates.js`：晋江手机版实测模板，命中后从 URL 抓取即四端全通；`--template off` 可回退通用提取 | ✅ | 晋江 CLI + Web 全流程实测通过 |
 | 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
 | 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（154）与 `sources/not-passed.json`（644）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
+| 19. 工具专用本地源库 | `tools/db/`（Node 内置 SQLite，默认只存不导出）：抓取入库、多选导出、校验全部、校验三天内未校验成功、导出已校验成功；成功自动记录当前时间点、规则变更失效 | ✅ | Web/CLI 晋江实测与离线 QA 通过 |
 
 ## 三、书源资产清单
 
