@@ -26,6 +26,7 @@
 | 14. 网页提取增强与规则修复（P1-4） | POST 多字段/隐藏字段、分页 `{{page}}`、JSON API 草稿、编码与候选选择器；修复 `rules.js` cheerio 1.x 集合判定与 `id.` 前缀偏移 | ✅ | 离线 QA 6/6；JSON 草稿按 REVIEW 处理 |
 | 15. 契约校验回归修复（P1-6） | `validate_json.py` 修复 `--expected-type -1`，新增 `--allow-root-collisions` 对齐 `identity_key` 口径 | ✅ | 主文件与候选集 6/6 全部通过 |
 | 16. 站点提取模板库首条（P2 预演） | `tools/mvp/src/templates.js`：晋江手机版实测模板，命中后从 URL 抓取即四端全通；`--template off` 可回退通用提取 | ✅ | 晋江 CLI + Web 全流程实测通过 |
+| 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
 
 ## 三、书源资产清单
 
@@ -53,14 +54,14 @@
 | 漫画源补测 | 13 秒（17:35:09→17:35:22） | 67 条覆盖，ENABLE 26 / REVIEW 24 / QUARANTINE 17 |
 | 酷阅五列重测 | 326 秒（18:25:56→18:31:22） | 656 批四端全通 5 条、67 批 5 条；ENABLE 131 / 25 |
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
-| 晋江从网页抓取全流程复测 | 2.4 秒（20:48 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=false` 跳过发现分支、搜索/详情/目录/正文四端全通、正文 2753 字、`valid / ENABLE`；开启发现页时 `@js:` 规则标 `needs_client_test / REVIEW` |
+| 晋江从网页抓取全流程复测 | 3.6 秒（20:54 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=true`，发现页 `@js:` 在沙箱内求值并命中「桥头楼上」，搜索/发现/详情/目录/正文五列全通、正文 2753 字、`valid / ENABLE`、沙箱事件 0 |
 
 离线回归（本轮新增）：Python `unittest discover` 21/21（既有 12 + 证据闭环 6 + 可行版 3）、Node `tools/mvp` 6/6、`tools/web` 本地 mock 端到端 1/1、契约校验 6/6 通过。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
 ### 4.3 关键决策
-1. **安全边界**：工具不执行不可信 `@js:`/`<js>` 联网脚本；Node MVP 的 `node:vm` 沙箱禁用 `eval`/`require`/网络，单脚本 ≤3s。
+1. **安全边界**：工具不执行不可信 `@js:`/`<js>` **联网**脚本；Node MVP 的 `node:vm` 沙箱禁用 `eval`/`require`/网络，单脚本 ≤3s，只读 `java.getElement` 等 DOM 绑定可安全求值（`Jsoup.connect` 等仍拒绝）。
 2. **Python 礼貌层是唯一网络出口**：单根域 1 并发、≥1000ms 间隔、2MB 响应上限、gb18030 解码。
 3. **脱敏 fail-closed**：PAT/Bearer/JWT/Cookie 全量掩码，结构主键与统计计数加入白名单，断言失败即阻断输出。
 4. **平台选型**：开发最简 = Node.js + cheerio + `node:vm`；用户最方便 = 对话内直接用（发链接/JSON 即得日志 + 可复制 prompt），外部小白 = 双击桌面端。
@@ -84,7 +85,7 @@
 5. **P2 · 桌面端打包与模板库**：用 Electron/Tauri 或单文件启动器封装 `tools/web/` + `tools/mvp/`，供不与 AI 对话的普通用户双击使用；再扩展站点提取模板库与可视化看板。
 
 ## 六、已知限制
-- 「四端全通」仅 5+5 条属声明式解析器与脚本安全边界所致，**不等于**只有 5 条可用；`@js:` 源需客户端实测。
+- 「四端全通」仅 5+5 条属声明式解析器与脚本安全边界所致，**不等于**只有 5 条可用；仅依赖只读 DOM 绑定的 `@js:` 已可在沙箱内自动校验，含联网/客户端专有对象的 `@js:` 仍需客户端实测。
 - `sources/all.json` 中番茄小说占位条目问题：`all.json` 当前 394 条（文档旧记 395 条已修正）；番茄小说与 L2 `identity_key` 重复的历史记录见 `reports/excluded-report.md`。
 - 仓库缺少逐条酷阅五列报告（仅归档汇总 `kuyue-retest-meta.json`），因此当前候选集按权威三态报告生成，酷阅五列仅为诊断维度。
 - 未做 100% 客户端等价（不嵌入 Rhino/Jsoup JVM 引擎）；若需要，可作为后续可选升级（见第五节方案 B）。

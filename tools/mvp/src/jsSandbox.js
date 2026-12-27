@@ -26,18 +26,37 @@ function runJs(code, ctx = {}) {
     return evaluateRule(clean, html, baseUrl, {});
   };
 
+  const cleanSelector = (selector) => String(selector || '').replace(/^@@/, '').trim();
+  const attrOf = (selector, name) => resolve(`${cleanSelector(selector)}@attr(${String(name || '').trim()})`).value;
+
   const java = {
     getElement(selector) {
       const r = resolve(selector);
-      return { text: () => r.value, toString: () => r.value, value: r.value };
+      return {
+        text: () => r.value,
+        html: () => java.getHtml(selector),
+        attr: (name) => attrOf(selector, name),
+        absUrl: (name) => {
+          const raw = attrOf(selector, name);
+          if (!raw) return '';
+          try { return new URL(raw, baseUrl).toString(); } catch (_) { return raw; }
+        },
+        toString: () => r.value,
+        value: r.value,
+      };
+    },
+    getAllElement(selector) {
+      const r = resolve(selector);
+      return String(r.value || '').split('\n').filter(Boolean).map((text) => ({ text: () => text, toString: () => text }));
     },
     getString(selector) {
       return resolve(selector).value;
     },
     getHtml(selector) {
-      const clean = String(selector || '').replace(/^@@/, '').trim();
-      return $.html(clean) || '';
+      const clean = cleanSelector(selector);
+      return resolve(`${clean}@html`).value || $.html(clean) || '';
     },
+    getUrl() { return baseUrl; },
     log(...args) { events.push({ kind: 'log', message: args.map((a) => String(a)).slice(0, 200).join(' ') }); },
   };
 

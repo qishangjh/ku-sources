@@ -118,14 +118,21 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
   const tocExpr = pickRule(rule, ['tocUrl']);
   let book = null;
   let fieldNeedsJs = false;
+  const jsEvents = [];
   for (let i = 0; i < sel.elements.length; i++) {
     const rootHtml = $.html(sel.elements.eq(i));
     const $d = loadDoc(rootHtml);
     const evalRel = (expr) => {
       if (!expr) return { value: '', needsJs: false };
       const r = evaluateRule(expr, rootHtml, baseUrl, { $: $d, root: $d.root() });
-      if (r.needsJs) fieldNeedsJs = true;
-      return { value: r.value.trim(), needsJs: r.needsJs };
+      if (!r.needsJs) return { value: r.value.trim(), needsJs: false };
+      // 只读 @js: 在隔离沙箱内求值；java.getElement 等映射到当前行已解析 DOM，禁网
+      const prefix = String(expr).split(/@js:/i)[0].trim();
+      const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root() }).value : '';
+      const js = runJs(r.jsCode, { html: rootHtml, baseUrl, result: prior });
+      for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
+      if (!js.ok) fieldNeedsJs = true;
+      return { value: (js.ok ? js.value : '').trim(), needsJs: !js.ok };
     };
     const name = evalRel(nameExpr).value.split('\n')[0] || '';
     const bookUrl = evalRel(urlExpr).value.split('\n')[0] || '';
@@ -135,9 +142,9 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
   }
   stepLog.push({ field: `${branch}.bookList`, status: 'passed', hits: sel.hits, value: book ? redact(book.name).slice(0, 120) : (fieldNeedsJs ? '字段规则含 @js:，需客户端实测' : '无有效首条') });
   if (!book) {
-    return { book: null, status: fieldNeedsJs ? 'needs_client_test' : 'failed', errorKind: fieldNeedsJs ? 'JS_RUNTIME_REQUIRED' : 'BOOK_FIELDS_EMPTY', events: [] };
+    return { book: null, status: fieldNeedsJs ? 'needs_client_test' : 'failed', errorKind: fieldNeedsJs ? 'JS_RUNTIME_REQUIRED' : 'BOOK_FIELDS_EMPTY', events: jsEvents };
   }
-  return { book, status: 'passed', errorKind: null, events: [] };
+  return { book, status: 'passed', errorKind: null, events: jsEvents };
 }
 
 async function checkSource(source, opts = {}) {

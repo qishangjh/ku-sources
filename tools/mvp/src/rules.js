@@ -74,7 +74,11 @@ function toCssSelector(token) {
   if (neg) return `:not(.${neg[1]})`;
   if (/^class\./i.test(s)) return '.' + s.slice(6).trim().split(/\s+/).join('.').replace(/\./g, '.');
   if (/^id\./i.test(s)) return '#' + s.slice(3);
-  if (/^tag\./i.test(s)) return s.slice(4).split('.')[0];
+  // tag.a / tag.a.p / tag.a.p.q：保留tag后的类名（末尾数字索引已由 parseStep 剥离）
+  if (/^tag\./i.test(s)) {
+    const parts = s.slice(4).trim().split('.').filter(Boolean);
+    return parts.join('.');
+  }
   if (/^[.#]/.test(s)) return s;
   return s;
 }
@@ -115,6 +119,8 @@ function applyOp($, cur, op) {
   if (/^html$/i.test(op)) return cur.html() || '';
   if (/^outerHtml$/i.test(op)) return $.html(cur);
   if (/^(href|src|rel|title|alt|value|style|data-src)$/i.test(op)) return cur.attr(op.toLowerCase()) || '';
+  const attrCall = op.match(/^attr\(([^)]+)\)$/i);
+  if (attrCall) return cur.attr(attrCall[1].trim().toLowerCase()) || '';
   if (/^all$/i.test(op)) return cur.toArray().map((el) => $(el).text()).join('\n');
   const sub = parseStep(op);
   let next = cur.find(sub.css);

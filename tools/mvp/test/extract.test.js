@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { extractFromHtml, detectPagination, matchTemplate } = require('../src/extract');
 const { checkSource } = require('../src/check');
+const { runJs } = require('../src/jsSandbox');
+const { evaluateRule } = require('../src/rules');
 
 function baseDraft(overrides = {}) {
   return {
@@ -82,6 +84,51 @@ test('晋江命中站点模板（可用 --template off 关闭）', () => {
   assert.equal(generic.template, undefined);
   assert.equal(generic.draft.ruleContent.content, 'id.content@text||class.content@text');
   assert.equal(matchTemplate('https://example.com'), null);
+});
+
+test('沙箱支持只读 java.getElement.attr 与 @attr(name)、tag.a.p 类选择器', () => {
+  const html = '<table><tr><td><a href="onebook.php?novelid=42">《书名》</a><a class="p" href="/p/42">分页</a></td></tr></table>';
+  const base = 'http://www.jjwxc.net/bookbase.php';
+  const js = runJs('result=java.getElement("@@tag.a.0").text()+"|"+java.getElement("@@tag.a.0").attr("href")+"|"+java.getElement("@@tag.a.p").attr("href")', { html, baseUrl: base });
+  assert.equal(js.ok, true);
+  assert.equal(js.value, '《书名》|onebook.php?novelid=42|/p/42');
+  assert.equal(evaluateRule('tag.a.0@attr(href)', html, base).value, 'onebook.php?novelid=42');
+  // 联网脚本仍被拦截，沙箱不放行
+  const blocked = runJs('java.getElement("@@tag.a.0").text(); org.jsoup.Jsoup.connect("https://x").get()', { html, baseUrl: base });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.errorKind, 'JS_SANDBOX_NETWORK_BLOCKED');
+});
+
+test('发现页 @js: 字段在沙箱内真实求值（离线 fixture）', async () => {
+  const http = require('node:http');
+  const DISCOVER = `<html><head><meta charset="gb18030"><title>晋江分类</title></head><body><table class="cytable"><tbody>
+    <tr><td class="sptd">作者</td><td class="sptd">作品</td></tr>
+    <tr><td><a href="oneauthor.php?authorid=1">priest</a></td><td><a href="onebook.php?novelid=6502901">《桥头楼上》</a></td></tr>
+  </tbody></table></body></html>`;
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=gb18030' });
+    res.end(DISCOVER);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const src = baseDraft({
+      enabledExplore: true,
+      exploreUrl: `${base}/bookbase.php?searchkeywords=&page={{page}}`,
+      ruleExplore: {
+        bookList: 'tbody@tr!0',
+        name: '@js:result=java.getElement("@@tag.a.1").text().replace(/《|》/g,"")',
+        bookUrl: '@js:result=java.getElement("@@tag.a.1").attr("href")',
+        author: '@js:java.getElement("@@tag.a.0").text()',
+      },
+    });
+    // 无搜索地址时仅验证发现分支能产出首条书，不触发外网
+    src.searchUrl = '';
+    const result = await checkSource(src, { timeoutMs: 3000 });
+    assert.equal(result.stage_matrix.discovery.status, 'passed');
+    assert.match(result.stage_matrix.discovery.reason, /桥头楼上/);
+    assert.equal(result.sandbox_events.length, 0);
+  } finally { await new Promise((resolve) => server.close(resolve)); }
 });
 
 test('enabledExplore=false 时跳过发现分支，不误报脚本待实测', async () => {
