@@ -1,0 +1,10 @@
+{
+  "name": "booksource-mvp-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "单条书源傻瓜制作-校验-修改 3 步向导 Web 界面",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  }
+}

@@ -191,15 +191,20 @@ async function checkSource(source, opts = {}) {
     try {
       const resp = await httpGet(sp.url, { timeoutMs: opts.timeoutMs || 10000, headers: (sp.options && sp.options.headers) || undefined });
       stage.search.latency_ms = Date.now() - t0;
-      searchHtml = resp.body;
-      searchBase = resp.finalUrl;
-      evidence.push({ phase: 'SEARCH', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
-      addLog('SEARCH', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 ${resp.elapsedMs}ms · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
-      if (!resp.ok) {
-        stage.search = { status: 'failed', error_kind: 'HTTP_' + resp.status, latency_ms: stage.search.latency_ms, reason: '搜索端点 HTTP ' + resp.status };
-        kuyueGroups.add('网站失效');
-      } else {
-        const br = extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps);
+        searchHtml = resp.body;
+        searchBase = resp.finalUrl;
+        evidence.push({ phase: 'SEARCH', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
+        addLog('SEARCH', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 ${resp.elapsedMs}ms · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
+        const isJsonResponse = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
+        const isJsonPathRule = String((source.ruleSearch || {}).bookList || '').trim().startsWith('$');
+        if (!resp.ok) {
+          stage.search = { status: 'failed', error_kind: 'HTTP_' + resp.status, latency_ms: stage.search.latency_ms, reason: '搜索端点 HTTP ' + resp.status };
+          kuyueGroups.add('网站失效');
+        } else if (isJsonResponse && isJsonPathRule) {
+          stage.search = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: stage.search.latency_ms, reason: 'JSON 接口草稿：当前 MVP 规则引擎仅支持 HTML，JSONPath 需客户端实测' };
+          addLog('SEARCH', '检测到 JSON 接口响应与 JSONPath 规则，按软失败处理（不自动禁用）', { status: 'needs_client_test' });
+        } else {
+          const br = extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps);
         (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
         if (br.status === 'needs_client_test') {
           stage.search = { status: 'needs_client_test', error_kind: br.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: stage.search.latency_ms, reason: '搜索列表规则含脚本，需客户端实测' };

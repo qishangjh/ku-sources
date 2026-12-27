@@ -10,11 +10,14 @@
 
 | 文件 | 条数 | 说明 |
 |---|---:|---|
-| [`sources/all.json`](sources/all.json) | 395 | 总集：启用且通过旧可行版口径筛选 |
+| [`sources/all.json`](sources/all.json) | 394 | 总集：启用且通过旧可行版口径筛选 |
 | [`sources/books.json`](sources/books.json) | 246 | **推荐首次导入**：常规书源（非漫画、非成人向、非工具） |
 | [`sources/manga.json`](sources/manga.json) | 67 | 漫画源：`bookSourceType=2`，原实测源 + 清洗包合并去重 |
 
-例如：`https://raw.githubusercontent.com/qishangjh/manga-sources/main/sources/books.json`
+例如：`https://raw.githubusercontent.com/qishangjh/ku-sources/main/sources/books.json`
+
+> 酷阅口径候选集（154 / 119 / 13 条）与字段级 diff 已生成在 `reports/kuyue-candidates/`，
+> **未覆盖主导入文件**；确认后再运行 `scripts/build_kuyue_sources.py --confirm-write` 写回（自动备份、可回滚）。
 
 ## 目录说明
 
@@ -31,13 +34,19 @@ sources/
   full-670-normalized.json      656 条：最初 670 条清洗/去重/分类后的全量
   excluded-389.json             389 条：L0 结构失效 15 / L1 重复 27 / L2 状态禁用 266 / L3 分类剔除 81
 scripts/
-  validate_json.py             BookSource 契约校验（默认 --expected-type 2）
+  validate_json.py             BookSource 契约校验（默认 --expected-type 2；-1 跳过类型）
   CheckGsonCompat.java         Gson 2.11.0 LENIENT 兼容验证
   validate_sources.py          自包含 S0–S5 + 酷阅五列口径统一校验入口
   validation/                  规则解析、在线探测、缓存、报告与酷阅链路模块
-  kuyue_retest.py / test_validation_report.py
+  client_evidence.py           客户端实测证据闭环（record/status/verify/apply）
+  build_kuyue_sources.py       酷阅口径候选生成、字段级 diff、备份写回与回滚
+  kuyue_retest.py / test_*.py  复测脚本与离线单元测试
+data/client-verifications.json 客户端实测证据库（脱敏、绑定 identity_key + rules_hash）
 tools/mvp/                     Node.js 单条执行 MVP（网页提取→校验→日志→AI prompt）
-  README.md / src/ / examples/
+  README.md / src/ / examples/ / test/
+tools/web/                     3 步向导 Web 界面（仅监听 127.0.0.1，接入 MVP 与证据登记）
+  server.js / public/ / test/
+reports/kuyue-candidates/      酷阅口径可行版候选、字段级 diff 与写回清单
 reports/                       670 全量、67 漫画源、酷阅五列重测、晋江单源等实测日志与清单
 ```
 
@@ -51,9 +60,25 @@ python3 scripts/validate_json.py --input sources/manga.json --expected-type 2
 python3 scripts/validate_sources.py --mode kuyue --input <单条书源.json> --out <report.json> --refresh
 
 # 单条 MVP：网页提取书源 / 校验上传书源，产出逐环节日志与可复制 AI prompt
-cd tools/mvp && npm install --allow-remote=all
+cd tools/mvp && npm install --no-audit --no-fund
 node src/cli.js --url https://m.jjwxc.net/free
 node src/cli.js --source examples/jjwxc-source.json
+
+# 单条傻瓜工具 Web 界面（3 步向导：输入 → 预览/修改 → 日志/求助）
+cd tools/web && npm start
+# 浏览器打开 http://127.0.0.1:8765
+
+# 客户端实测证据闭环（人工确认后 REVIEW → ENABLE）
+python3 scripts/client_evidence.py record --source <单条书源.json> --result pass --notes "客户端实测通过"
+python3 scripts/client_evidence.py apply --report reports/670-validation-report.json \
+    --out reports/derived-with-client-evidence.json --confirm
+
+# 酷阅口径可行版候选与字段级 diff（默认 dry-run，不改写主导入文件）
+python3 scripts/build_kuyue_sources.py
+
+# 离线回归测试
+python3 -m unittest discover -s scripts -p 'test_*.py'
+(cd tools/mvp && npm test) && (cd tools/web && npm test)
 ```
 
 ## 校验口径摘要

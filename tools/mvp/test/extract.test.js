@@ -1,0 +1,92 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { extractFromHtml, detectPagination } = require('../src/extract');
+const { checkSource } = require('../src/check');
+
+function baseDraft(overrides = {}) {
+  return {
+    bookSourceName: '测试源',
+    bookSourceUrl: 'https://example.com',
+    bookSourceType: 0,
+    searchUrl: 'https://example.com/search?q={{key}}',
+    ruleSearch: { bookList: '@css:tbody tr', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'tag.title@text' },
+    ruleToc: { chapterList: '@css:a[href]' },
+    ruleContent: { content: 'id.content@text' },
+    ...overrides,
+  };
+}
+
+test('GET 表单 + 隐藏字段 + 分页模板 + gb18030 编码 + 候选选择器', () => {
+  const html = `<!doctype html><html><head><meta charset="gbk"><title>测试书站</title></head><body>
+    <form action="/search" method="get"><input type="hidden" name="site" value="1"><input name="keyword"></form>
+    <a href="/search?site=1&keyword=abc&page=2">下一页</a>
+    <div class="book-list"><ul><li><a href="/b/1">书一</a></li><li><a href="/b/2">书二</a></li><li><a href="/b/3">书三</a></li></ul></div>
+    <h1 class="book-title">书名</h1><a href="/catalog/1">目录</a><div id="content">正文</div>
+  </body></html>`;
+  const { draft, notes, charset } = extractFromHtml(html, 'https://example.com/', { charset: 'gbk' });
+  assert.equal(charset, 'gb18030');
+  assert.match(draft.searchUrl, /site=1/);
+  assert.match(draft.searchUrl, /keyword=\{\{key\}\}/);
+  assert.match(draft.searchUrl, /page=\{\{page\}\}/);
+  assert.match(draft.searchUrl, /"charset": "gb18030"/);
+  assert.equal(draft.ruleBookInfo.name, '@css:h1.book-title@text');
+  assert.equal(draft.ruleBookInfo.tocUrl, '@css:a[href*="catalog"]@href');
+  assert.equal(draft.ruleContent.content, '@css:#content@text');
+  assert.ok(notes.some((n) => n.includes('分页模板')));
+});
+
+test('POST 表单携带隐藏字段', () => {
+  const html = `<form method="post" action="/s"><input type="hidden" name="csrf" value="abc"><input name="kw"></form>`;
+  const { draft, formMethod } = extractFromHtml(html, 'https://example.com/');
+  assert.equal(formMethod, 'POST');
+  assert.match(draft.searchUrl, /"method": "POST"/);
+  assert.match(draft.searchUrl, /csrf=abc/);
+  assert.match(draft.searchUrl, /kw=\{\{key\}\}/);
+});
+
+test('路径分页模板识别', () => {
+  const out = detectPagination('https://example.com/list/page/2', []);
+  assert.equal(out, 'https://example.com/list/page/{{page}}');
+});
+
+test('JSON 数据块生成 JSONPath 草稿', () => {
+  const html = `<html><head><title>API 书站</title></head><body>
+    <script type="application/json">{"books":[{"name":"书一","url":"/b/1","author":"作者"},{"name":"书二","url":"/b/2"}]}</script>
+  </body></html>`;
+  const { draft, jsonApi, notes } = extractFromHtml(html, 'https://example.com/');
+  assert.equal(jsonApi, true);
+  assert.equal(draft.ruleSearch.bookList, '$.books[*]');
+  assert.equal(draft.ruleSearch.name, '$.name');
+  assert.equal(draft.ruleSearch.bookUrl, '$.url');
+  assert.ok(notes.some((n) => n.includes('JSONPath')));
+});
+
+test('JS 动态渲染无表单时给可编辑草稿与中文原因', () => {
+  const html = `<html><head><title>SPA 站点</title></head><body><div id="root"></div>
+    <script>fetch('/api/search?q=' + document.querySelector('input').value)</script></body></html>`;
+  const { draft, notes } = extractFromHtml(html, 'https://example.com/');
+  assert.equal(draft.searchUrl, '');
+  assert.ok(draft.ruleSearch.bookList);
+  assert.ok(notes.some((n) => n.includes('JS 动态渲染') || n.includes('异步接口请求')));
+});
+
+test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自动禁用）', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ data: [{ name: '书一', url: '/b/1' }] }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const src = baseDraft({
+    bookSourceUrl: base,
+    searchUrl: `${base}/api/search?q={{key}}`,
+    ruleSearch: { bookList: '$.data[*]', name: '$.name', bookUrl: '$.url' },
+  });
+  const result = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(result.stage_matrix.search.status, 'needs_client_test');
+  assert.equal(result.disposition, 'REVIEW');
+});

@@ -77,7 +77,7 @@ def validate_source(
     source_type = source.get("bookSourceType")
     if not isinstance(source_type, int) or isinstance(source_type, bool):
         errors.append(f"{label} bookSourceType 必须是整数，实际 {type(source_type).__name__}")
-    elif expected_type is not None and source_type != expected_type:
+    elif expected_type is not None and expected_type >= 0 and source_type != expected_type:
         errors.append(f"{label} bookSourceType={source_type}，期望 {expected_type}")
 
     for field in NUMERIC_FIELDS:
@@ -139,6 +139,7 @@ def validate_file(
     path: Path,
     expected_type: int,
     strict: bool,
+    allow_root_collisions: bool = False,
 ) -> tuple[list[str], list[str], dict[str, Any]]:
     """Load and validate one JSON file; return (errors, warnings, stats)."""
     errors: list[str] = []
@@ -170,7 +171,8 @@ def validate_file(
             type_counts[source.get("bookSourceType")] += 1
             url = source.get("bookSourceUrl")
             if isinstance(url, str) and url.strip():
-                key = root_key(url)
+                key = (f"{url.strip().lower()}|{source.get('bookSourceType')}"
+                       if allow_root_collisions else root_key(url))
                 if key in seen:
                     duplicates.append(f"[{index}] 与 [{seen[key]}] 重复: {key}")
                 else:
@@ -210,13 +212,18 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="严格模式：把 ruleBookInfo.name 缺失也视为错误",
     )
+    parser.add_argument(
+        "--allow-root-collisions",
+        action="store_true",
+        help="按 identity_key(url|type) 去重，保留 #/## 后缀的同根键碰撞（与本项目主口径一致）",
+    )
     args = parser.parse_args(argv)
 
     failed_files = 0
     total_sources = 0
     for file_arg in args.input:
         path = Path(file_arg)
-        errors, warnings, stats = validate_file(path, args.expected_type, args.strict)
+        errors, warnings, stats = validate_file(path, args.expected_type, args.strict, args.allow_root_collisions)
         total_sources += stats.get("count", 0)
         status = "PASS" if not errors else "FAIL"
         print(f"[{status}] {path}")

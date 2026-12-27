@@ -1,6 +1,6 @@
 # 项目进度总览（2026-12-27）
 
-> 仓库：`qishangjh/manga-sources` ｜ 目标：面向小白的「书源傻瓜制作-校验-修改」工具 + 分类完成的可用书源库
+> 仓库：`qishangjh/ku-sources`（原 `manga-sources`，已改名） ｜ 目标：面向小白的「书源傻瓜制作-校验-修改」工具 + 分类完成的可用书源库
 
 ## 一、一句话现状
 
@@ -20,12 +20,17 @@
 | 8. 酷阅口径对齐 | 逐行参考 `qishangjh/CalibreMD3`（酷阅）`BookSourceCheckRepository.kt` 等 8 个文件，实现双分支 × 详情/目录/正文五列矩阵、10 组酷阅分组 | ✅ | 五列重测 326 秒；QA 107/107 + 9/9 |
 | 9. 单条 MVP（Node.js） | `tools/mvp/`：网页提取草稿 → 单条书源校验 → 逐环节日志 → 可复制 AI prompt；cheerio + `node:vm` 沙箱 | ✅ | 晋江 `https://m.jjwxc.net/free` 实测：搜索/详情/目录/正文四端全通，发现 `@js:` 待客户端实测 |
 | 10. Web 工具原型 | `/workspace/studio`（未入库，Vite+React+TS+FastAPI）：5 页向导、Agent 求助引导、diff 写回 | 🟡 本地已完成 | 不在本仓库，仅保留 MVP 核心与文档 |
+| 11. 单条 MVP Web 界面（P0-1） | `tools/web/`：3 步向导接入 MVP 提取→校验→日志→prompt，内置客户端证据登记；零额外依赖、仅 127.0.0.1 | ✅ | 本地 mock 端到端 1/1 通过 |
+| 12. 客户端实测证据闭环（P0-2） | `scripts/client_evidence.py` + `data/client-verifications.json`：绑定 `identity_key+rules_hash`，脱敏 fail-closed，`--confirm` 人工确认升级与追加审计 | ✅ | 离线 QA 6/6；软失败绝不自动禁用 |
+| 13. 酷阅口径可行版候选与写回（P0-3） | `scripts/build_kuyue_sources.py`：按三态生成 all/books/manga 候选、字段级 diff、备份写回与 `--rollback`；默认 dry-run | ✅ | 候选 154 / 119 / 13 条；主导入文件未改写 |
+| 14. 网页提取增强与规则修复（P1-4） | POST 多字段/隐藏字段、分页 `{{page}}`、JSON API 草稿、编码与候选选择器；修复 `rules.js` cheerio 1.x 集合判定与 `id.` 前缀偏移 | ✅ | 离线 QA 6/6；JSON 草稿按 REVIEW 处理 |
+| 15. 契约校验回归修复（P1-6） | `validate_json.py` 修复 `--expected-type -1`，新增 `--allow-root-collisions` 对齐 `identity_key` 口径 | ✅ | 主文件与候选集 6/6 全部通过 |
 
 ## 三、书源资产清单
 
 | 文件 | 条数 | 口径与用途 |
 |---|---:|---|
-| `sources/all.json` | 395 | **推荐总集**：启用且按旧可行版口径筛出的全量（含成人向与工具） |
+| `sources/all.json` | 394 | **推荐总集**：启用且按旧可行版口径筛出的全量（含成人向与工具） |
 | `sources/books.json` | 246 | **常规书源**：非漫画、非成人向、非工具，适合首次导入 |
 | `sources/manga.json` | 67 | **漫画源**：`bookSourceType=2`，原实测 44 + 清洗包 35 去重合并 |
 | `sources/full-670-normalized.json` | 656 | 最初 670 条清洗/去重/分类后的全量（含禁用源，供复核与再处理） |
@@ -48,6 +53,8 @@
 | 酷阅五列重测 | 326 秒（18:25:56→18:31:22） | 656 批四端全通 5 条、67 批 5 条；ENABLE 131 / 25 |
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
 
+离线回归（本轮新增）：Python `unittest discover` 21/21（既有 12 + 证据闭环 6 + 可行版 3）、Node `tools/mvp` 6/6、`tools/web` 本地 mock 端到端 1/1、契约校验 6/6 通过。
+
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
 ### 4.3 关键决策
@@ -58,24 +65,27 @@
 
 ## 五、未来要做
 
-### P0（下一阶段）
-1. **把 MVP 接到网页界面**：将 `tools/mvp/` 的提取→校验→日志→prompt 流程接入 3 步向导 UI，隐藏批量总览与写回确认，形成单条傻瓜工具。
-2. **客户端实测证据闭环**：在修改页登记 KUreader 实测结果，使 `@js:`/`jsLib` 源（番茄小说、晋江发现页等）可从 REVIEW 经人工确认升级，工具自身仍不自动禁用。
-3. **酷阅口径产出可行版**：按五列矩阵 + 三态重建 `sources/all.json`/`books.json`/`manga.json`（现主文件仍为旧口径），配字段级 diff + 二次确认 + 备份后写回。
+### 已完成（原 P0/P1 清单）
+- ✅ 原 P0-1「把 MVP 接到网页界面」→ `tools/web/` 3 步向导（输入 → 预览/修改 → 日志/求助）。
+- ✅ 原 P0-2「客户端实测证据闭环」→ `scripts/client_evidence.py` + Web 登记入口 + 审计日志。
+- ✅ 原 P0-3「酷阅口径可行版」→ `scripts/build_kuyue_sources.py` 已产出候选与字段级 diff；**主导入文件按安全原则保留，待人工确认后执行 `--confirm-write`**。
+- ✅ 原 P1-4「网页提取增强」→ POST/分页/JSON API/编码/候选选择器 + 中文原因。
+- ✅ 原 P1-6「回归与兼容」→ `validate_json.py` 修复与全量契约校验通过。
 
-### P1
-4. **网页提取增强**：支持更多搜索接口形态（JSON API、POST 表单、分页模板）；无法自动提取时继续给可编辑草稿 + 中文原因。
-5. **校验历史与缓存新鲜度**：按 `identity_key + rules_hash` 展示上次校验时间、策略与结论，支持单条刷新。
-6. **回归与兼容**：持续用 Gson 2.11.0 LENIENT 与 `validate_json.py` 双重校验所有入库 JSON。
-
-### P2
-7. **打包双击即用的桌面端**：把 Node MVP + 网页界面打成单文件入口，供不与 AI 对话的普通用户使用。
-8. **站点提取模板库**、**成人向独立归档**、**校验结果可视化看板**。
+### 下一阶段优先级建议
+1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（154/119/13 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
+2. **P0 · 补交逐条酷阅五列报告**：当前仓库只有 `kuyue-retest-meta.json` 汇总，缺逐条五列明细；把 `/workspace/processed/kuyue-alignment/*/kuyue-report.json` 归档后以 `--kuyue-report` 重跑生成器，即可实现真正的「五列矩阵 + 三态」联合筛选（`all_four_pass` 仅诊断，不参与启停）。
+3. **P1 · 校验历史与缓存新鲜度展示**：在 `tools/web/` 步骤 3 展示 `checked_at`/`expires_at`/`rules_hash`，规则变动即时标记「需重新校验」（Python `cache.py` 已有 TTL 与策略指纹，主要补 UI 与单条刷新入口）。
+4. **P1 · 规则引擎路线选择（需决策）**：
+   - **方案 A（推荐，低成本）**：继续完善现有 Node + cheerio + `node:vm` 引擎，补齐 JSONPath 与常见 `@js:` 只读绑定；不引入 JVM 依赖，保持零配置、可离线运行。
+   - **方案 B（高保真）**：按 `docs/WEB-TOOL-DESIGN.md` 实现 Jsoup + Rhino JVM 引擎（8 个 Java 类 + 3 个 Maven jar），客户端一致性最高，但需 Java 运行时与较长开发周期。
+5. **P2 · 桌面端打包与模板库**：用 Electron/Tauri 或单文件启动器封装 `tools/web/` + `tools/mvp/`，供不与 AI 对话的普通用户双击使用；再扩展站点提取模板库与可视化看板。
 
 ## 六、已知限制
 - 「四端全通」仅 5+5 条属声明式解析器与脚本安全边界所致，**不等于**只有 5 条可用；`@js:` 源需客户端实测。
-- `sources/all.json` 曾由外部流程新增 1 条无规则的「番茄小说」占位条目（395 条），与 L2 番茄小说 `identity_key` 重复，见 `reports/`。
-- 未做 100% 客户端等价（不嵌入 Rhino/Jsoup JVM 引擎）；若需要，可作为后续可选升级。
+- `sources/all.json` 中番茄小说占位条目问题：`all.json` 当前 394 条（文档旧记 395 条已修正）；番茄小说与 L2 `identity_key` 重复的历史记录见 `reports/excluded-report.md`。
+- 仓库缺少逐条酷阅五列报告（仅归档汇总 `kuyue-retest-meta.json`），因此当前候选集按权威三态报告生成，酷阅五列仅为诊断维度。
+- 未做 100% 客户端等价（不嵌入 Rhino/Jsoup JVM 引擎）；若需要，可作为后续可选升级（见第五节方案 B）。
 
 ## 七、免责声明
 1. 本仓库仅收录公开网络上流传的第三方书源规则与排查记录，不 hosting、不分发、不代言任何作品内容，也不保证第三方站点的合法性或版权状态。

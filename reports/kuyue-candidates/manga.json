@@ -1,0 +1,675 @@
+[
+  {
+    "bookSourceComment": "[原校验状态] 待验证",
+    "bookSourceGroup": "漫画",
+    "bookSourceName": "极速漫画",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://m.1kkk.com",
+    "bookUrlPattern": "",
+    "concurrentRate": "",
+    "coverDecodeJs": "",
+    "customButton": false,
+    "customOrder": 302,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": false,
+    "eventListener": false,
+    "exploreScreen": "",
+    "exploreUrl": "",
+    "lastUpdateTime": 1739647211768,
+    "loginCheckJs": "",
+    "loginUi": "",
+    "loginUrl": "",
+    "respondTime": 117960,
+    "ruleBookInfo": {
+      "author": "p.detail-main-info-author@tag.a@text",
+      "canReName": "",
+      "coverUrl": "img.detail-main-bg@src",
+      "init": "",
+      "intro": "p.detail-desc@text",
+      "kind": "p.detail-main-info-class@tag.a@text",
+      "lastChapter": "ul.detail-list-select@tag,li.0@text",
+      "name": "p.detail-main-info-title@text",
+      "tocUrl": "",
+      "wordCount": ""
+    },
+    "ruleContent": {
+      "content": "@js:header={\"Referer\":baseUrl};\nheaders={\"headers\":JSON.stringify(header)};\neval(result.match(/eval(.*?)\\{\\}\\)\\)/)[0])\nvar image_list = []\nnewImgs.map(item=>{\n    image_list.push('<img src=\"'+item+','+JSON.stringify(headers)+'\">')\n})\nimage_list.join(\"\\n\")",
+      "imageStyle": "",
+      "nextContentUrl": "",
+      "replaceRegex": "",
+      "sourceRegex": "",
+      "themeAware": "False",
+      "webJs": ""
+    },
+    "ruleExplore": {
+      "author": "",
+      "bookList": "",
+      "bookUrl": "",
+      "coverUrl": "",
+      "intro": "",
+      "kind": "",
+      "lastChapter": "",
+      "name": "",
+      "wordCount": ""
+    },
+    "ruleSearch": {
+      "author": "tag.p.0@text",
+      "bookList": "ul.book-list@tag.li",
+      "bookUrl": "tag.a.0@href",
+      "coverUrl": "tag.img@src",
+      "intro": "p.book-list-info-desc@text",
+      "kind": "",
+      "lastChapter": "",
+      "name": "p.book-list-info-title@text",
+      "wordCount": ""
+    },
+    "ruleToc": {
+      "chapterList": "ul.detail-list-select@li",
+      "chapterName": "tag.a@text",
+      "chapterUrl": "tag.a@href",
+      "isVip": "@js:var vip_bool = result.select('img').hasClass('detail-list-lock');\nif(!vip_bool){\nvip_bool = result.select('img').hasClass('detail-list-2-info-right');\n}\nvip_bool;",
+      "isVolume": "",
+      "nextTocUrl": "",
+      "updateTime": ""
+    },
+    "searchUrl": "https://m.1kkk.com/search?title={{key}}&language=1",
+    "variableComment": "",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "[原校验状态] 待验证\n[去重合并] 同域镜像合并: 漫客栈",
+    "bookSourceGroup": "漫画",
+    "bookSourceName": "漫客栈子",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.mkzhan.com#♤Haxc",
+    "bookUrlPattern": "https://m.mkzhan.com/\\d+/",
+    "customButton": false,
+    "customOrder": 327,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": false,
+    "eventListener": false,
+    "exploreUrl": "修真::https://www.mkzhan.com/category/?theme_id=2&page={{page}}\n恋爱::https://www.mkzhan.com/category/?theme_id=3&page={{page}}\n校园::https://www.mkzhan.com/category/?theme_id=4&page={{page}}\n冒险::https://www.mkzhan.com/category/?theme_id=5&page={{page}}\n搞笑::https://www.mkzhan.com/category/?theme_id=6&page={{page}}\n生活::https://www.mkzhan.com/category/?theme_id=7&page={{page}}\n热血::https://www.mkzhan.com/category/?theme_id=8&page={{page}}\n架空::https://www.mkzhan.com/category/?theme_id=9&page={{page}}\n后宫::https://www.mkzhan.com/category/?theme_id=10&page={{page}}\n耽美::https://www.mkzhan.com/category/?theme_id=11&page={{page}}\n玄幻::https://www.mkzhan.com/category/?theme_id=12&page={{page}}\n悬疑::https://www.mkzhan.com/category/?theme_id=13&page={{page}}\n恐怖::https://www.mkzhan.com/category/?theme_id=14&page={{page}}\n灵异::https://www.mkzhan.com/category/?theme_id=15&page={{page}}\n动作::https://www.mkzhan.com/category/?theme_id=16&page={{page}}\n科幻::https://www.mkzhan.com/category/?theme_id=17&page={{page}}\n战争::https://www.mkzhan.com/category/?theme_id=18&page={{page}}\n古风::https://www.mkzhan.com/category/?theme_id=19&page={{page}}\n穿越::https://www.mkzhan.com/category/?theme_id=20&page={{page}}\n竞技::https://www.mkzhan.com/category/?theme_id=21&page={{page}}\n百合::https://www.mkzhan.com/category/?theme_id=22&page={{page}}\n励志::https://www.mkzhan.com/category/?theme_id=23&page={{page}}\n同人::https://www.mkzhan.com/category/?theme_id=24&page={{page}}\n真人::https://www.mkzhan.com/category/?theme_id=26&page={{page}}\n霸总::https://www.mkzhan.com/category/?theme_id=1&page={{page}}",
+    "lastUpdateTime": 1733776999673,
+    "respondTime": 152862,
+    "ruleBookInfo": {
+      "author": "class.name@text",
+      "intro": "class.intro-total@text",
+      "kind": "class.comic-status@tag.span.0@text##题材:",
+      "lastChapter": "class.update-time@text",
+      "name": "class.comic-title.0@text"
+    },
+    "ruleContent": {
+      "content": "$..image@js:result.split(\"\\n\").map(x=>'<img src=\\\"'+x+'\\\">').join(\"\\n\")",
+      "imageStyle": "FULL",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "bookList": "class.cate-comic-list clearfix@class.common-comic-item",
+      "bookUrl": "class.cover@href",
+      "coverUrl": "img@data-src",
+      "intro": ".comic-feature@text",
+      "lastChapter": "class.comic-update@text##更至：",
+      "name": "class.comic__title@text"
+    },
+    "ruleSearch": {
+      "bookList": "class.search-comic-list@class.common-comic-item",
+      "bookUrl": "class.cover@href",
+      "coverUrl": "img@data-src",
+      "intro": ".comic-feature@text",
+      "lastChapter": "class.comic-update@text##更至：",
+      "name": "class.comic__title@tag.a.0@text"
+    },
+    "ruleToc": {
+      "chapterList": "-class.chapter__list-box@tag.li",
+      "chapterName": "a@text",
+      "chapterUrl": ".j-chapter-link@data-chapterid\n@js:\r\ncid=result;\r\nbid=baseUrl.match(/\\/(\\d+)\\//)[1],\n\n'https://comic.mkzcdn.com/chapter/content/v1/?chapter_id='+cid+'&comic_id='+bid+'&format=1&quality=1&sign=0&type=1&uid=0'",
+      "updateTime": ".data@text"
+    },
+    "searchUrl": "https://www.mkzhan.com/search/?keyword={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "[原校验状态] 待验证",
+    "bookSourceGroup": "漫画",
+    "bookSourceName": "知音漫客",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://m.zymk.cn",
+    "customButton": false,
+    "customOrder": 335,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": false,
+    "eventListener": false,
+    "exploreUrl": "热血::/sort/5_p{{page}}.html&&\n搞笑::/sort/6_p{{page}}.html&&\n玄幻::/sort/7_p{{page}}.html&&\n生活::/sort/8_p{{page}}.html&&\n恋爱::/sort/9_p{{page}}.html&&\n动作::/sort/10_p{{page}}.html&&\n科幻::/sort/11_p{{page}}.html&&\n战争::/sort/12_p{{page}}.html&&\n悬疑::/sort/13_p{{page}}.html&&\n恐怖::/sort/14_p{{page}}.html&&\n校园::/sort/15_p{{page}}.html&&\n历史::/sort/16_p{{page}}.html&&\n穿越::/sort/17_p{{page}}.html&&\n体育::/sort/19_p{{page}}.html&&\n都市::/sort/20_p{{page}}.html&&\n漫改::/sort/22_p{{page}}.html&&\n修真::/sort/53_p{{page}}.html&&\n霸总::/sort/62_p{{page}}.html&&\n古风::/sort/63_p{{page}}.html&&\n游戏::/sort/64_p{{page}}.html&&\n真人::/sort/65_p{{page}}.html&&\n武侠::/sort/66_p{{page}}.html&&",
+    "lastUpdateTime": 1734944913615,
+    "respondTime": 152791,
+    "ruleBookInfo": {
+      "author": "class.author@text",
+      "intro": "class.content@text",
+      "kind": "class.tags@a@text",
+      "name": "h1.name@text"
+    },
+    "ruleContent": {
+      "content": "@js:\nhost='http://mhpic.zymkcdn.com/comic/';\noriginal=result.match(/dr_original:\"([^\"]+)\"/)[1];\nend=result.match(/end_var:(\\d+)/)[1];\n//画质\nhigh='.jpg-zymk.high.webp';\nlow='.jpg-zymk.low.webp';\nmiddle='.jpg-zymk.middle.webp';\n\nhtml='';\nfor(i=1;i<=end;i++){\nhtml+='<img src=\"'+host+original+i+high+'\">\\n'\n}\nhtml",
+      "imageStyle": "FULL",
+      "themeAware": "False"
+    },
+    "ruleSearch": {
+      "author": "",
+      "bookList": "class.item@h3",
+      "bookUrl": "tag.a.0@href",
+      "coverUrl": "img@data-src",
+      "kind": "class.score@text",
+      "lastChapter": "class.chapter@text",
+      "name": "class.title@a@text"
+    },
+    "ruleToc": {
+      "chapterList": "-class.chapterlist@li@a",
+      "chapterName": "text",
+      "chapterUrl": "href"
+    },
+    "searchUrl": "https://m.zymk.cn/sort/all.html?key={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "美图网",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://meitulu.me/",
+    "customButton": false,
+    "customOrder": 344,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": false,
+    "eventListener": false,
+    "exploreUrl": "[{\"title\":\"日韩美女\",\"url\":\"https://meitulu.me/rihan/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"港台美女\",\"url\":\"https://meitulu.me/gangtai/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"比基尼\",\"url\":\"https://meitulu.me/t/bijini/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"国产美女\",\"url\":\"https://meitulu.me/guochan/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"风俗媚娘\",\"url\":\"https://meitulu.me/t/fengsumeiniang/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"女神\",\"url\":\"https://meitulu.me/t/nvshen/index_2{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"极品\",\"url\":\"https://meitulu.me/t/jipin/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"嫩模\",\"url\":\"https://meitulu.me/t/nenmo/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"尤物\",\"url\":\"https://meitulu.me/t/youwu/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"爆乳\",\"url\":\"https://meitulu.me/t/baoru/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"美胸\",\"url\":\"https://meitulu.me/t/meixiong/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"诱惑\",\"url\":\"https://meitulu.me/t/youhuo/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"少妇\",\"url\":\"https://meitulu.me/t/shaofu/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"长腿\",\"url\":\"https://meitulu.me/t/changtui/index_{{page}}.html\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}}]",
+    "lastUpdateTime": 1789964083566,
+    "respondTime": 178441,
+    "ruleBookInfo": {
+      "author": "class.container pt-3@tag.a.3@text",
+      "canReName": "",
+      "coverUrl": "",
+      "intro": "h5@text",
+      "kind": "class.container pt-3@tag.a.1@text",
+      "name": "h5@text",
+      "wordCount": "class.container pt-3@tag.div.6@text"
+    },
+    "ruleContent": {
+      "content": "class.mb-4 container-inner-fix-m@html",
+      "imageDecode": "",
+      "imageStyle": "full",
+      "nextContentUrl": "",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "author": "",
+      "bookList": "class.col-lg-3 col-md-4 col-6 mb-2@tag.div.0",
+      "bookUrl": "tag.a@href",
+      "coverUrl": "img@src",
+      "name": "tag.a@text"
+    },
+    "ruleSearch": {
+      "bookList": "class.col-lg-3 col-md-4 col-6 mb-2@tag.div.0",
+      "bookUrl": "tag.a@href",
+      "checkKeyWord": "美女",
+      "coverUrl": "img@src",
+      "name": "tag.a@text"
+    },
+    "ruleToc": {
+      "chapterList": "class.pagination my-pagination@a",
+      "chapterName": "text",
+      "chapterUrl": "",
+      "nextTocUrl": "text.下一页@href"
+    },
+    "searchUrl": "https://meitulu.me/search?q={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "漫蛙书苑",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.manwaku.com/",
+    "customButton": false,
+    "customOrder": 536,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": false,
+    "eventListener": false,
+    "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; Android 8.1.0; JKM-AL00b Build/HUAWEIJKM-AL00b; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/66.0.3359.126 MQQBrowser/6.2 TBS/044807 Mobile Safari/537.36\"}",
+    "lastUpdateTime": 1764927883550,
+    "respondTime": 121455,
+    "ruleBookInfo": {
+      "author": ".comic-meta a>span@text",
+      "coverUrl": "",
+      "kind": ".comic-tags-more>a:nth-child(1)>span@text",
+      "name": ".comic-info h2@text"
+    },
+    "ruleContent": {
+      "content": "$..url<js>\nresult.split('\\n').map(x=>`<img src=\"${x}\">`).join('\\n');\n</js>",
+      "themeAware": "False",
+      "title": ""
+    },
+    "ruleSearch": {
+      "author": "$.author",
+      "bookList": "$.data.list",
+      "bookUrl": "$.url",
+      "checkKeyWord": "鬼灭之刃",
+      "coverUrl": "$.cover",
+      "intro": "",
+      "kind": "$.tags",
+      "name": "$.title"
+    },
+    "ruleToc": {
+      "chapterList": "#chapter-grid-container a",
+      "chapterName": "@data-title",
+      "chapterUrl": "@href@js:a=result.split(\"/\")[3];b=`https://www.manwaku.com/api/comic/image/${a}?count=true`"
+    },
+    "searchUrl": "/api/search?type=mh&page={{page}}&pageSize=20&keyword={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "by.源论坛-XIATI\n注：\n地址發佈頁,大陸無需翻墻\nhttps://github.com/hongkong2094/dizhi.git",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "18色漫画",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://18seman.com",
+    "customButton": false,
+    "customOrder": 574,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "@js:\n// ==============================================\n// 🎯 18色漫 发现页配置（修正分类筛选无效）\n// ==============================================\n\n// 定义 Map 函数（使用 source 持久化存储）\nfunction Map(e) {\n    const { source } = this;\n    let infomap = String(source.getLoginHeader()).replace(/^#/, '');\n    infomap = (infomap != \"null\" && infomap != \"\" && infomap != null) ? infomap : \"{}\";\n    let map = JSON.parse(infomap);\n    return map[e] || \"\";\n}\n\nfunction setHeaders(mapObj) {\n    const { source } = this;\n    let old = String(source.getLoginHeader()).replace(/^#/, '');\n    let oldMap = (old != \"null\" && old != \"\" && old != null) ? JSON.parse(old) : {};\n    Object.assign(oldMap, mapObj);\n    source.putLoginHeader(\"#\" + JSON.stringify(oldMap));\n}\n\nconst CONFIG = {\n    siteName: \"18色漫\",\n    apiBase: \"\",\n    pageParam: \"page\",\n\n    filters: [\n        {\n            name: \"🔁 排序\",\n            key: \"order\",\n            options: [\n                { label: \"人气\", value: \"hits\" },\n                { label: \"最新\", value: \"addtime\" },\n                { label: \"评分\", value: \"score\" }\n            ],\n            default: \"人气\"\n        },\n        {\n            name: \"📖 状态\",\n            key: \"finish\",\n            options: [\n                { label: \"全部\", value: \"0\" },\n                { label: \"连载\", value: \"0\" },\n                { label: \"完结\", value: \"1\" }\n            ],\n            default: \"全部\"\n        },\n        {\n            name: \"💰 付费\",\n            key: \"pay\",\n            options: [\n                { label: \"全部\", value: \"0\" },\n                { label: \"免费\", value: \"0\" },\n                { label: \"付费\", value: \"1\" }\n            ],\n            default: \"全部\"\n        },\n        {\n            name: \"📚 分类\",\n            key: \"list\",\n            options: [\n                { label: \"全部\", value: \"0\" },\n                { label: \"都市\", value: \"5\" },\n                { label: \"恋爱\", value: \"6\" },\n                { label: \"出版漫画\", value: \"35\" },\n                { label: \"校园\", value: \"8\" },\n                { label: \"萝莉\", value: \"9\" },\n                { label: \"正太\", value: \"12\" },\n                { label: \"淫荡\", value: \"13\" },\n                { label: \"正妹\", value: \"17\" },\n                { label: \"肉慾\", value: \"18\" },\n                { label: \"狗血劇\", value: \"19\" },\n                { label: \"浪漫\", value: \"20\" },\n                { label: \"大尺度\", value: \"21\" },\n                { label: \"有夫之婦\", value: \"22\" },\n                { label: \"女大生\", value: \"23\" },\n                { label: \"同居\", value: \"24\" },\n                { label: \"巨乳\", value: \"25\" },\n                { label: \"調教\", value: \"26\" },\n                { label: \"动作\", value: \"27\" },\n                { label: \"不倫\", value: \"28\" },\n                { label: \"耽美\", value: \"29\" },\n                { label: \"好友\", value: \"30\" },\n                { label: \"校園\", value: \"31\" },\n                { label: \"3D\", value: \"32\" },\n                { label: \"後宮\", value: \"33\" },\n                { label: \"日漫\", value: \"34\" }\n            ],\n            default: \"全部\"\n        }\n    ],\n\n    tags: [\n        { name: \"全部\", tag: \"\" },\n        { name: \"校园\", tag: \"11\" },\n        { name: \"搞笑\", tag: \"13\" },\n        { name: \"穿越\", tag: \"14\" },\n        { name: \"后宫\", tag: \"15\" },\n        { name: \"耽美\", tag: \"16\" },\n        { name: \"恋爱\", tag: \"17\" },\n        { name: \"悬疑\", tag: \"18\" },\n        { name: \"恐怖\", tag: \"19\" },\n        { name: \"战争\", tag: \"20\" },\n        { name: \"动作\", tag: \"21\" },\n        { name: \"同人\", tag: \"22\" },\n        { name: \"竞技\", tag: \"23\" },\n        { name: \"励志\", tag: \"24\" },\n        { name: \"架空\", tag: \"25\" },\n        { name: \"灵异\", tag: \"26\" },\n        { name: \"百合\", tag: \"27\" },\n        { name: \"古风\", tag: \"28\" },\n        { name: \"生活\", tag: \"29\" },\n        { name: \"真人\", tag: \"30\" },\n        { name: \"都市\", tag: \"31\" },\n        { name: \"出版漫画\", tag: \"49\" },\n        { name: \"勾引\", tag: \"51\" },\n        { name: \"巨乳\", tag: \"52\" },\n        { name: \"性感\", tag: \"53\" },\n        { name: \"欲望\", tag: \"54\" },\n        { name: \"肉体\", tag: \"55\" },\n        { name: \"淫乱\", tag: \"56\" },\n        { name: \"韩国\", tag: \"57\" },\n        { name: \"剧情\", tag: \"58\" },\n        { name: \"驱魔师\", tag: \"59\" },\n        { name: \"多人\", tag: \"60\" },\n        { name: \"群交\", tag: \"61\" },\n        { name: \"超能力\", tag: \"62\" },\n        { name: \"後宮\", tag: \"63\" },\n        { name: \"按摩\", tag: \"64\" },\n        { name: \"性敏感帶\", tag: \"65\" },\n        { name: \"继母\", tag: \"66\" },\n        { name: \"翘臀\", tag: \"67\" },\n        { name: \"乱伦\", tag: \"68\" },\n        { name: \"性教育\", tag: \"69\" },\n        { name: \"刺激\", tag: \"70\" },\n        { name: \"萝莉\", tag: \"71\" },\n        { name: \"工读生\", tag: \"72\" },\n        { name: \"漫画店\", tag: \"73\" },\n        { name: \"打工\", tag: \"74\" },\n        { name: \"女学生\", tag: \"75\" },\n        { name: \"性欲旺盛\", tag: \"76\" },\n        { name: \"司机\", tag: \"77\" },\n        { name: \"乡下\", tag: \"78\" },\n        { name: \"夫妻\", tag: \"79\" },\n        { name: \"偷情\", tag: \"80\" },\n        { name: \"地下戀情\", tag: \"81\" },\n        { name: \"家政婦\", tag: \"82\" },\n        { name: \"姐妹\", tag: \"83\" },\n        { name: \"懸疑\", tag: \"84\" },\n        { name: \"桃色诱惑\", tag: \"85\" },\n        { name: \"深渊\", tag: \"86\" },\n        { name: \"淫荡\", tag: \"87\" },\n        { name: \"时光倒流\", tag: \"88\" },\n        { name: \"女同事\", tag: \"89\" },\n        { name: \"长腿\", tag: \"90\" },\n        { name: \"邻居\", tag: \"91\" },\n        { name: \"人妻\", tag: \"92\" },\n        { name: \"仙人跳\", tag: \"93\" },\n        { name: \"饥渴\", tag: \"94\" },\n        { name: \"都市都市\", tag: \"95\" },\n        { name: \"戲劇\", tag: \"96\" },\n        { name: \"肉慾\", tag: \"97\" },\n        { name: \"慾望\", tag: \"98\" },\n        { name: \"女白领\", tag: \"99\" },\n        { name: \"OL\", tag: \"100\" },\n        { name: \"颜值女孩\", tag: \"101\" },\n        { name: \"捆绑\", tag: \"102\" },\n        { name: \"入伍倒数中\", tag: \"103\" },\n        { name: \"同居\", tag: \"104\" },\n        { name: \"朋友妻\", tag: \"105\" },\n        { name: \"大嫂\", tag: \"106\" },\n        { name: \"前女友\", tag: \"107\" },\n        { name: \"基因\", tag: \"108\" },\n        { name: \"雨声\", tag: \"109\" },\n        { name: \"调教\", tag: \"110\" },\n        { name: \"SM\", tag: \"111\" },\n        { name: \"学姐\", tag: \"112\" },\n        { name: \"老男人\", tag: \"113\" },\n        { name: \"自慰\", tag: \"114\" },\n        { name: \"暴富\", tag: \"115\" },\n        { name: \"學校\", tag: \"116\" },\n        { name: \"老師\", tag: \"117\" },\n        { name: \"浪漫\", tag: \"118\" },\n        { name: \"上流社会\", tag: \"119\" },\n        { name: \"精神病院\", tag: \"120\" },\n        { name: \"男看护\", tag: \"121\" },\n        { name: \"天赋异禀\", tag: \"122\" },\n        { name: \"神器\", tag: \"123\" },\n        { name: \"御姐\", tag: \"124\" },\n        { name: \"暧昧\", tag: \"125\" },\n        { name: \"正太\", tag: \"126\" },\n        { name: \"司機\", tag: \"127\" },\n        { name: \"私宅\", tag: \"128\" },\n        { name: \"有夫之婦\", tag: \"129\" },\n        { name: \"夫人\", tag: \"130\" },\n        { name: \"千金小姐\", tag: \"131\" },\n        { name: \"女教师\", tag: \"132\" },\n        { name: \"强奸\", tag: \"133\" },\n        { name: \"大学生\", tag: \"134\" },\n        { name: \"社团\", tag: \"135\" },\n        { name: \"性爱\", tag: \"136\" },\n        { name: \"背叛\", tag: \"137\" },\n        { name: \"NTR\", tag: \"138\" },\n        { name: \"誘惑\", tag: \"139\" },\n        { name: \"入贅女婿\", tag: \"140\" },\n        { name: \"岳母\", tag: \"141\" },\n        { name: \"不倫\", tag: \"142\" },\n        { name: \"闺蜜\", tag: \"143\" },\n        { name: \"\", tag: \"144\" },\n        { name: \"女友\", tag: \"145\" },\n        { name: \"肥臀\", tag: \"146\" },\n        { name: \"骚逼\", tag: \"147\" },\n        { name: \"女神\", tag: \"148\" },\n        { name: \"雙重身分\", tag: \"149\" },\n        { name: \"特殊性癖好\", tag: \"150\" },\n        { name: \"女大生\", tag: \"151\" },\n        { name: \"調教\", tag: \"152\" },\n        { name: \"校園\", tag: \"153\" },\n        { name: \"玩具\", tag: \"154\" },\n        { name: \"小穴\", tag: \"155\" },\n        { name: \"诱惑\", tag: \"156\" },\n        { name: \"熟女\", tag: \"157\" },\n        { name: \"姐姐\", tag: \"158\" },\n        { name: \"好友\", tag: \"159\" },\n        { name: \"登山\", tag: \"160\" },\n        { name: \"同好會\", tag: \"161\" },\n        { name: \"野外\", tag: \"162\" },\n        { name: \"喷射\", tag: \"163\" },\n        { name: \"职场\", tag: \"164\" },\n        { name: \"制服\", tag: \"165\" },\n        { name: \"淫穴\", tag: \"166\" },\n        { name: \"小姨子\", tag: \"167\" },\n        { name: \"同事\", tag: \"168\" },\n        { name: \"恢復單身\", tag: \"169\" },\n        { name: \"好男人\", tag: \"170\" },\n        { name: \"母女\", tag: \"171\" },\n        { name: \"仙女\", tag: \"172\" },\n        { name: \"樵夫\", tag: \"173\" },\n        { name: \"應用程式\", tag: \"174\" },\n        { name: \"正妹\", tag: \"175\" },\n        { name: \"打工仔\", tag: \"176\" },\n        { name: \"小說改編\", tag: \"177\" },\n        { name: \"學姊\", tag: \"178\" },\n        { name: \"學妹\", tag: \"179\" },\n        { name: \"現代奇幻\", tag: \"180\" },\n        { name: \"初戀\", tag: \"181\" },\n        { name: \"老少配\", tag: \"182\" },\n        { name: \"NTL\", tag: \"183\" },\n        { name: \"報仇\", tag: \"184\" },\n        { name: \"聯誼\", tag: \"185\" },\n        { name: \"暴力\", tag: \"186\" },\n        { name: \"獄警\", tag: \"187\" },\n        { name: \"更生人\", tag: \"188\" },\n        { name: \"犯罪\", tag: \"189\" },\n        { name: \"女囚\", tag: \"190\" },\n        { name: \"監獄\", tag: \"191\" },\n        { name: \"凌辱\", tag: \"192\" },\n        { name: \"護理師\", tag: \"193\" },\n        { name: \"大尺度\", tag: \"194\" },\n        { name: \"奴隸\", tag: \"195\" },\n        { name: \"醫院\", tag: \"196\" },\n        { name: \"強迫\", tag: \"197\" },\n        { name: \"奇幻\", tag: \"198\" },\n        { name: \"辦公室\", tag: \"199\" },\n        { name: \"CEO\", tag: \"200\" },\n        { name: \"极品\", tag: \"201\" },\n        { name: \"成瘾\", tag: \"202\" },\n        { name: \"生存\", tag: \"204\" },\n        { name: \"奴隶\", tag: \"205\" },\n        { name: \"老师\", tag: \"206\" },\n        { name: \"教室\", tag: \"207\" },\n        { name: \"乱了\", tag: \"208\" },\n        { name: \"教授\", tag: \"209\" },\n        { name: \"出轨\", tag: \"210\" },\n        { name: \"赘婿\", tag: \"211\" },\n        { name: \"攻略\", tag: \"212\" },\n        { name: \"色诱\", tag: \"213\" },\n        { name: \"幼儿\", tag: \"214\" },\n        { name: \"微码\", tag: \"215\" },\n        { name: \"狗血劇\", tag: \"216\" },\n        { name: \"3D\", tag: \"217\" },\n        { name: \"日漫\", tag: \"218\" }\n    ],\n\n    urlTemplate: \"/index.php/api/data/comic?type[order]={{order}}&type[list]={{list}}&type[pay]={{pay}}&type[finish]={{finish}}{{#if tag}}&type[tags]={{tag}}{{/if}}&page={{page}}\"\n};\n\n// ==============================================\n// 🛠️ 工具函数区\n// ==============================================\nconst all = [];\nconst flexBasis = { 1: 1, 2: 0.4, 3: 0.25, 4: 0.2, 5: 0.15, 7: 0.1, 10: 0.05 };\n\nfunction push(title, url, flexBasisPercent, flexGrow, action) {\n    const item = {\n        title: title,\n        url: url,\n        style: {\n            layout_flexGrow: flexGrow === 0 ? 0 : 1,\n            layout_flexBasisPercent: flexBasisPercent\n        }\n    };\n    if (action) Object.assign(item, action);\n    all.push(item);\n}\n\nfunction show(key, value) {\n    setHeaders.call(this, { [key]: value });\n    java.refreshExplore();\n}\n\nfunction getVal(key) {\n    return Map.call(this, key) || \"\";\n}\n\nfunction renderTemplate(template, data) {\n    let result = template.replace(/{{#if (\\w+)}}(.*?){{\\/if}}/g, (match, key, content) => {\n        return data[key] ? content : \"\";\n    });\n    result = result.replace(/{{(\\w+)}}/g, (match, key) => {\n        let val = data[key];\n        return val !== undefined ? val : \"\";\n    });\n    return result;\n}\n\nfunction buildUrl(tag) {\n    const orderMap = { \"人气\": \"hits\", \"最新\": \"addtime\", \"评分\": \"score\" };\n    let orderLabel = getVal.call(this, \"order\") || CONFIG.filters[0].default;\n    let order = orderMap[orderLabel] || \"hits\";\n\n    const finishMap = { \"全部\": \"0\", \"连载\": \"0\", \"完结\": \"1\" };\n    let finishLabel = getVal.call(this, \"finish\") || CONFIG.filters[1].default;\n    let finish = finishMap[finishLabel] || \"0\";\n\n    const payMap = { \"全部\": \"0\", \"免费\": \"0\", \"付费\": \"1\" };\n    let payLabel = getVal.call(this, \"pay\") || CONFIG.filters[2].default;\n    let pay = payMap[payLabel] || \"0\";\n\n    const listMap = {};\n    CONFIG.filters[3].options.forEach(opt => { listMap[opt.label] = opt.value; });\n    let listLabel = getVal.call(this, \"list\") || CONFIG.filters[3].default;\n    let list = listMap[listLabel] || \"0\";\n\n    const finalTag = (tag && tag !== \"\") ? tag : \"\";\n\n    const data = {\n        order: order,\n        finish: finish,\n        pay: pay,\n        list: list,\n        tag: finalTag,\n        page: \"{{page}}\"\n    };\n    let url = CONFIG.apiBase + renderTemplate(CONFIG.urlTemplate, data);\n    url = url.replace(/&+/g, '&').replace(/[?&]$/, '');\n    return url;\n}\n\nfunction generateSelectAction(filter) {\n    const map = {};\n    filter.options.forEach(o => map[o.label] = o.value);\n    return `\n        const map = ${JSON.stringify(map)};\n        show(map[infoMap['${filter.name}']], '${filter.key}');\n    `;\n}\n\n// ==============================================\n// 🚀 布局生成\n// ==============================================\ntry {\n    const self = this;\n\n    push(\"🔍 筛选条件\", \"\", flexBasis[1]);\n\n    push(CONFIG.filters[0].name, \"\", flexBasis[1], 1, {\n        type: \"select\",\n        chars: CONFIG.filters[0].options.map(o => o.label),\n        default: CONFIG.filters[0].default,\n        action: generateSelectAction(CONFIG.filters[0])\n    });\n\n    for (let i = 1; i <= 2; i++) {\n        push(CONFIG.filters[i].name, \"\", flexBasis[2], 1, {\n            type: \"select\",\n            chars: CONFIG.filters[i].options.map(o => o.label),\n            default: CONFIG.filters[i].default,\n            action: generateSelectAction(CONFIG.filters[i])\n        });\n    }\n\n    push(CONFIG.filters[3].name, \"\", flexBasis[1], 1, {\n        type: \"select\",\n        chars: CONFIG.filters[3].options.map(o => o.label),\n        default: CONFIG.filters[3].default,\n        action: generateSelectAction(CONFIG.filters[3])\n    });\n\n    push(\"🏷️ 标签分类\", \"\", flexBasis[1]);\n\n    CONFIG.tags.forEach(tag => {\n        push(tag.name, buildUrl.call(self, tag.tag), flexBasis[4], 1, {\n            action: `show('currentTag', '${tag.tag}')`\n        });\n    });\n\n    push(\"❌ 清除标签\", buildUrl.call(self, \"\"), flexBasis[4], 1, {\n        action: \"show('currentTag', '')\"\n    });\n\n    result = JSON.stringify(all);\n} catch (e) {\n    java.longToast(\"发现页加载失败：\" + e.message);\n    result = \"[]\";\n}",
+    "header": "{\"Referer\": \"https://18seman.com\"}",
+    "jsLib": "function Map(e,that) { \n    const { source } = that || this;\n    return getHeaderMap(that||this)[e]??\"\"\n}\nfunction getHeaderMap(_){\n    const { source,java } = _ || this;\n    let infomap = String(source.getLoginHeader()).replace(/^#/,'');\n    infomap = (infomap!=\"null\"&&infomap!=\"\"&&infomap!=null)?infomap:\"{}\";\n    return JSON.parse(infomap);\n}\n\nfunction setHeaders(){\n    const { source,java } = this;\n    let map = getHeaderMap(this);\n    for(let i=0;i<arguments.length;i++){\n        let k =arguments[i].split(\"=\")[0];\n        let v =arguments[i].split(\"=\")[1];\n        map[k] = v;\n    }\n    source.putLoginHeader(\"#\"+JSON.stringify(map))\n}\n\nfunction show(m,t){\n    const {java,source} = this;\n    this.setHeaders(t+\"=\"+m);\n    java.refreshExplore();\n}\n\nfunction isShow(m,z){\n    const {source,java} = this;\n    return (this.Map(m) == z || this.Map(m)==\"\")\n}\n\nfunction formatTimeDynamic(totalSeconds) {\n  const hours = Math.floor(totalSeconds / 3600);\n  const remainingSeconds = totalSeconds % 3600;\n  const minutes = Math.floor(remainingSeconds / 60);\n  const seconds = remainingSeconds % 60;\n  \n  const parts = [];\n  \n  if (hours > 0) {\n    parts.push(hours.toString().padStart(2, '0'));\n  }\n  \n  if (hours > 0) {\n    parts.push(minutes.toString().padStart(2, '0'));\n  } else {\n    parts.push(minutes.toString());\n  }\n  \n  parts.push(seconds.toString().padStart(2, '0'));\n  \n  return parts.join(':');\n}\n\nfunction formatCount(count) {\n  if (count < 10000) return count.toString();  \n  const inWan = (count / 10000).toFixed(2);\n  return inWan.endsWith('.00') \n    ? `${inWan.split('.')[0]}万` \n    : `${inWan}万`;\n}\n",
+    "lastUpdateTime": 1784711825527,
+    "respondTime": 155205,
+    "ruleBookInfo": {
+      "author": "//*[@class=\"detail-info-tip\"][1]/span[1]/a/text()",
+      "coverUrl": ".detail-info-cover@src",
+      "intro": ".detail-info-content@text",
+      "kind": ".detail-info-tip span:eq(2) .item a@text",
+      "name": ".detail-info-title@text"
+    },
+    "ruleContent": {
+      "content": "<js>\nvar imgs = java.getElements(\".main-container .main-item img\");\nvar html = \"\";\nfor (var i = 0; i < imgs.size(); i++) {\n    html += '<img src=\"' + imgs.get(i).attr(\"src\") + '\">\\n';\n}\nhtml;\n</js>",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "author": "$.author",
+      "bookList": "$.data",
+      "bookUrl": "$.url",
+      "coverUrl": "$.pic",
+      "intro": "$.text",
+      "kind": "$.tags[*]",
+      "lastChapter": "$.chapter_name",
+      "name": "$.name"
+    },
+    "ruleSearch": {
+      "bookList": "div.mh-item",
+      "bookUrl": "h2 a@href",
+      "coverUrl": "img@src",
+      "intro": "p.manga-i-list-subtitle@text",
+      "lastChapter": "p.chapter a@text",
+      "name": "h2@text"
+    },
+    "ruleToc": {
+      "chapterList": "#chapterlistload a",
+      "chapterName": "text",
+      "chapterUrl": "href"
+    },
+    "searchUrl": "/index.php/search?key={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "友漫画",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.seyoumanhua.top",
+    "customButton": false,
+    "customOrder": 575,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "@js:\nvar result = [];\njava.toast(\"🔥正在刷新列表,请稍等！\");\nvar push = (title, url, size) => result.push({\n    \"title\": title,\n    \"url\": url,\n    \"style\": {\n        \"layout_flexGrow\": 1,\n        \"layout_flexBasisPercent\": size\n    }\n});\nvar baseUrl = \"https://seyoumanhua.com/index.php/category/\";\nvar tag = java.ajax(baseUrl);\nif (tag) {\n    var a = org.jsoup.Jsoup.parse(tag).select(\".highList a\");\n    push(\"排行榜\", null, 1);\n    for (var i in a) {\n        var title = a[i].text();\n        var url = a[i].attr(\"href\");\n        var size = 0.33;\n        title = String(title).replace(/\\s/g, \"\");\n        url = String(url)+ \"/page/{{page}}\";      \n        push(title, url, size);\n  }\n\n} else {\n  java.toast(\"🤔列表刷新失败！！！\");     \n} \nJSON.stringify(result);",
+    "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; U; Android 13; zh-Hans-CN; PFJM10 Build/TP1A.220905.001) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/135.0.4896.58 Quark/6.13.6.581 Mobile Safari/537.36\", \"Accept-Language\": \"zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7\"}",
+    "lastUpdateTime": 1784712207560,
+    "respondTime": 155832,
+    "ruleBookInfo": {
+      "author": ".author_name@text",
+      "coverUrl": ".comic_cover@data-original",
+      "intro": "<br>🏷 标签：\n{{@.tags@text##\\s##,}}\n📖 简介：\n{{@.details@textNodes}}",
+      "kind": ".menu_order@text&&.looking_chapter@text##更新时间：",
+      "name": ".comic_name@h1@text"
+    },
+    "ruleContent": {
+      "content": ".comic_chapter_content@img@html",
+      "imageStyle": "FULL",
+      "themeAware": "False"
+    },
+    "ruleSearch": {
+      "bookList": ".comic_cover_container",
+      "bookUrl": "a.0@href",
+      "coverUrl": ".comic_cover@data-original",
+      "lastChapter": ".comic_cover_desc@text",
+      "name": "a.1@text"
+    },
+    "ruleToc": {
+      "chapterList": ".row_catalog_list@a",
+      "chapterName": "text",
+      "chapterUrl": "href"
+    },
+    "searchUrl": "/index.php/search/{{key}}/{{page}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "找回页19manhua.com",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "大人漫画",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://drmh3.com/",
+    "concurrentRate": "50/60000",
+    "customButton": false,
+    "customOrder": 576,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "[\n  {\n    \"title\": \"♕ 分类 ♕\",\n    \"url\": \"\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 1}\n  },\n  {\n    \"title\": \"韩漫\",\n    \"url\": \"/comics-catalog/韩漫/ob/time/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"日漫\",\n    \"url\": \"/comics-catalog/日漫/ob/time/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"真人\",\n    \"url\": \"/comics-catalog/真人/ob/time/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"3D漫画\",\n    \"url\": \"/comics-catalog/3D漫画/ob/time/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 1\n    }\n  },\n  {\n    \"title\": \"连载中\",\n    \"url\": \"/comics-catalog/all/ob/time/st/serialized/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"已完结\",\n    \"url\": \"/comics-catalog/all/ob/time/st/completed/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },{\n    \"title\": \"♕ 排序 ♕\",\n    \"url\": \"\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 1}\n  },\n  {\n    \"title\": \"最近更新\",\n    \"url\": \"/comics-catalog/all/ob/time/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"本周最热\",\n    \"url\": \"/comics-catalog/all/ob/hits/st/all/page/{{page}}\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },{\n    \"title\": \"新书上架\",\n    \"url\": \"/latest-comics/latest-comics\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"推荐漫画\",\n    \"url\": \"/latest-comics/recommend\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },{\n    \"title\": \"♕ 排行榜 ♕\",\n    \"url\": \"\",\n    \"style\": {\n      \"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 1}\n  },\n  {\n    \"title\": \"日榜\",\n    \"url\": \"/desirable-comics/daily\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },{\n  \"title\": \"周榜\",\n    \"url\": \"/desirable-comics/weekly\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"月榜\",\n    \"url\": \"/desirable-comics/monthly\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  },\n  {\n    \"title\": \"总榜\",\n    \"url\": \"/desirable-comics/all\",\n    \"style\": {\"layout_flexGrow\": 1,\n      \"layout_flexBasisPercent\": 0.4\n    }\n  }\n]\n",
+    "lastUpdateTime": 1782291280076,
+    "respondTime": 149652,
+    "ruleBookInfo": {
+      "author": "class.hl-full-box clearfix@class.clearfix.0@class.hl-col-xs-12.3@text##作者：",
+      "intro": "class.hl-full-box clearfix.0@class.clearfix.0@tag.li.5@text",
+      "kind": "{{@@class.hl-data-xs hl-text-muted@class.hl-data-xs hl-text-muted@a.1@text}},{{@@class.hl-score-nums hl-text-subs.0@text}}分",
+      "wordCount": "class.hl-data-xs hl-text-muted@class.hl-data-xs hl-text-muted@a.0@text"
+    },
+    "ruleContent": {
+      "content": "class.container@tag.center.3@html",
+      "imageStyle": "full",
+      "themeAware": "False"
+    },
+    "ruleSearch": {
+      "bookList": "class.row@tag.li",
+      "bookUrl": "tag.a.1@href",
+      "checkKeyWord": "洞洞杂货店",
+      "coverUrl": "tag.a.0@data-original",
+      "intro": "tag.div.-1@text",
+      "name": "tag.a.1@text"
+    },
+    "ruleToc": {
+      "chapterList": "id.hl-plays-list@tag.a",
+      "chapterName": "@title",
+      "chapterUrl": "@href"
+    },
+    "searchUrl": "comics-searching/{{key}}/page/{{page}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "",
+    "bookSourceGroup": "漫画",
+    "bookSourceName": "大树漫画",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.dashumanhua.com",
+    "bookUrlPattern": "",
+    "customButton": false,
+    "customOrder": 577,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": false,
+    "eventListener": false,
+    "exploreUrl": "冒险热血::/category/maoxianrexue/index-{{page}}.html\n玄幻科幻::/category/xuanhuankehuan/index-{{page}}.html\n侦探推理::/category/zhentantuili/index-{{page}}.html\n耽美爱情::/category/danmeiaiqing/index-{{page}}.html\n生活漫画::/category/shenghuomanhua/index-{{page}}.html\n其他::/category/qita/index-{{page}}.html\n武侠格斗::/category/wuxiagedou/index-{{page}}.html",
+    "lastUpdateTime": 1718443810034,
+    "respondTime": 155700,
+    "ruleBookInfo": {
+      "author": "class.shuxin@dd.0@a@text",
+      "coverUrl": "",
+      "init": "",
+      "intro": ".bookms@.ms@text",
+      "kind": "class.shuxin@dd.1@a@text",
+      "lastChapter": "",
+      "name": "h1@text",
+      "wordCount": ""
+    },
+    "ruleContent": {
+      "content": "@js:\r\ntry{\nheaders={\"headers\":{\"Referer\":baseUrl}};\r\ne=eval(result.match(/else\\s*?\\{\\s*?(eval\\([\\s\\S]+?\\{\\}\\)\\))\\s*\\}\\s*var/)[1]);\r\npicTree.map(a=>'<img src=\"'+a+','+JSON.stringify(headers)+'\">').join(\"\\n\")\r\n}catch(e){}",
+      "imageStyle": "FULL",
+      "nextContentUrl": "",
+      "replaceRegex": "",
+      "themeAware": "False",
+      "webJs": ""
+    },
+    "ruleExplore": {
+      "author": "",
+      "bookList": "",
+      "bookUrl": "",
+      "coverUrl": "",
+      "intro": "",
+      "lastChapter": "",
+      "name": ""
+    },
+    "ruleSearch": {
+      "author": "",
+      "bookList": "class.alllist@dt",
+      "bookUrl": "a@href",
+      "coverUrl": "img@src",
+      "intro": "",
+      "kind": "",
+      "lastChapter": ".who@a@text",
+      "name": ".ti@text"
+    },
+    "ruleToc": {
+      "chapterList": "-id.ul_chapter1@li",
+      "chapterName": "tag.a@text",
+      "chapterUrl": "tag.a@href",
+      "isVip": "",
+      "nextTocUrl": "",
+      "updateTime": ""
+    },
+    "searchUrl": "https://www.dashumanhua.com/search?types=comic&searhword={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "漫小肆",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.jjmh.top/",
+    "customButton": false,
+    "customOrder": 580,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "[{\"title\":\"连载\",\"url\":\"/booklist?tag=全部&area=-1&end=0&page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.4,\"layout_flexGrow\":1}},\n{\"title\":\"完结\",\"url\":\"/booklist?tag=全部&area=-1&end=1&page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.4,\"layout_flexGrow\":1}},\n{\"title\":\"都市\",\"url\":\"/booklist?tag=都市&page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.4,\"layout_flexGrow\":1}},\n{\"title\":\"出版\",\"url\":\"/booklist?tag=出版漫画&page={{page}}\",\"style\":{\"layout_flexBasisPercent\":0.4,\"layout_flexGrow\":1}}]",
+    "header": "{\"User-Agent\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36\"}",
+    "lastUpdateTime": 1787169355248,
+    "respondTime": 156081,
+    "ruleBookInfo": {
+      "author": "class.subtitle.1@text",
+      "coverUrl": "class.cover.0@tag.img@src",
+      "intro": "class.block.4@text",
+      "kind": "class.block.3@text",
+      "lastChapter": "class.block.3@text",
+      "name": "class.info@tag.h1@text",
+      "wordCount": "class.block.0@text"
+    },
+    "ruleContent": {
+      "content": "class.comiclist@tag.div@class.comicpage@tag.div@tag.img@html\n\n@js:\nfunction removeDuplicateImgTags(str) { \n// 定义了一个名为 removeDuplicateImgTags 的函数，它接受一个字符串参数 str\n\nvar imgTags = str.split(/\\n|\\r/).filter(Boolean); \n// 将输入的字符串 str 按照换行符 \\n 或回车符 \\r 进行分割，得到一个字符串数组 imgTags\n// 然后使用 filter(Boolean) 方法过滤掉空字符串元素\n\nvar uniqueImgTags = Array.from(new Set(imgTags)); \n// 通过创建一个 Set 数据结构来去除 imgTags 数组中的重复元素，并使用 Array.from 方法将其转换回数组 uniqueImgTags\n\nreturn uniqueImgTags.join('\\n'); \n// 将 uniqueImgTags 数组的元素用换行符 \\n 连接成一个字符串并返回\n\n}\n\njava.log(removeDuplicateImgTags(result));\n// 调用 removeDuplicateImgTags 函数，并将结果传递给 java.log 方法进行输出，这里的 result 是“class.comiclist@tag.div@class.comicpage@tag.div@tag.img@html”字符串变量",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "coverUrl": "class.mh-item@tag.a@tag.p@style\n@js:\nfunction extractUrl(str) {\n  var regex = /url\\((.*?)\\)/;\n  var match = str.match(regex);\n  return match? match[1] : null;\n}\njava.log(extractUrl(result))"
+    },
+    "ruleSearch": {
+      "bookList": "class.mh-list col7@li",
+      "bookUrl": "tag.a@href",
+      "coverUrl": "class.mh-item@tag.a@tag.p@style\n@js:\nfunction extractUrl(str) {\n  var regex = /url\\((.*?)\\)/;\n  var match = str.match(regex);\n  return match? match[1] : null;\n}\njava.log(extractUrl(result))",
+      "lastChapter": "class.chapter@text",
+      "name": "class.mh-item@a@text"
+    },
+    "ruleToc": {
+      "chapterList": "class.view-win-list detail-list-select@li",
+      "chapterName": "tag.a@text",
+      "chapterUrl": "tag.a@href"
+    },
+    "searchUrl": "https://www.jjmh.top/search?keyword={{key}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "斯诺伤漫画源\nby二月无雪修复\n交流群：756138903",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "老司机",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://www.laosijix.com",
+    "customButton": false,
+    "customOrder": 584,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "<js>\nvar result = [];\n\nvar categoryMap = {\n    \"分类\": \"category\",\n    \"更新\": \"update\",\n    \"排行\": \"ranking\"\n};\n\nvar categoryType = infoMap[\"分类\"] || \"分类\";\nvar ct = categoryMap[categoryType];\n\nresult.push({\n    \"title\": \"分类\",\n    \"type\": \"select\",\n    \"chars\": [\"分类\", \"更新\", \"排行\"],\n    \"default\": categoryType,\n    \"action\": \"java.refreshExplore()\",\n    \"style\": {\"layout_flexGrow\": 1, \"layout_flexBasisPercent\": 1}\n});\n\nif (ct === \"category\") {\n    var tags = [\"全部\",\"正妹\",\"恋爱\",\"出版漫画\",\"肉慾\",\"浪漫\",\"大尺度\",\"巨乳\",\"有夫之婦\",\"女大生\",\"狗血劇\",\"同居\",\"好友\",\"調教\",\"动作\",\"後宮\",\"不倫\",\"3D\",\"校園\",\"耽美\",\"日漫\"];\n    var tagMap = {\n        \"全部\": \"all\", \"正妹\": \"%E6%AD%A3%E5%A6%B9\", \"恋爱\": \"%E6%81%8B%E7%88%B1\", \"出版漫画\": \"%E5%87%BA%E7%89%88%E6%BC%AB%E7%94%BB\",\n        \"肉慾\": \"%E8%82%89%E6%85%BE\", \"浪漫\": \"%E6%B5%AA%E6%BC%AB\", \"大尺度\": \"%E5%A4%A7%E5%B0%BA%E5%BA%A6\", \"巨乳\": \"%E5%B7%A8%E4%B9%B3\",\n        \"有夫之婦\": \"%E6%9C%89%E5%A4%AB%E4%B9%8B%E5%A9%A6\", \"女大生\": \"%E5%A5%B3%E5%A4%A7%E7%94%9F\", \"狗血劇\": \"%E7%8B%97%E8%A1%80%E5%8A%87\", \"同居\": \"%E5%90%8C%E5%B1%85\",\n        \"好友\": \"%E5%A5%BD%E5%8F%8B\", \"調教\": \"%E8%AA%BF%E6%95%99\", \"动作\": \"%E5%8A%A8%E4%BD%9C\", \"後宮\": \"%E5%BE%8C%E5%AE%AE\",\n        \"不倫\": \"%E4%B8%8D%E5%80%AB\", \"3D\": \"3D\", \"校園\": \"%E6%A0%A1%E5%9C%92\", \"耽美\": \"%E8%80%BD%E7%BE%8E\", \"日漫\": \"%E6%97%A5%E6%BC%AB\"\n    };\n    for (var i = 0; i < tags.length; i++) {\n        var t = tags[i];\n        var url = \"/comics/\" + tagMap[t] + \"/ob/time/st/all/page/{{page}}\";\n        result.push({\n            \"title\": t,\n            \"url\": url,\n            \"style\": {\"layout_flexGrow\": 1, \"layout_flexBasisPercent\": 0.25}\n        });\n    }\n} else if (ct === \"update\") {\n    var ups = [\"最新更新\", \"新书发布\", \"推荐漫画\"];\n    var upUrls = [\"/update\", \"/update/newbook\", \"/update/recommend\"];\n    for (var i = 0; i < ups.length; i++) {\n        result.push({\n            \"title\": ups[i],\n            \"url\": upUrls[i],\n            \"style\": {\"layout_flexGrow\": 1, \"layout_flexBasisPercent\": 1}\n        });\n    }\n} else if (ct === \"ranking\") {\n    var ranks = [\"总榜\", \"周榜\", \"日榜\", \"月榜\"];\n    var rankUrls = [\"/ranking\", \"/ranking/weekly\", \"/ranking/daily\", \"/ranking/monthly\"];\n    for (var i = 0; i < ranks.length; i++) {\n        result.push({\n            \"title\": ranks[i],\n            \"url\": rankUrls[i],\n            \"style\": {\"layout_flexGrow\": 1, \"layout_flexBasisPercent\": 0.5}\n        });\n    }\n}\n\nJSON.stringify(result);\n</js>",
+    "header": "{\"User-Agent\": \"Mozilla/5.0 (Linux; Android 13; 2210132C Build/TKQ1.221114.001) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36\", \"Referer\": \"https://www.laosijix.com/\"}",
+    "lastUpdateTime": 1786773178135,
+    "respondTime": 155110,
+    "ruleBookInfo": {
+      "author": "table.table tr.0 td a.0@text",
+      "coverUrl": "class.detail-cover@tag.img@src",
+      "intro": ".text-break@text",
+      "kind": "table.table tr.0 td a@text",
+      "name": "h1.fs-5@text"
+    },
+    "ruleContent": {
+      "content": "#m_r_imgbox_0 img@data-src\n@js:\nvar lines = result.split(\"\\n\");\nvar newLines = [];\nfor (var i = 0; i < lines.length; i++) {\n  if (lines[i]) {\n    newLines.push('<img src=\"' + lines[i] + '\">');\n  }\n}\nnewLines.join(\"\\n\")",
+      "imageStyle": "FULL",
+      "nextContentUrl": "text.下一章@href",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "bookList": "class.row.comic-list@tag.a",
+      "bookUrl": "href",
+      "coverUrl": "class.cover@tag.img@src",
+      "lastChapter": "class.last-time@text",
+      "name": "class.title@text"
+    },
+    "ruleSearch": {
+      "bookList": "class.row.comic-list@tag.a",
+      "bookUrl": "href",
+      "coverUrl": "class.cover@tag.img@src",
+      "lastChapter": "class.last-time@text",
+      "name": "class.title@text"
+    },
+    "ruleToc": {
+      "chapterList": "@js:\nconst doc = org.jsoup.Jsoup.parse(result);\nconst links = doc.select(\"span.vol-item-info a\");\nconst chapters = [];\nfor (var i = 0; i < links.size(); i++) {\n    var a = links.get(i);\n    chapters.push({\n        title: String(a.text()),\n        url: String(a.attr(\"href\"))\n    });\n}\nchapters.reverse();\nchapters;",
+      "chapterName": "title",
+      "chapterUrl": "url"
+    },
+    "searchUrl": "/search/{{key}}/page/{{page}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "本站所有漫画永久免费！请加入收藏夹以防走失！\n未满18周岁请自觉离开，建议使用chrome或者火狐浏览器，发消息到 nnhanman18@gmail.com 得最新网址。如果书源失效网站域名换成：nnhm95.com，nnhm93.com，nnhm81.com，nnhm92.com，nnhm91.com",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "鸟鸟韩漫",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://nnhm91.com",
+    "bookUrlPattern": "https://nnhm91\\.com/comic/",
+    "customButton": false,
+    "customOrder": 589,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreScreen": "",
+    "exploreUrl": "[{\"title\":\"最新更新\",\"url\":\"https://nnhm91.com/update\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"新书发布\",\"url\":\"https://nnhm91.com/update/newbook\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"推荐漫画\",\"url\":\"https://nnhm91.com/update/recommend\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"日榜\",\"url\":\"https://nnhm91.com/ranking/daily\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"周榜\",\"url\":\"https://nnhm91.com/ranking/weekly\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"月榜\",\"url\":\"https://nnhm91.com/ranking/monthly\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"总榜\",\"url\":\"https://nnhm91.com/ranking/all\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"全部漫画\",\"url\":\"https://nnhm91.com/comics/all/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"已完结\",\"url\":\"https://nnhm91.com/comics/all/ob/time/st/completed/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"连载中\",\"url\":\"https://nnhm91.com/comics/all/ob/time/st/serialized/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"最热门\",\"url\":\"https://nnhm91.com/comics/all/ob/hits/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"正妹\",\"url\":\"https://nnhm91.com/comics/正妹/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"恋爱\",\"url\":\"https://nnhm91.com/comics/恋爱/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"肉慾\",\"url\":\"https://nnhm91.com/comics/肉慾/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"浪漫\",\"url\":\"https://nnhm91.com/comics/浪漫/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"大尺度\",\"url\":\"https://nnhm91.com/comics/大尺度/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"巨乳\",\"url\":\"https://nnhm91.com/comics/巨乳/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"有夫之婦\",\"url\":\"https://nnhm91.com/comics/有夫之婦/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"女大生\",\"url\":\"https://nnhm91.com/comics/女大生/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"狗血劇\",\"url\":\"https://nnhm91.com/comics/狗血劇/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}},{\"title\":\"同居\",\"url\":\"https://nnhm91.com/comics/同居/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"好友\",\"url\":\"https://nnhm91.com/comics/好友/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"調教\",\"url\":\"https://nnhm91.com/comics/調教/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"动作\",\"url\":\"https://nnhm91.com/comics/动作/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"後宮\",\"url\":\"https://nnhm91.com/comics/後宮/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"不倫\",\"url\":\"https://nnhm91.com/comics/不倫/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"3D\",\"url\":\"https://nnhm91.com/comics/3D/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"校園\",\"url\":\"https://nnhm91.com/comics/校園/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"耽美\",\"url\":\"https://nnhm91.com/comics/耽美/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"日漫\",\"url\":\"https://nnhm91.com/comics/日漫/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.2,\"layout_flexGrow\":1}},{\"title\":\"出版漫画\",\"url\":\"https://nnhm91.com/comics/出版漫画/ob/time/st/all/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}]",
+    "lastUpdateTime": 1789964647324,
+    "respondTime": 155638,
+    "ruleBookInfo": {
+      "author": "class.sub_r@tag.p.2@text",
+      "coverUrl": "id.Cover@tag.img@src",
+      "intro": "class.txtDesc@text##介绍[:：]\\s*##",
+      "kind": "class.sub_r@tag.p.3@tag.a@text",
+      "name": "class.Introduct@tag.h1@text##《|》"
+    },
+    "ruleContent": {
+      "content": "class.view-imgBox@tag.img@data-src\n@js:\nvar pool = ['p4.nnpic.xyz','p6.nnpic.xyz','p8.nnpic.xyz','p9.nnpic.xyz','p10.nnpic.xyz','p11.nnpic.xyz'];\nvar bad = ['img.nnpic.xyz','p4.nnpic.xyz','p6.nnpic.xyz','p8.nnpic.xyz','p9.nnpic.xyz','p10.nnpic.xyz','p11.nnpic.xyz'];\nvar urls = result.split('\\n').filter(Boolean);\nvar out = [];\nfor (var i = 0; i < urls.length; i++) {\n  var u = urls[i];\n  var m = u.match(/^https?:\\/\\/([^\\/]+)(\\/.*)$/);\n  if (m && bad.indexOf(m[1]) >= 0) {\n    u = 'https://' + pool[Math.floor(Math.random()*pool.length)] + m[2];\n  }\n  out.push('<img src=\"' + u + '\">');\n}\nout.join('\\n');\n",
+      "imageStyle": "FULL",
+      "themeAware": "False",
+      "title": "class.BarTit@tag.h1@text"
+    },
+    "ruleExplore": {
+      "bookList": "class.col_3_1@tag.li||class.itemBox",
+      "bookUrl": "class.ImgA@href||class.itemImg@tag.a@href",
+      "coverUrl": "class.ImgA@tag.picture@tag.source@srcset||class.itemImg@tag.picture@tag.source@srcset",
+      "kind": "class.itemTxt@class.pd@tag.a@text",
+      "lastChapter": "class.info@tag.a@text||class.info@text||class.itemTxt@tag.p.0@tag.a@text",
+      "name": "class.txtA@text||class.itemTxt@class.title@text"
+    },
+    "ruleSearch": {
+      "bookList": "class.col_3_1@tag.li",
+      "bookUrl": "class.ImgA@href",
+      "checkKeyWord": "人妻",
+      "coverUrl": "class.ImgA@tag.picture@tag.source@srcset",
+      "lastChapter": "class.info@tag.a@text||class.info@text",
+      "name": "class.txtA@text"
+    },
+    "ruleToc": {
+      "chapterList": "-class.Drama@tag.li",
+      "chapterName": "@tag.a@text",
+      "chapterUrl": "@tag.a@href##^##https://nnhm91.com"
+    },
+    "searchUrl": "https://nnhm91.com/search/{{key}}/page/{{page}}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "",
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "Bi话",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://lbxjtjs.com/bh",
+    "customButton": false,
+    "customOrder": 609,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "[{\"title\":\"AV鉴赏\",\"url\":\"https://lbxjtjs.com/bh/page/{{page}}\",\"style\":{\"layout_flexBasisPercent\":0.25,\"layout_flexGrow\":1}}]",
+    "lastUpdateTime": 1789964647324,
+    "respondTime": 136034,
+    "ruleBookInfo": {
+      "author": "li.3@text",
+      "name": "h1@text "
+    },
+    "ruleContent": {
+      "content": "class.article-content@html",
+      "imageStyle": "Full",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "author": "a.0@text",
+      "bookList": "class.content@tag.article",
+      "bookUrl": "h2@tag.a@href",
+      "coverUrl": "img@data-original",
+      "intro": "p.1@text",
+      "name": "h2@text"
+    },
+    "ruleSearch": {
+      "author": "a.0@text",
+      "bookList": "class.content@tag.article",
+      "bookUrl": "h2@tag.a@href",
+      "checkKeyWord": "丝袜",
+      "coverUrl": "img@data-original",
+      "intro": "p.1@text",
+      "name": "h2@text"
+    },
+    "ruleToc": {
+      "chapterList": "class.article-header@tag.h1",
+      "chapterName": "tag.h1@text"
+    },
+    "searchUrl": "https://lbxjtjs.com/page/{{page}}?s={{key}}",
+    "weight": 0
+  }
+]

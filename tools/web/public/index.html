@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>书源傻瓜制作 · 校验 · 修改（单条模式）</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>书源傻瓜制作 · 校验 · 修改</h1>
+      <span class="badge">单条模式</span>
+    </div>
+    <nav class="steps" id="steps">
+      <button class="step active" data-step="1">① 输入</button>
+      <button class="step" data-step="2">② 预览 / 修改</button>
+      <button class="step" data-step="3">③ 日志 / 求助</button>
+    </nav>
+  </header>
+  <div class="privacy">脱敏提醒：请勿在本工具填入个人 Cookie、登录态、GitHub PAT 或付费账号信息；输出自动脱敏，不自动禁用任何书源。</div>
+
+  <main>
+    <!-- Step 1 -->
+    <section class="panel" id="panel-1">
+      <h2>步骤 1 · 输入</h2>
+      <div class="modes" id="modes">
+        <label><input type="radio" name="mode" value="url" checked> 网页 URL（静态提取草稿）</label>
+        <label><input type="radio" name="mode" value="html"> 粘贴 HTML</label>
+        <label><input type="radio" name="mode" value="source"> 粘贴 / 上传单条书源 JSON</label>
+      </div>
+      <div id="input-url" class="field">
+        <label>站点页面地址</label>
+        <input id="url" type="url" placeholder="https://m.jjwxc.net/free">
+        <p class="hint">仅解析静态 HTML；遇到 JS 动态渲染会给出可编辑草稿与中文原因。</p>
+      </div>
+      <div id="input-html" class="field hidden">
+        <label>HTML 内容</label>
+        <textarea id="html" rows="7" placeholder="粘贴站点页面 HTML"></textarea>
+      </div>
+      <div id="input-source" class="field hidden">
+        <label>单条书源 JSON</label>
+        <textarea id="source-text" rows="9" placeholder='{"bookSourceName":"...","bookSourceUrl":"..."}'></textarea>
+        <input id="source-file" type="file" accept=".json,application/json">
+      </div>
+      <div class="actions">
+        <button id="btn-extract" class="primary">开始提取 / 提交解析</button>
+        <span id="status-1" class="status"></span>
+      </div>
+    </section>
+
+    <!-- Step 2 -->
+    <section class="panel hidden" id="panel-2">
+      <h2>步骤 2 · 提取结果 / 可编辑预览</h2>
+      <div id="notes" class="notes"></div>
+      <div id="s0-errors" class="errors hidden"></div>
+      <div class="tabs">
+        <button id="tab-form" class="tab active">表单编辑</button>
+        <button id="tab-json" class="tab">JSON 编辑</button>
+      </div>
+      <div id="editor-form" class="editor-form">
+        <div class="grid">
+          <label>书源名称 <input id="f-name"></label>
+          <label>站点地址 <input id="f-url"></label>
+          <label>类型 <select id="f-type"><option value="0">0 小说</option><option value="1">1 音频</option><option value="2">2 漫画</option><option value="3">3 文件</option><option value="4">4 视频</option></select></label>
+          <label>分组 <input id="f-group"></label>
+        </div>
+        <label>搜索地址 searchUrl <input id="f-searchUrl" placeholder="https://.../search?q={{key}}"></label>
+        <div class="grid">
+          <label>ruleSearch.bookList <input id="f-bookList"></label>
+          <label>ruleSearch.name <input id="f-nameRule"></label>
+          <label>ruleSearch.bookUrl <input id="f-bookUrl"></label>
+        </div>
+        <div class="grid">
+          <label>ruleToc.chapterList <input id="f-chapterList"></label>
+          <label>ruleContent.content <input id="f-content"></label>
+        </div>
+      </div>
+      <div id="editor-json" class="hidden">
+        <textarea id="json-editor" rows="16" spellcheck="false"></textarea>
+      </div>
+      <div class="actions">
+        <button id="btn-validate" class="primary">一键提交校验</button>
+        <button id="btn-back-1">← 返回输入</button>
+        <button id="btn-ai-json">粘贴 AI 返回 JSON</button>
+        <span id="status-2" class="status"></span>
+      </div>
+    </section>
+
+    <!-- Step 3 -->
+    <section class="panel hidden" id="panel-3">
+      <h2>步骤 3 · 校验日志与 AI 求助</h2>
+      <div id="verdict-card" class="verdict"></div>
+      <h3>五列矩阵（酷阅口径诊断）</h3>
+      <table id="matrix"><thead><tr><th>环节</th><th>状态</th><th>error_kind</th><th>耗时(ms)</th><th>原因</th></tr></thead><tbody></tbody></table>
+      <h3>逐环节日志（脱敏）</h3>
+      <pre id="log-text" class="log"></pre>
+      <div class="actions">
+        <button id="btn-copy-log">复制日志</button>
+        <button id="btn-download-log">下载 log.md</button>
+      </div>
+
+      <div class="prompt-card">
+        <h3>AI 求助 prompt · 一键复制给 Agent</h3>
+        <div class="prompt-controls">
+          <label><input type="checkbox" id="p-scope-full" checked> 完整脱敏 JSON</label>
+          <label><input type="checkbox" id="p-scope-rules"> 仅规则字段</label>
+          <label>我想改什么：<input id="p-goal" placeholder="例如：搜索出来的书名为空 / 帮我判断超时还是改版"></label>
+          <button id="btn-refresh-prompt">刷新预览</button>
+        </div>
+        <textarea id="prompt-preview" rows="14" readonly></textarea>
+        <div class="actions">
+          <button id="btn-copy-prompt" class="primary">一键复制给 AI</button>
+          <button id="btn-select-prompt">全选文本</button>
+          <button id="btn-download-prompt">下载 .md</button>
+          <span id="status-prompt" class="status"></span>
+        </div>
+        <p class="hint">酷阅分组仅作诊断，不自动禁用；复制失败时可用「全选文本」或「下载 .md」。</p>
+      </div>
+
+      <div class="evidence-card">
+        <h3>客户端实测证据登记（可选）</h3>
+        <p class="hint">在 KUreader / 酷阅客户端实测后登记摘要，仅作 REVIEW→ENABLE 的人工确认证据；不会自动禁用或伪造 verdict。</p>
+        <div class="grid">
+          <label>客户端 <input id="e-client" value="KUreader"></label>
+          <label>实测结果 <select id="e-result"><option value="pass">通过 pass</option><option value="fail">失败 fail</option></select></label>
+          <label>确认人 <input id="e-by" placeholder="维护者昵称"></label>
+          <label>证据相对路径（可选） <input id="e-ref" placeholder="reports/screenshots/xxx.png"></label>
+        </div>
+        <label>实测摘要（请勿填写 Cookie / Token） <input id="e-notes" placeholder="搜索/详情/目录/正文实测通过"></label>
+        <div class="actions">
+          <button id="btn-evidence">登记证据</button>
+          <span id="status-evidence" class="status"></span>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button id="btn-back-2">← 返回修改</button>
+        <button id="btn-revalidate">重新校验</button>
+        <button id="btn-export">导出单条 JSON</button>
+      </div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

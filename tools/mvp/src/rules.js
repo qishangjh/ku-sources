@@ -73,7 +73,7 @@ function toCssSelector(token) {
   const neg = s.match(/^-class\.([A-Za-z0-9_-]+)/);
   if (neg) return `:not(.${neg[1]})`;
   if (/^class\./i.test(s)) return '.' + s.slice(6).trim().split(/\s+/).join('.').replace(/\./g, '.');
-  if (/^id\./i.test(s)) return '#' + s.slice(4);
+  if (/^id\./i.test(s)) return '#' + s.slice(3);
   if (/^tag\./i.test(s)) return s.slice(4).split('.')[0];
   if (/^[.#]/.test(s)) return s;
   return s;
@@ -159,7 +159,8 @@ function applyStep($, selection, step) {
 function toText($, value) {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return String(value);
-  if (value && typeof value.jquery === 'number') {
+  // cheerio 1.x 移除了 .jquery 标记，改用 toArray() + length 识别集合
+  if (value && typeof value === 'object' && typeof value.toArray === 'function' && typeof value.length === 'number') {
     return value.toArray().map((el) => $(el).text().trim()).filter(Boolean).join('\n');
   }
   return String(value);

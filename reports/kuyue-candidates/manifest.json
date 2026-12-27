@@ -1,0 +1,35 @@
+{
+  "generated_at": "2026-12-27T12:17:51.847Z",
+  "inputs": {
+    "reports": [
+      "670-validation-report.json"
+    ],
+    "sources": [
+      "full-670-normalized.json",
+      "manga.json"
+    ],
+    "kuyue_reports": []
+  },
+  "input_sha256": {
+    "670-validation-report.json": "839e1181968dca525f97cba1831df63ca88d0b5576610a5937b599317213a571",
+    "full-670-normalized.json": "318ea89676cd76eaf6da0813ec4e0a6dcf9d8fd01ede147d0d6a6f27371dc331",
+    "manga.json": "2a67592c31546aaa1bcb2a2f714091292e0e104af444270fba859676799e2887"
+  },
+  "candidate_counts": {
+    "all": 154,
+    "books": 119,
+    "manga": 13
+  },
+  "diagnostic_only": {
+    "kuyue_reported": 0,
+    "kuyue_all_four_pass": 0,
+    "kuyue_reported_enable": 0
+  },
+  "credential_pattern_hits_in_candidates": {
+    "all": 1,
+    "books": 1,
+    "manga": 0
+  },
+  "caveat": "未提供逐条酷阅五列报告时，候选仅基于权威三态报告 ENABLE；酷阅诊断字段不参与启停。候选书源保留原始规则文本（含站点 API 规则中的 token= 等代码，非用户凭据），diff 与报告输出强制脱敏。",
+  "writeback_performed": false
+}
