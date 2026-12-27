@@ -1,0 +1,104 @@
+{
+  "started_at": "2026-12-27T18:25:56+08:00",
+  "started_epoch": 1798367156,
+  "ended_at": "2026-12-27T18:31:22+08:00",
+  "ended_epoch": 1798367482,
+  "total_duration_seconds": 326,
+  "policy": {
+    "workers": 8,
+    "timeout": 8,
+    "max_retries": 1,
+    "min_host_interval_ms": 1000,
+    "check_domain": false,
+    "quick_mode": false,
+    "write_source_comment": false
+  },
+  "batches": [
+    {
+      "input": "/workspace/sources/manga.json",
+      "output": "/workspace/processed/kuyue-alignment/manga/kuyue-report.json",
+      "started_at": "2026-12-27T18:25:56+08:00",
+      "started_epoch": 1798367156,
+      "ended_at": "2026-12-27T18:26:27+08:00",
+      "ended_epoch": 1798367187,
+      "duration_seconds": 31,
+      "exit_code": 1,
+      "stderr": "",
+      "verdict_counts": {
+        "auth_required": 2,
+        "needs_client_test": 18,
+        "invalid": 2,
+        "valid": 25,
+        "unknown": 2,
+        "rule_mismatch": 16,
+        "timeout": 1,
+        "unreachable": 1
+      },
+      "disposition_counts": {
+        "REVIEW": 24,
+        "QUARANTINE": 18,
+        "ENABLE": 25
+      },
+      "all_four_pass_count": 5,
+      "kuyue_group_counts": {
+        "网站失效": 13,
+        "搜索失效": 11,
+        "校验超时": 2,
+        "搜索目录失效": 2
+      }
+    },
+    {
+      "input": "/workspace/processed/normalized-all.json",
+      "output": "/workspace/processed/kuyue-alignment/all/kuyue-report.json",
+      "started_at": "2026-12-27T18:26:27+08:00",
+      "started_epoch": 1798367187,
+      "ended_at": "2026-12-27T18:31:22+08:00",
+      "ended_epoch": 1798367482,
+      "duration_seconds": 295,
+      "exit_code": 1,
+      "stderr": "",
+      "verdict_counts": {
+        "invalid": 26,
+        "unreachable": 55,
+        "auth_required": 26,
+        "needs_client_test": 139,
+        "valid": 131,
+        "unknown": 194,
+        "rule_mismatch": 68,
+        "timeout": 17
+      },
+      "disposition_counts": {
+        "QUARANTINE": 94,
+        "REVIEW": 431,
+        "ENABLE": 131
+      },
+      "all_four_pass_count": 5,
+      "kuyue_group_counts": {
+        "网站失效": 103,
+        "搜索失效": 71,
+        "发现失效": 12,
+        "搜索正文失效": 38,
+        "校验超时": 13,
+        "发现规则为空": 38,
+        "搜索目录失效": 14,
+        "发现正文失效": 2
+      }
+    }
+  ],
+  "key_conservation": {
+    "manga": {
+      "baseline_count": 67,
+      "reported_count": 67,
+      "missing": [],
+      "extra": [],
+      "identity_key_set_equal": true
+    },
+    "all": {
+      "baseline_count": 656,
+      "reported_count": 656,
+      "missing": [],
+      "extra": [],
+      "identity_key_set_equal": true
+    }
+  }
+}

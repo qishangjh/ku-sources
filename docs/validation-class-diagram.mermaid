@@ -1,0 +1,318 @@
+classDiagram
+    direction LR
+
+    class Verdict {
+        <<enumeration>>
+        VALID
+        TIMEOUT
+        UNREACHABLE
+        AUTH_REQUIRED
+        RULE_MISMATCH
+        INVALID
+        NEEDS_CLIENT_TEST
+        UNKNOWN
+    }
+
+    class ErrorKind {
+        <<enumeration>>
+        JSON_SYNTAX
+        FIELD_TYPE
+        REQUIRED_KEY
+        ROOT_DUPLICATE
+        GSON_INCOMPAT
+        TEMPLATE_UNRESOLVABLE
+        RULE_UNSUPPORTED
+        DNS_FAILURE
+        TLS_FAILURE
+        CONN_TIMEOUT
+        READ_TIMEOUT
+        HTTP_401
+        HTTP_403
+        HTTP_404
+        HTTP_429
+        HTTP_5XX
+        EMPTY_BODY
+        CSS_TOKEN_MISS
+        JSON_PATH_MISS
+        JS_RUNTIME_REQUIRED
+        CHAIN_BREAK
+    }
+
+    class Disposition {
+        <<enumeration>>
+        ENABLE
+        REVIEW
+        QUARANTINE
+    }
+
+    class RuleKind {
+        <<enumeration>>
+        CSS
+        JSONPATH
+        XPATH
+        JS_INLINE
+        JS_BLOCK
+        JS_WEBVIEW
+        COMPOSITE
+    }
+
+    class BookSource {
+        +bookSourceUrl: str
+        +bookSourceName: str
+        +bookSourceGroup: str
+        +bookSourceType: int
+        +enabled: bool
+        +weight: int
+        +lastUpdateTime: int
+        +respondTime: int
+        +customOrder: int
+        +header: str
+        +jsLib: str
+        +loginUrl: str
+        +searchUrl: str
+        +bookSourceComment: str
+        +ruleSearch: dict
+        +ruleBookInfo: dict
+        +ruleToc: dict
+        +ruleContent: dict
+        +ruleExplore: dict
+        +identity_key() str
+        +root_key() str
+        +prior_tags() List~str~
+    }
+
+    class Evidence {
+        +stage: str
+        +checked_at: str
+        +latency_ms: int
+        +http_status: int
+        +url: str
+        +final_url: str
+        +content_type: str
+        +body_len: int
+        +matched_tokens: dict
+        +error_kind: ErrorKind
+        +message_digest: str
+        +raw_excerpt: str
+        +redact() Evidence
+    }
+
+    class StageResult {
+        +stage: str
+        +passed: bool
+        +verdict: Verdict
+        +error_kind: ErrorKind
+        +evidence: Evidence
+        +duration_ms: int
+        +retry_count: int
+        +skipped: bool
+    }
+
+    class ValidationRecord {
+        +source_id: str
+        +identity_key: str
+        +root_key: str
+        +book_source_name: str
+        +book_source_type: int
+        +rules_hash: str
+        +checked_at: str
+        +expires_at: str
+        +latency_ms: int
+        +http_status: int
+        +verdict: Verdict
+        +error_kind: ErrorKind
+        +stage_results: List~StageResult~
+        +evidence: List~Evidence~
+        +retry_count: int
+        +confidence: float
+        +prior_tags: List~str~
+        +disposition: Disposition
+        +cache_key: str
+        +source_origin: str
+        +to_dict() dict
+        +is_soft_failure() bool
+    }
+
+    class RequestTemplate {
+        +url: str
+        +method: str
+        +body: str
+        +headers: dict
+        +placeholders: List~str~
+        +blocking_reason: str
+        +is_requestable() bool
+    }
+
+    class RuleAnalysis {
+        +rule_kinds: dict
+        +template: RequestTemplate
+        +required_keys_ok: bool
+        +syntax_issues: List~str~
+        +rules_hash: str
+        +needs_client_test: bool
+        +prior_tags: List~str~
+    }
+
+    class MatchResult {
+        +kind: RuleKind
+        +hit_count: int
+        +matched_tokens: dict
+        +verdict: Verdict
+        +confidence: float
+    }
+
+    class ProbePolicy {
+        +timeout_s: float
+        +connect_timeout_s: float
+        +max_retries: int
+        +retry_backoff_s: List~float~
+        +workers: int
+        +rps_per_host: float
+        +min_host_interval_ms: int
+        +max_body_bytes: int
+        +min_search_len: int
+        +sample_ratio: float
+        +exclude_adult: bool
+        +max_requests: int
+        +cache_ttl_days: int
+        +refresh: bool
+    }
+
+    class ContractValidator {
+        <<S0>>
+        +validate_file(path, expected_type, strict) StageResult
+        +validate_source(source, index, expected_type, strict) StageResult
+        +is_number(value) bool
+        +root_key(url) str
+    }
+
+    class GsonCompatValidator {
+        <<S1>>
+        +jar_available() bool
+        +check(files) StageResult
+        +parse_document(raw) int
+    }
+
+    class RuleAnalyzer {
+        <<S2>>
+        +analyze(source) RuleAnalysis
+        +parse_search_url(expr, base) RequestTemplate
+        +classify_rule(expr) RuleKind
+        +compute_rules_hash(source) str
+        +extract_prior_tags(source) List~str~
+        +extract_css_tokens(rule) List~str~
+    }
+
+    class HttpProbe {
+        <<S3>>
+        +request(template, policy) Evidence
+        +check_root(base, policy) Evidence
+        +classify_status(code, body) ErrorKind
+        +with_retry(template, policy) Evidence
+        +safe_headers(source) dict
+    }
+
+    class RuleMatcher {
+        <<S4>>
+        +match_book_list(rule, body) MatchResult
+        +match_json_path(rule, body) MatchResult
+        +is_js_or_encrypted(rule) bool
+    }
+
+    class ChainSampler {
+        <<S5>>
+        +should_sample(policy) bool
+        +verify_chain(source, policy) List~StageResult~
+        +verify_search_to_detail(evidence) StageResult
+        +verify_detail_to_toc(evidence) StageResult
+        +verify_toc_to_content(evidence) StageResult
+    }
+
+    class CacheStore {
+        +path: str
+        +get(identity_key, rules_hash) ValidationRecord
+        +put(record) None
+        +is_fresh(record, policy) bool
+        +compute_key(identity_key, rules_hash, checked_at) str
+        +prune(days) int
+    }
+
+    class VerdictEngine {
+        +evaluate(stage_results, analysis, policy) ValidationRecord
+        +decide_disposition(record) Disposition
+        +is_soft_failure(verdict) bool
+        +apply_prior_priority(record) int
+        +confidence_of(stage_results) float
+    }
+
+    class MigrationQueue {
+        +from_excluded(index_path, l2_path) List~BookSource~
+        +from_sources(paths) List~BookSource~
+        +dedupe_by_identity(items) List~BookSource~
+        +classify_baseline(all_path, books_path, manga_path) dict
+        +priority_of(item) int
+        +build_batch(policy) List~BookSource~
+    }
+
+    class ValidationReport {
+        +generated_at: str
+        +tool_version: str
+        +mode: str
+        +policy: ProbePolicy
+        +summary: dict
+        +records: List~ValidationRecord~
+        +lists: dict
+        +audit: dict
+    }
+
+    class ReportWriter {
+        +write_json(report, path) None
+        +write_markdown(report, path) None
+        +write_lists(report, out_dir) None
+        +redact(evidence) Evidence
+    }
+
+    class UnifiedValidator {
+        +policy: ProbePolicy
+        +cache: CacheStore
+        +run(mode, inputs, policy) ValidationReport
+        +run_static(inputs) List~StageResult~
+        +run_probe(inputs, policy) List~ValidationRecord~
+        +run_full(inputs, policy) List~ValidationRecord~
+    }
+
+    Verdict <|.. ValidationRecord : verdict
+    Disposition <|.. ValidationRecord : disposition
+    ErrorKind <|.. Evidence : error_kind
+    ErrorKind <|.. StageResult : error_kind
+    Verdict <|.. StageResult : verdict
+    ValidationRecord *-- Evidence : contains
+    ValidationRecord *-- StageResult : stage_results
+    RuleAnalysis *-- RequestTemplate : template
+    RuleAnalysis ..> RuleKind : classifies
+    MatchResult ..> RuleKind : kind
+    ValidationReport *-- ValidationRecord : records
+
+    ContractValidator ..> StageResult : produces
+    GsonCompatValidator ..> StageResult : produces
+    RuleAnalyzer ..> BookSource : reads
+    RuleAnalyzer ..> RuleAnalysis : produces
+    HttpProbe ..> RequestTemplate : consumes
+    HttpProbe ..> Evidence : produces
+    RuleMatcher ..> MatchResult : produces
+    ChainSampler ..> StageResult : produces
+    CacheStore ..> ValidationRecord : stores
+    VerdictEngine ..> ValidationRecord : builds
+    VerdictEngine ..> Disposition : decides
+    MigrationQueue ..> BookSource : loads
+    ReportWriter ..> ValidationReport : serializes
+
+    UnifiedValidator o-- ContractValidator : S0
+    UnifiedValidator o-- GsonCompatValidator : S1
+    UnifiedValidator o-- RuleAnalyzer : S2
+    UnifiedValidator o-- HttpProbe : S3
+    UnifiedValidator o-- RuleMatcher : S4
+    UnifiedValidator o-- ChainSampler : S5
+    UnifiedValidator o-- CacheStore : cache
+    UnifiedValidator o-- VerdictEngine : verdict
+    UnifiedValidator o-- ReportWriter : report

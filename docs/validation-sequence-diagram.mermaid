@@ -1,0 +1,79 @@
+sequenceDiagram
+    autonumber
+    actor Op as 主理人/CI
+    participant CLI as validate_sources.py
+    participant MQ as MigrationQueue
+    participant UV as UnifiedValidator
+    participant S0 as ContractValidator
+    participant S1 as GsonCompatValidator
+    participant S2 as RuleAnalyzer
+    participant S3 as HttpProbe
+    participant S4 as RuleMatcher
+    participant S5 as ChainSampler
+    participant VE as VerdictEngine
+    participant CS as CacheStore
+    participant RW as ReportWriter
+    participant FS as 本地文件(只读 sources/excluded)
+
+    Op->>CLI: --mode full --input ... --out report.json --sample 0.05
+    CLI->>UV: run(mode, inputs, policy)
+    UV->>MQ: from_excluded / from_sources / build_batch(policy)
+    MQ->>FS: 读取 excluded-index.json, L2-status-disabled.json, sources/*.json
+    FS-->>MQ: BookSource[] + prior_tags + 分类基线
+    MQ-->>UV: 按 identity_key 去重并排序的待校验队列
+
+    loop 每个 BookSource (受 workers 与 rps_per_host 限制)
+        UV->>CS: get(identity_key, rules_hash)
+        alt 缓存新鲜且未指定 refresh
+            CS-->>UV: 复用 ValidationRecord(checked_at)
+        else 需要执行校验
+            UV->>S0: validate_source(source, index, expected_type=-1)
+            alt S0 硬失败
+                S0-->>UV: StageResult(INVALID, JSON_SYNTAX/FIELD_TYPE/REQUIRED_KEY)
+            else S0 通过
+                UV->>S1: check(files) 对齐 Gson LENIENT
+                alt S1 通过或 jar 缺失降级
+                    UV->>S2: analyze(source)
+                    S2-->>UV: RuleAnalysis(template, rule_kinds, rules_hash, needs_client_test)
+                    opt mode = probe 或 full
+                        UV->>S3: request(template, policy) + check_root(base, policy)
+                        loop 最多 max_retries 次，仅超时/429/5xx 退避重试
+                            S3->>S3: with_retry + safe_headers + 单根域限速
+                        end
+                        alt S3 返回 2xx 且响应非空
+                            S3-->>UV: Evidence(http_status, latency_ms, body_len)
+                            UV->>S4: match_book_list(ruleSearch.bookList, body)
+                            alt 规则含 @js 或加密签名依赖
+                                S4-->>UV: MatchResult(NEEDS_CLIENT_TEST, JS_RUNTIME_REQUIRED)
+                            else CSS/JSONPath 命中数大于等于 1
+                                S4-->>UV: MatchResult(VALID, hit_count)
+                            else CSS/JSONPath 明确 0 命中
+                                S4-->>UV: MatchResult(RULE_MISMATCH, CSS_TOKEN_MISS)
+                            end
+                            opt mode = full 且命中 sample 且当前为 VALID
+                                UV->>S5: verify_chain(source, policy)
+                                S5-->>UV: 三段 StageResult(搜索到详情 / 详情到目录 / 目录到正文)
+                            end
+                        else 重试耗尽仍超时
+                            S3-->>UV: Evidence(CONN_TIMEOUT/READ_TIMEOUT, TIMEOUT)
+                        else 401/403 签名或登录态要求
+                            S3-->>UV: Evidence(HTTP_401/HTTP_403, AUTH_REQUIRED)
+                        else DNS/TLS/连接拒绝/持续 5xx
+                            S3-->>UV: Evidence(DNS_FAILURE/TLS_FAILURE/HTTP_5XX, UNREACHABLE)
+                        end
+                    end
+                else S1 反序列化失败
+                    S1-->>UV: StageResult(INVALID, GSON_INCOMPAT)
+                end
+            end
+            UV->>VE: evaluate(stage_results, analysis, policy)
+            VE-->>UV: ValidationRecord(verdict, disposition, confidence, evidence, checked_at, retry_count)
+            UV->>CS: put(record)
+        end
+    end
+
+    UV->>RW: write_json / write_markdown / write_lists(report)
+    RW->>RW: redact(evidence) 剔除 Cookie/Token/openudid 等敏感字段
+    RW->>FS: 写 reports/report.json, report.md, lists/usable|review|unusable.json
+    RW-->>CLI: 汇总统计与 exit_code
+    CLI-->>Op: 退出码(0/1/2/3) 与三类清单路径

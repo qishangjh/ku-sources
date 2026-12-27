@@ -1,0 +1,59 @@
+sequenceDiagram
+    autonumber
+    actor Op as 主理人/CLI
+    participant CLI as validate_sources.py
+    participant S2 as RuleAnalyzer(S2)
+    participant Sim as KuyueChainSimulator
+    participant Net as HttpProbe/RootThrottle
+    participant Map as KuyueGroupMapper
+    participant Eval as evaluate_matrix
+    participant Rep as ReportWriter
+
+    Op->>CLI: --mode kuyue (或 --four-stage) --input <JSON> --out <report>
+    CLI->>CLI: ProbePolicy + KuyueSettings.normalized()
+    CLI->>S2: analyze_s2(source)
+    S2-->>CLI: rule_kinds / template / rules_hash / needs_client_test
+    CLI->>Eval: S0,S1,S2 + (既有 S3,S4,S5 若 mode=probe/full)
+    Eval-->>CLI: record (verdict / disposition / error_kind)
+
+    alt s0_passed and s2_passed and four_stage
+        CLI->>Sim: run(source, analysis)
+        opt settings.check_domain
+            Sim->>Net: socket connect(host, resolveProbePort) <=2000ms
+            Net-->>Sim: reachable / unreachable / cancelled
+            Note over Sim: 取消不判「域名失效」
+        end
+        Sim->>Sim: run_search_branch (searchUrl 模板 + shouldBreak首条)
+        Sim->>Net: http_get(search_url) 单根域串行 >=1000ms
+        Net-->>Sim: 2xx body / 软失败 / 预算触顶
+        Sim->>Sim: ruleSearch.bookList 命中 -> extract_first_book
+        opt exploreUrl 或 ruleExplore 非空
+            Sim->>Net: http_get(explore_url)
+            Net-->>Sim: 2xx body
+            Sim->>Sim: ruleExplore.bookList 命中 -> extract_first_book
+        end
+        alt 存在首条书
+            Sim->>Sim: run_info (tocUrl 空才请求详情页)
+            Sim->>Net: http_get(bookUrl)
+            Net-->>Sim: detail body
+            Sim->>Sim: ruleBookInfo.tocUrl -> tocUrl
+            Sim->>Sim: run_toc: chapterList -> 过滤卷标题 -> take(2) -> nextUrl
+            Sim->>Net: http_get(tocUrl)
+            Net-->>Sim: toc body
+            Sim->>Sim: run_content: ruleContent.content / 图片列表
+            Sim->>Net: http_get(first_chapter.url)
+            Net-->>Sim: chapter body
+        end
+        Note over Sim: @js:/<js>/@webjs:/jsLib 一律 needs_client_test，不执行
+        Sim-->>Map: StageMatrix + 断点异常类型
+        Map-->>CLI: kuyue_groups / kuyue_invalid_group_names / respondTime
+        CLI->>Eval: 附加诊断字段（不修改 verdict/disposition）
+        Eval-->>CLI: record + stage_matrix + kuyue_groups
+    else 未启用或前序门禁未过
+        Note over CLI: stage_matrix 列按门禁标 skipped / not_applicable / needs_client_test
+    end
+
+    CLI->>Rep: build_report(records, policy)
+    Rep->>Rep: 既有三态清单 + summary 不变；新增 kuyue 统计与 lists.kuyue
+    Rep-->>Op: report.json / report.md / lists/*
+    Note over Rep: 绝不写回 sources/ 与 bookSourceGroup

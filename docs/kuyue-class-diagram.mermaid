@@ -1,0 +1,121 @@
+classDiagram
+    direction LR
+
+    class KuyueStageStatus {
+        <<enumeration>>
+        passed
+        failed
+        skipped
+        needs_client_test
+        not_applicable
+    }
+
+    class KuyueSettings {
+        +timeout_ms: int
+        +thread_count: int
+        +check_domain: bool
+        +quick_mode: bool
+        +write_source_comment: bool
+        +check_search: bool
+        +check_discovery: bool
+        +check_info: bool
+        +check_category: bool
+        +check_content: bool
+        +normalized() KuyueSettings
+        +to_dict() dict
+    }
+
+    class StageCell {
+        +status: KuyueStageStatus
+        +error_kind: str
+        +kuyue_groups: List~str~
+        +latency_ms: int
+        +evidence_stage: str
+        +reason: str
+        +to_dict() dict
+    }
+
+    class StageMatrix {
+        +search: StageCell
+        +discovery: StageCell
+        +info: StageCell
+        +toc: StageCell
+        +content: StageCell
+        +entry_branch: str
+        +all_four_pass: bool
+        +all_four_pass_reason: str
+        +to_dict() dict
+    }
+
+    class KuyueOutcome {
+        +matrix: StageMatrix
+        +kuyue_groups: List~str~
+        +kuyue_respond_time_ms: int
+        +cancelled: bool
+        +evidence: List~Evidence~
+        +diagnostic_only: bool
+    }
+
+    class KuyueChainSimulator {
+        +settings: KuyueSettings
+        +policy: ProbePolicy
+        +budget: RequestBudget
+        +throttle: RootThrottle
+        +run(source, analysis) KuyueOutcome
+        +check_domain_reachable(source) StageCell
+        +run_search_branch(source, analysis) StageCell
+        +run_discovery_branch(source, analysis) StageCell
+        +run_info(book, source) StageCell
+        +run_toc(book, source) StageCell
+        +run_content(book, chapters, source) StageCell
+        +resolve_probe_port(scheme, port) int
+        +first_book_from(body, rule_group) dict
+        +filter_volume_then_take2(chapters) List~dict~
+    }
+
+    class KuyueGroupMapper {
+        +check_failure_group(error) str
+        +book_failure_group(type, error) str
+        +kuyue_invalid_group_names(groups) List~str~
+        +collect(matrix, verdict, error_kind) List~str~
+    }
+
+    class ValidationRecord {
+        +source_id: str
+        +identity_key: str
+        +verdict: str
+        +error_kind: str
+        +disposition: str
+        +stage_results: List~StageResult~
+        +evidence: List~Evidence~
+        +stage_matrix: StageMatrix
+        +kuyue_groups: List~str~
+        +kuyue_invalid_group_names: List~str~
+        +kuyue_respond_time_ms: int
+        +to_dict() dict
+    }
+
+    class ReportWriter {
+        +build_report(records, policy) dict
+        +write_report(report, path) None
+        +kuyue_summary(records) dict
+        +kuyue_lists(records) dict
+    }
+
+    class ValidationBridge {
+        +run_cli(mode, tmp_path, policy) tuple
+        +to_response(record) dict
+        +policy_snapshot() dict
+    }
+
+    StageMatrix *-- StageCell : search/discovery/info/toc/content
+    KuyueOutcome *-- StageMatrix : matrix
+    KuyueChainSimulator ..> KuyueSettings : normalized
+    KuyueChainSimulator ..> KuyueOutcome : produces
+    KuyueGroupMapper ..> StageMatrix : reads
+    KuyueGroupMapper ..> KuyueOutcome : labels
+    ValidationRecord o-- StageMatrix : optional diagnostic
+    KuyueChainSimulator ..> RequestBudget : throttled by
+    KuyueChainSimulator ..> RootThrottle : per-root serial
+    ReportWriter ..> ValidationRecord : serializes
+    ValidationBridge ..> ValidationRecord : forwards

@@ -1,0 +1,243 @@
+{
+  "input_count": 670,
+  "after_normalization": 670,
+  "after_level1_root_key": 667,
+  "after_level2_domain_rules_hash": 656,
+  "removed_by_level1": 3,
+  "removed_by_level2": 11,
+  "total_removed": 14,
+  "preserved_root_collisions": [
+    {
+      "root": "https://www.20xs.org",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://wap.faloo.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://www.douban.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://m.zjsw.org",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://dushu.baidu.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://api-bc.wtzw.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "http://xiaoshuo.uc.cn",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://www.zongheng.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://www.56zw.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://m.shuhaige.net",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://jyapi.jyacg.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "http://m.shubl.com",
+      "types": [
+        0
+      ]
+    },
+    {
+      "root": "https://www.hhlqilongzhu.cn",
+      "types": [
+        1,
+        3
+      ]
+    }
+  ],
+  "level1_merges": [
+    {
+      "stage": "root_key",
+      "kept": [
+        "https://www.heiyan.com",
+        0,
+        ""
+      ],
+      "kept_name": "黑岩阅读",
+      "merged_name": "黑岩",
+      "merged_identity_key": "https://www.heiyan.com|0",
+      "kept_score": 30,
+      "merged_score": 36
+    },
+    {
+      "stage": "root_key",
+      "kept": [
+        "http://music.163.com",
+        1,
+        ""
+      ],
+      "kept_name": "网易",
+      "merged_name": "音乐-网易",
+      "merged_identity_key": "http://music.163.com|1",
+      "kept_score": 24,
+      "merged_score": 24
+    },
+    {
+      "stage": "root_key",
+      "kept": [
+        "https://m.idejian.com",
+        0,
+        ""
+      ],
+      "kept_name": "得间小说⭐",
+      "merged_name": "得间小说",
+      "merged_identity_key": "https://m.idejian.com|0",
+      "kept_score": 25,
+      "merged_score": 27
+    }
+  ],
+  "level2_merges": [
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "shuhaige.net",
+        "sha256:35bcbf488ff256fe"
+      ],
+      "kept_name": "书海阁🎃",
+      "merged_name": "书海阁子",
+      "merged_identity_key": "https://m.shuhaige.net/#pb1101|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "maojiuxs.com",
+        "sha256:79a5394b6ea69b96"
+      ],
+      "kept_name": "猫九小说maojiuxs",
+      "merged_name": "猫九小说",
+      "merged_identity_key": "http://www.maojiuxs.com#♤yc|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "shuhaige.net",
+        "sha256:35bcbf488ff256fe"
+      ],
+      "kept_name": "书海阁🎃",
+      "merged_name": "书海阁吧",
+      "merged_identity_key": "https://m.shuhaige.net/#♤pb|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "daomubiji.com",
+        "sha256:10b2098361d778a8"
+      ],
+      "kept_name": "盗墓笔记🎃",
+      "merged_name": "盗墓笔记1",
+      "merged_identity_key": "http://www.daomubiji.com|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "uc.cn",
+        "sha256:fb634444c40217fa"
+      ],
+      "kept_name": "狐狸小说",
+      "merged_name": "UC小说 #一程1101",
+      "merged_identity_key": "http://xiaoshuo.uc.cn#yc1101|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "taoyuewenhua.net",
+        "sha256:76e8446afbfa7a2f"
+      ],
+      "kept_name": "全免小说（优）",
+      "merged_name": "淘悦文化",
+      "merged_identity_key": "http://qmbook.taoyuewenhua.net/|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "idejian.com",
+        "sha256:c35ff4b0adaf4ecf"
+      ],
+      "kept_name": "得间小说",
+      "merged_name": "得间渊呀",
+      "merged_identity_key": "https://m.idejian.com#yuan1107|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "mkzhan.com",
+        "sha256:99c3507a56242cf6"
+      ],
+      "kept_name": "漫客栈子",
+      "merged_name": "漫客栈",
+      "merged_identity_key": "https://www.mkzhan.com|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "rouwenapp.com",
+        "sha256:062aa3f9a05a1129"
+      ],
+      "kept_name": "自制永久有效】",
+      "merged_name": "自制书源【永久有效】",
+      "merged_identity_key": "https://poto.rouwenapp.com|0"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "kanman.com",
+        "sha256:8dda8ab9af806f3d"
+      ],
+      "kept_name": "彩绘漫画（优）",
+      "merged_name": "看漫画M",
+      "merged_identity_key": "https://m.kanman.com#♤haxc|2"
+    },
+    {
+      "stage": "domain_rules_hash",
+      "kept": [
+        "douhuawenxue.com",
+        "sha256:f179b0052cd1f9d8"
+      ],
+      "kept_name": "豆花文学🎃",
+      "merged_name": "豆花文学2",
+      "merged_identity_key": "https://www.douhuawenxue.com|0"
+    }
+  ]
+}
