@@ -35,7 +35,7 @@ export const FILTERS = [
   { key: 'audit', label: '审核中（含审核标签）' },
   { key: 'ungrouped', label: '未分组' }
 ];
-export const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };
+export const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助', ops: '任务与备份' };
 export const REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似' };
 export const SIMILAR_REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似', same_host: '同域名' };
 
@@ -56,9 +56,10 @@ export function toast(msg, kind = '') {
 export function fmt(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '—'; }
 export function fmtShort(s) { return s ? String(s).replace('T', ' ').slice(5, 16) : '—'; }
 
-export async function api(path, body) {
-  const resp = await fetch(path, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+export async function api(path, body, method) {
+  const m = method || (body === undefined ? 'GET' : 'POST');
+  const resp = await fetch(path, m === 'GET' || m === 'DELETE' ? { method: m } : {
+    method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
   });
   const data = await resp.json();
   if (!resp.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || ('HTTP ' + resp.status));

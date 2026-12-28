@@ -363,7 +363,22 @@ table.lib tbody tr.drag-over td { border-top: 2px solid var(--primary); }
 .gm-row input { height: 26px; flex: 1; min-width: 0; }
 .gm-empty { padding: 24px; text-align: center; color: var(--faint); font-size: 12px; }
 
+/* 任务与备份运维面板 */
+.ops-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.ops-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.ops-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.ops-card-head h2 { font-size: 14px; margin: 0; }
+.ops-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.ops-list { display: flex; flex-direction: column; gap: 8px; max-height: 520px; overflow: auto; }
+.ops-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 12px; }
+.ops-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.ops-item-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-item-meta { color: var(--muted); font-size: 11px; }
+.ops-item-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.ops-meta { color: var(--muted); font-size: 11px; margin-bottom: 10px; line-height: 1.6; }
+.ops-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; background: var(--secondary); }
 @media (max-width: 1100px) {
+  .ops-grid { grid-template-columns: 1fr; }
   .global-search input { width: 140px; }
   .side-filter .sf-name, .side-filter .sf-count, .side-title, .side-mini-btn { display: none; }
   .side-filter { justify-content: center; padding: 6px 0; }
