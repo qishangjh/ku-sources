@@ -1,0 +1,24 @@
+{
+  "bookSourceName": "POC-JSON-样例",
+  "bookSourceUrl": "__BASE__",
+  "bookSourceType": 0,
+  "enabledExplore": false,
+  "searchUrl": "__BASE__/api/search?q={{key}}",
+  "ruleSearch": {
+    "bookList": "$.data.list",
+    "name": "title",
+    "bookUrl": "bookUrl",
+    "tocUrl": "tocUrl"
+  },
+  "ruleBookInfo": {
+    "name": "class.info@tag.h1@text"
+  },
+  "ruleToc": {
+    "chapterList": "id.chapters@tag.a",
+    "chapterName": "text",
+    "chapterUrl": "href"
+  },
+  "ruleContent": {
+    "content": "id.content@html"
+  }
+}

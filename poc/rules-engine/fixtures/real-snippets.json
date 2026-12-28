@@ -1,0 +1,33 @@
+[
+  {
+    "id": "ao3_bookUrl",
+    "source": "AO3（真实样本摘录）",
+    "field": "ruleSearch.bookUrl",
+    "code": "\"https://archiveofourown.org\"+java.getString(\"h4@tag.a.0@href\")",
+    "html": "<h4><a href=\"/works/123\">作品</a></h4>",
+    "expect": "https://archiveofourown.org/works/123"
+  },
+  {
+    "id": "biquge_nextToc",
+    "source": "笔趣阁1（真实样本摘录）",
+    "field": "ruleToc.nextTocUrl",
+    "code": "let list = [];\nlet p = java.getString(\".page-link@text\").match(/\\d\\/(\\d+)/);\nfor(let i = 1; i <= Number(p[1]); i++){ list.push(baseUrl.replace(/\\.html$/, '_' + i + '.html')); }\nresult = list.join('\\n');",
+    "html": "<a class=\"page-link\">第1/3页</a>",
+    "ctx": {
+      "baseUrl": "https://example.test/book/1.html"
+    },
+    "expectContains": "https://example.test/book/1_1.html"
+  },
+  {
+    "id": "changpei_search",
+    "source": "长佩文学1（真实样本摘录）",
+    "field": "ruleSearch.bookList",
+    "code": "list=JSON.parse(result).data.list;\nJson=[]\nfor(i in list){\n  if(list[i].novel_name.indexOf(key)>-1){\n    Json.push({name: list[i].novel_name, author: list[i].author, bookUrl: 'https://example.test/novel/' + list[i].id});\n  }\n}\nresult = JSON.stringify(Json);",
+    "ctx": {
+      "result": "{\"data\":{\"list\":[{\"novel_name\":\"我的书\",\"author\":\"甲\",\"id\":7},{\"novel_name\":\"别的书\",\"author\":\"乙\",\"id\":8}]}}",
+      "key": "我的"
+    },
+    "expectContains": "\"name\":\"我的书\"",
+    "note": "真实片段摘录：为双引擎对照不依赖 Legado 的 java.get(key)，将检索词读取适配为全局 key（已记录于文档）；其余逻辑保持原样。"
+  }
+]
