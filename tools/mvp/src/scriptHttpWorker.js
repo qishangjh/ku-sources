@@ -2,59 +2,37 @@
 /**
  * 同步 HTTP 桥接子进程：供脚本实测沙箱中的 java.ajax / java.get / java.post 使用。
  * Legado 脚本是同步调用语义，Node 主线无法在 vm 内 await，因此用 execFileSync 同步等待本进程返回。
- * 安全约束：仅 http/https、拒绝私网/回环地址（防 SSRF）、有超时与响应大小上限。
- * 用法：node scriptHttpWorker.js '<JSON payload>'
+ * 安全约束：复用 fetch.js + urlGuard.js 的统一策略（协议白名单、私网/回环/元数据拒绝、
+ * DNS 解析锁定防 Rebinding、每次重定向复核、流式响应体上限）；payload 仅从 stdin 读取，不进 argv。
+ * 用法：node scriptHttpWorker.js < payload.json
  */
-const dns = require('node:dns/promises');
-const net = require('node:net');
-const { httpRequest } = require('./fetch');
+const { httpRequest, MAX_BYTES } = require('./fetch');
 
-function isPrivateIp(ip) {
-  const v = String(ip || '').toLowerCase();
-  if (net.isIPv6(v)) {
-    if (v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80')) return true;
-    if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7));
-    return false;
-  }
-  const parts = v.split('.').map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
-  const [a, b] = parts;
-  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
-    || (a === 100 && b >= 64 && b <= 127);
-}
+const MAX_PAYLOAD_BYTES = 64 * 1024;
 
-async function assertPublicUrl(rawUrl, allowPrivate) {
-  let u;
-  try { u = new URL(String(rawUrl || '')); }
-  catch (_) { throw new Error('脚本请求地址非法: ' + String(rawUrl || '').slice(0, 120)); }
-  if (!/^https?:$/i.test(u.protocol)) throw new Error('脚本仅允许 http/https 请求');
-  if (allowPrivate) return u;
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
-    throw new Error('脚本请求拒绝访问本机/内网地址');
+async function readPayload() {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > MAX_PAYLOAD_BYTES) throw new Error('脚本请求参数过大');
+    chunks.push(chunk);
   }
-  if (net.isIP(host)) {
-    if (isPrivateIp(host)) throw new Error('脚本请求拒绝访问私网地址');
-  } else {
-    let addrs = [];
-    try { addrs = await dns.lookup(host, { all: true }); } catch (_) { throw new Error('脚本请求域名解析失败: ' + host); }
-    if (addrs.some((a) => isPrivateIp(a.address))) throw new Error('脚本请求拒绝解析到私网地址');
-  }
-  return u;
+  return JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
 }
 
 async function main() {
   let opts = {};
-  try { opts = JSON.parse(process.argv[2] || '{}'); }
+  try { opts = await readPayload(); }
   catch (_) { opts = {}; }
   try {
-    const u = await assertPublicUrl(opts.url, opts.allowPrivate === true);
-    const resp = await httpRequest(u.toString(), {
+    const resp = await httpRequest(String(opts.url || ''), {
       method: opts.method || 'GET',
       body: opts.body,
       headers: opts.headers || undefined,
       timeoutMs: Math.min(12000, Math.max(1000, Number(opts.timeoutMs) || 6000)),
+      allowPrivate: opts.allowPrivate === undefined ? undefined : opts.allowPrivate === true,
+      maxBytes: MAX_BYTES,
     });
     process.stdout.write(JSON.stringify({
       ok: resp.ok, status: resp.status, body: resp.body, url: resp.url,

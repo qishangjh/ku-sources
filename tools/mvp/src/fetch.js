@@ -1,14 +1,23 @@
 'use strict';
 /**
- * Polite HTTP layer: the ONLY network egress in the MVP.
+ * Polite HTTP layer: the ONLY direct network egress in the MVP.
  * - single root-host concurrency = 1, minimum 1000ms interval per host
- * - bounded timeout and response size
- * - charset-aware decoding (gbk / gb18030 / utf-8)
+ * - 统一 URL 安全策略（urlGuard）：协议白名单、私网/回环/元数据拒绝、DNS 解析锁定防 Rebinding、每次重定向复核
+ * - 流式读取响应体（含解压后字节上限），达到上限立即销毁连接并取消剩余响应流
+ * - 有界总超时覆盖重定向与响应体读取；charset-aware 解码（gbk / gb18030 / utf-8）
  */
+const http = require('node:http');
+const https = require('node:https');
+const zlib = require('node:zlib');
+const { resolvePinnedUrl, makePinnedLookup, redactUrl } = require('./urlGuard');
+
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 const hostLocks = new Map();
 const MIN_HOST_INTERVAL_MS = 1000;
 const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -25,12 +34,167 @@ function decodeBuffer(buf, charsetHint) {
   return { text: new TextDecoder('utf-8').decode(buf), charset: 'utf-8' };
 }
 
-async function httpRequest(url, opts = {}) {
-  const timeoutMs = opts.timeoutMs || 10000;
+function createDecompressor(encoding) {
+  const e = String(encoding || '').toLowerCase().trim();
+  if (e === 'gzip' || e === 'x-gzip') return zlib.createGunzip();
+  if (e === 'deflate') return zlib.createInflate();
+  if (e === 'br') return zlib.createBrotliDecompress();
+  return null;
+}
+
+/** 流式读取一次 HTTP 响应，累计压缩输入与解压后字节，任一超过 maxBytes 立即销毁连接。 */
+function readStream(req, resp, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    const rawChunks = [];
+    let bytes = 0;
+    let compressedBytes = 0;
+    let truncated = false;
+    let done = false;
+    const decompressor = createDecompressor(resp.headers['content-encoding']);
+    let inflateError = false;
+
+    const cleanup = () => {
+      if (decompressor && !decompressor.destroyed) decompressor.destroy();
+      if (!resp.destroyed) resp.destroy();
+      if (!req.destroyed) req.destroy();
+    };
+    const finish = () => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ buf: Buffer.concat(chunks), bytes, truncated });
+    };
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      cleanup();
+      reject(err);
+    };
+    const push = (chunk) => {
+      if (done) return;
+      bytes += chunk.length;
+      if (bytes > maxBytes) {
+        const overflow = maxBytes - (bytes - chunk.length);
+        if (overflow > 0) chunks.push(chunk.subarray(0, overflow));
+        bytes = maxBytes;
+        truncated = true;
+        finish();
+        return;
+      }
+      chunks.push(chunk);
+    };
+
+    req.on('error', fail);
+    resp.on('error', fail);
+    resp.on('aborted', () => fail(Object.assign(new Error('响应被中断'), { code: 'RESPONSE_ABORTED' })));
+    resp.on('data', (chunk) => {
+      if (done) return;
+      compressedBytes += chunk.length;
+      if (compressedBytes > maxBytes) {
+        truncated = true;
+        return finish();
+      }
+      rawChunks.push(chunk);
+      if (!decompressor) return push(chunk);
+      if (inflateError) return push(chunk);
+      if (!decompressor.write(chunk)) resp.pause();
+    });
+    resp.on('end', () => {
+      if (done) return;
+      if (!decompressor || inflateError) return finish();
+      decompressor.end();
+    });
+    if (decompressor) {
+      decompressor.on('data', push);
+      decompressor.on('error', () => {
+        // 解压流异常时退回原始字节，避免把非标准压缩响应误判为规则失效
+        if (inflateError) return;
+        inflateError = true;
+        chunks.length = 0;
+        bytes = 0;
+        for (const c of rawChunks) push(c);
+        if (truncated || done) finish();
+      });
+      decompressor.on('end', finish);
+      decompressor.on('drain', () => resp.resume());
+    }
+  });
+}
+
+function singleRequest(pinned, { method, headers, body, maxBytes, signal }) {
+  return new Promise((resolve, reject) => {
+    const isHttps = pinned.url.protocol === 'https:';
+    const transport = isHttps ? https : http;
+    const reqHeaders = {
+      'User-Agent': UA,
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      ...headers,
+      Host: pinned.url.host,
+    };
+    if (body !== undefined && body !== null && !Object.keys(headers || {}).some((k) => k.toLowerCase() === 'content-length')) {
+      reqHeaders['Content-Length'] = Buffer.byteLength(String(body));
+    }
+    const req = transport.request({
+      protocol: pinned.url.protocol,
+      hostname: pinned.hostname,
+      port: pinned.port,
+      path: pinned.url.pathname + pinned.url.search,
+      method,
+      headers: reqHeaders,
+      lookup: makePinnedLookup(pinned),
+      ...(isHttps ? { servername: pinned.hostname } : {}),
+      agent: false,
+    });
+    let settled = false;
+    const onAbort = () => {
+      done(reject, Object.assign(new Error('请求被取消/超时'), { code: 'REQUEST_ABORTED' }));
+      if (!req.destroyed) req.destroy();
+    };
+    if (signal) {
+      if (signal.aborted) throw Object.assign(new Error('请求被取消/超时'), { code: 'REQUEST_ABORTED' });
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const done = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener('abort', onAbort);
+      fn(val);
+    };
+    req.on('response', (resp) => {
+      const cl = Number(resp.headers['content-length']);
+      // Content-Length 缺失或伪造时不能信任：有效声明过大则直接拒绝读取；实际读取仍由流控兜底
+      if (Number.isFinite(cl) && cl > maxBytes) {
+        resp.destroy();
+        req.destroy();
+        return done(resolve, { resp, buf: Buffer.alloc(0), bytes: 0, truncated: true });
+      }
+      readStream(req, resp, maxBytes).then(
+        (r) => done(resolve, { resp, ...r }),
+        (e) => done(reject, e),
+      );
+    });
+    req.on('error', (e) => done(reject, e));
+    if (body !== undefined && body !== null) req.write(String(body));
+    req.end();
+  });
+}
+
+async function httpRequest(rawUrl, opts = {}) {
+  const timeoutMs = Math.max(100, Number(opts.timeoutMs) || 10000);
+  const maxBytes = Math.max(1024, Number(opts.maxBytes) || MAX_BYTES);
+  const maxRedirects = Number.isFinite(Number(opts.maxRedirects)) ? Math.max(0, Number(opts.maxRedirects)) : MAX_REDIRECTS;
   const started = Date.now();
-  const u = new URL(url);
-  const host = u.host.toLowerCase();
-  // serialized per-host queue with polite interval
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  const onExternalAbort = () => ac.abort();
+  if (opts.signal) {
+    if (opts.signal.aborted) ac.abort();
+    else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  const first = new URL(String(rawUrl || ''));
+  const host = first.host.toLowerCase();
   const prev = hostLocks.get(host) || Promise.resolve();
   let release;
   const gate = new Promise((r) => { release = r; });
@@ -39,49 +203,64 @@ async function httpRequest(url, opts = {}) {
   const last = hostLocks.get('__last__' + host) || 0;
   const wait = Math.max(0, MIN_HOST_INTERVAL_MS - (Date.now() - last));
   if (wait > 0) await sleep(wait);
+
   try {
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
-    const onExternalAbort = () => ac.abort();
-    if (opts.signal) {
-      if (opts.signal.aborted) ac.abort();
-      else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
-    }
-    const method = String(opts.method || 'GET').toUpperCase();
-    const headers = {
-      'User-Agent': UA,
+    let currentUrl = rawUrl;
+    let method = String(opts.method || 'GET').toUpperCase();
+    let body = method === 'GET' || method === 'HEAD' ? undefined : opts.body;
+    let headers = {
       'Accept-Language': 'zh-CN,zh;q=0.9',
-      ...(method === 'POST' && opts.body && !Object.keys(opts.headers || {}).some((k) => k.toLowerCase() === 'content-type')
+      ...(method === 'POST' && body && !Object.keys(opts.headers || {}).some((k) => k.toLowerCase() === 'content-type')
         ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
       ...(opts.headers || {}),
     };
-    let resp;
-    try {
-      resp = await fetch(url, {
-        method,
-        headers,
-        body: method === 'GET' || method === 'HEAD' ? undefined : opts.body,
-        redirect: 'follow',
-        signal: ac.signal,
-      });
-    } finally { clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort); }
-    const buf = Buffer.from(await resp.arrayBuffer());
-    const truncated = buf.length > MAX_BYTES;
-    const slice = truncated ? buf.subarray(0, MAX_BYTES) : buf;
-    const ct = resp.headers.get('content-type') || '';
-    const ctCharset = (ct.match(/charset\s*=\s*([a-zA-Z0-9_-]+)/i) || [])[1];
-    const { text, charset } = decodeBuffer(slice, ctCharset);
-    hostLocks.set('__last__' + host, Date.now());
-    return {
-      ok: resp.ok, status: resp.status, url: resp.url, finalUrl: resp.url,
-      method, contentType: ct, charset, body: text, bytes: buf.length,
-      elapsedMs: Date.now() - started, truncated,
-    };
-  } finally { release(); }
+    let redirectCount = 0;
+
+    while (true) {
+      // 每次请求（含每次重定向）都重新解析并锁定 DNS，确保校验目标与连接目标一致
+      let pinned;
+      try { pinned = await resolvePinnedUrl(currentUrl, { allowPrivate: opts.allowPrivate }); }
+      catch (e) { e.redactedUrl = redactUrl(currentUrl); throw e; }
+      if (ac.signal.aborted) throw Object.assign(new Error('请求超时/取消'), { code: 'REQUEST_ABORTED' });
+
+      const r = await singleRequest(pinned, { method, headers, body, maxBytes, signal: ac.signal });
+      const status = r.resp.statusCode || 0;
+      const location = r.resp.headers.location;
+      if (REDIRECT_STATUSES.has(status) && location) {
+        if (redirectCount >= maxRedirects) {
+          throw Object.assign(new Error('重定向次数超限（>' + maxRedirects + '）'), { code: 'TOO_MANY_REDIRECTS' });
+        }
+        const nextUrl = new URL(location, pinned.url).toString();
+        const nextPinned = await resolvePinnedUrl(nextUrl, { allowPrivate: opts.allowPrivate });
+        // 跨源重定向剥离请求凭据，避免泄漏到跳转目标
+        if (nextPinned.url.origin !== pinned.url.origin) {
+          headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !CREDENTIAL_HEADERS.has(k.toLowerCase())));
+        }
+        currentUrl = nextUrl;
+        redirectCount++;
+        if (status === 303) { method = 'GET'; body = undefined; }
+        continue;
+      }
+
+      const ct = r.resp.headers['content-type'] || '';
+      const ctCharset = (ct.match(/charset\s*=\s*([a-zA-Z0-9_-]+)/i) || [])[1];
+      const { text, charset } = decodeBuffer(r.buf, ctCharset);
+      hostLocks.set('__last__' + host, Date.now());
+      return {
+        ok: status >= 200 && status < 300, status, url: currentUrl, finalUrl: currentUrl,
+        method, contentType: ct, charset, body: text, bytes: r.bytes,
+        elapsedMs: Date.now() - started, truncated: r.truncated, redirectCount,
+      };
+    }
+  } finally {
+    clearTimeout(timer);
+    if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort);
+    release();
+  }
 }
 
 function httpGet(url, opts = {}) {
   return httpRequest(url, { ...opts, method: 'GET' });
 }
 
-module.exports = { httpGet, httpRequest, decodeBuffer, MIN_HOST_INTERVAL_MS };
+module.exports = { httpGet, httpRequest, decodeBuffer, MIN_HOST_INTERVAL_MS, MAX_BYTES };
