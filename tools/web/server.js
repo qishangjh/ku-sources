@@ -772,7 +772,7 @@ async function dispatch(req, res, app, ctx) {
           });
       result.source_url = source.source_url || source.bookSourceUrl;
       const notes = Array.isArray(body.extractNotes) ? body.extractNotes : [];
-      const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' ? 'rules_only' : 'full', goal: String(body.goal || '') });
+      const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' || body.scope === 'compact' ? body.scope : 'full', goal: body.goal || '' });
       const logMd = makeLogMd(source, result, notes);
       assertNoPlaintextSecrets(logMd);
       let library = null;
@@ -791,7 +791,7 @@ async function dispatch(req, res, app, ctx) {
   if (pathname === '/api/prompt') {
     const { source, result, extractNotes = [], scope, goal } = body;
     if (!source || !result) throw badRequest('缺少 source 或 result');
-    const prompt = buildPrompt({ source, result, extractNotes, scope: scope === 'rules_only' ? 'rules_only' : 'full', goal: String(goal || '') });
+    const prompt = buildPrompt({ source, result, extractNotes, scope: scope === 'rules_only' || scope === 'compact' ? scope : 'full', goal: goal || '' });
     return sendOk(res, ctx, { prompt });
   }
 
