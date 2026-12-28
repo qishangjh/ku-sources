@@ -297,10 +297,10 @@ $('s2-paste-ai').addEventListener('click', () => {
 });
 
 // 点击源库行 / 查重项 → 进入编辑书源界面（step2 完整 86 字段编辑器）
-export async function openEditor(id) {
+export async function openEditor(id, sourceOverride = null) {
   try {
     const data = await api('/api/library/' + id);
-    const item = data.item;
+    const item = sourceOverride ? { ...data.item, source: sourceOverride } : data.item;
     if (!item || !item.source) return toast('该记录缺少书源内容，无法编辑', 'err');
     state.editingId = item.id;
     state2.source = JSON.parse(JSON.stringify(item.source));
@@ -310,8 +310,10 @@ export async function openEditor(id) {
     renderFormFields();
     syncJsonFromForm();
     showView('step2');
-    $('s2-title').textContent = '编辑书源 · #' + item.id + ' ' + (item.name || '');
-    $('s2-desc').textContent = '直接修改源库中已有书源的规则；点右上角「保存到源库」或「一键提交校验」写回源库（规则变更会使成功时间失效）。';
+    $('s2-title').textContent = (sourceOverride ? '修复候选 · #' : '编辑书源 · #') + item.id + ' ' + (item.name || '');
+    $('s2-desc').textContent = sourceOverride
+      ? '这是重新抓取网页生成的修复候选，尚未写库；可继续微调后点右上角「保存到源库」或「一键提交校验」。'
+      : '直接修改源库中已有书源的规则；点右上角「保存到源库」或「一键提交校验」写回源库（规则变更会使成功时间失效）。';
     $('s2-callout-text').innerHTML = '正在编辑源库 <strong>#' + item.id + '</strong> ' + esc(item.name) + '（' + esc(item.url) + '）'
       + ' · ' + (item.successful ? '已校验成功' : esc(item.error_label || '未校验'))
       + (item.group_name ? ' · 分组：' + esc(item.group_name) : '')

@@ -26,6 +26,7 @@ const { LibraryStore, SEED_DB } = require('../db/store');
 const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
 const { detectDuplicates, findSimilar } = require('../db/dedupe');
 const { buildMergePrompt } = require('../db/merge-prompt');
+const { repairSource } = require('./repair');
 
 const WEB_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -867,6 +868,29 @@ async function dispatch(req, res, app, ctx) {
       stopped: true, job_id: active.id,
       message: '已请求停止，正在中断在途请求并保留已完成结果',
     });
+  }
+
+  // 单条书源修复：重新抓取网页生成候选，按空缺/失败环节补规则，校验通过才写库
+  if (pathname === '/api/library/repair') {
+    if (app.singleValidating || jobs.hasActiveJob(['validate', 'apply_merge'])) {
+      throw conflict('已有校验任务进行中，请稍候', 'BUSY');
+    }
+    const id = Number(body.id);
+    if (!Number.isInteger(id) || id <= 0) throw badRequest('缺少合法的 id');
+    app.singleValidating = true;
+    try {
+      const out = await repairSource({
+        store, id, url: body.url, scriptProbe: body.scriptProbe === true,
+        apply: body.apply !== false, timeoutMs: body.timeoutMs,
+      });
+      if (out.reason === 'NOT_FOUND') throw notFound('书源不存在');
+      return sendOk(res, ctx, {
+        ...out,
+        saved: out.saved ? briefItem(out.saved) : null,
+        error_label: out.result ? failGroupLabel(out.result) : null,
+        failed_stages: out.result ? failedStageNames(out.result) : [],
+      });
+    } finally { app.singleValidating = false; }
   }
 
   if (pathname === '/api/library/dedupe') {

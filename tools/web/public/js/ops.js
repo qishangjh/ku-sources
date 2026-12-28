@@ -36,7 +36,7 @@ function ensurePolling(activeCount) {
 export async function loadMeta() {
   const meta = await api('/api/meta');
   $('ops-meta').innerHTML = [
-    `Schema：${esc(meta.schema?.version ?? meta.schema?.user_version ?? '—')}`,
+    `Schema：${esc(meta.schema?.schema_version ?? meta.schema?.version ?? meta.schema?.user_version ?? '—')}`,
     `运行库：${esc(meta.runtime_db || '—')}`,
     `备份目录：${esc(meta.backup_dir || '—')}`,
     `自动备份：${meta.auto_backup ? '开启' : '关闭'}（保留 ${esc(meta.backup_keep ?? '—')} 份）`,
@@ -95,7 +95,8 @@ export async function loadBackups() {
 }
 
 async function submitValidateJob() {
-  const day = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const res = await api('/api/jobs', {
     type: 'validate', scope: 'due', days: 3, workers: 4,
     idempotencyKey: 'ops-due3-' + day,

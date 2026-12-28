@@ -14,6 +14,7 @@ export function closeModals() {
   $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open');
   $('dedupe-modal').classList.remove('open'); $('group-modal').classList.remove('open');
   $('restore-modal').classList.remove('open');
+  $('repair-modal')?.classList.remove('open');
 }
 actions.closeModals = closeModals;
 

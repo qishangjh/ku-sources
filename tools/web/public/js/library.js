@@ -98,7 +98,8 @@ function bindResize(el) {
 
 export function renderHead() {
   $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + state.widths[c.key] + 'px">').join('');
-  $('lib-table').style.width = Math.max(1300, COLS.reduce((s, c) => s + state.widths[c.key], 0)) + 'px';
+  // 表格宽度随列宽之和自适应；不再硬性拉宽到 1300px，否则标准屏下「操作」列会被挤出视口
+  $('lib-table').style.width = Math.max(1024, COLS.reduce((s, c) => s + state.widths[c.key], 0)) + 'px';
   const all = filtered();
   const allSel = all.length > 0 && all.every((x) => state.selected.has(x.id));
   $('lib-thead').innerHTML = COLS.map((c) => {
@@ -213,7 +214,7 @@ export function renderBody() {
       '<td>' + (r.last_validated_at
         ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
         : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
-      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button><button class="link-btn recheck-btn" data-id="' + r.id + '" title="单条重新校验">刷新校验</button></td>' +
+      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button><button class="link-btn repair-btn" data-id="' + r.id + '" title="重新抓取网页并尝试修复规则">修复</button><button class="link-btn recheck-btn" data-id="' + r.id + '" title="单条重新校验">刷新</button></td>' +
     '</tr>';
   }).join('');
   document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
@@ -230,6 +231,10 @@ export function renderBody() {
   });
   document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); actions.openDetail(Number(btn.dataset.id)); }));
   document.querySelectorAll('.edit-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); actions.openEditor(Number(btn.dataset.id)); }));
+  document.querySelectorAll('.repair-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    repairOne(Number(btn.dataset.id), btn);
+  }));
   document.querySelectorAll('.recheck-btn').forEach((btn) => btn.addEventListener('click', (e) => {
     e.stopPropagation();
     recheckOne(Number(btn.dataset.id), btn);
@@ -240,6 +245,7 @@ export function renderBody() {
     actions.openEditor(Number(tr.dataset.id));
   }));
   bindOrderEvents(rows);
+  syncRowActionButtons();
 }
 async function saveGroup(inp) {
   const id = Number(inp.dataset.id);
@@ -424,10 +430,19 @@ $('btn-export-selected').addEventListener('click', async () => {
   } catch (e) { toast('导出失败：' + e.message, 'err'); }
 });
 
+/** 单条操作互斥：避免连点「修复/刷新」撞上服务端 409 锁 */
+let rowBusy = false;
+function syncRowActionButtons() {
+  const busy = state.validating || rowBusy;
+  document.querySelectorAll('.repair-btn').forEach((b) => { b.disabled = busy; if (!busy) b.textContent = '修复'; });
+  document.querySelectorAll('.recheck-btn').forEach((b) => { b.disabled = busy; if (!busy) b.textContent = '刷新'; });
+}
+
 /** 单条重新校验：复用已测试的 /api/library/validate 契约，完成后刷新该行新鲜度 */
 async function recheckOne(id, btn) {
-  if (state.validating) return toast('批量校验进行中，请稍候', 'err');
-  btn.disabled = true;
+  if (state.validating || rowBusy) return toast('已有校验或修复任务进行中，请等待完成', 'err');
+  rowBusy = true;
+  syncRowActionButtons();
   btn.textContent = '校验中…';
   try {
     await api('/api/library/validate', { scope: 'selected', ids: [id], workers: 1 });
@@ -435,10 +450,69 @@ async function recheckOne(id, btn) {
     toast(`已重新校验 #${id}`, 'ok');
   } catch (e) {
     toast('重新校验失败：' + e.message, 'err');
-    btn.disabled = false;
-    btn.textContent = '刷新校验';
+  } finally {
+    rowBusy = false;
+    syncRowActionButtons();
   }
 }
+
+/** 单条修复：重抓网页 → 产出保守/重抓两种候选 → 校验通过才写库；未通过时可在弹窗选候选微调 */
+let repairContext = null;
+function renderRepairCandidate(c, d) {
+  const label = esc(c.label || c.key);
+  const status = c.ok ? '<span class="tag ok">校验通过</span>' : '<span class="tag warn">未通过</span>';
+  const chosen = c.chosen ? ' <span class="tag info">已写库</span>' : '';
+  const fail = c.result && c.result.error_kind ? ' · 原因：' + esc((d.error_label || c.result.error_kind) + (c.failed_stages && c.failed_stages.length ? '（' + c.failed_stages.join('、') + '）' : '')) : '';
+  const fields = (c.replaced || []).map((x) => '<code>' + esc(x.field) + '</code>').join('、') || '无规则变更';
+  return `<div class="repair-cand">
+    <div class="repair-cand-head"><strong>${label}</strong>${status}${chosen}
+      <button class="link-btn" data-repair-key="${esc(c.key)}" style="margin-left:auto">载入到编辑器</button></div>
+    <div class="ops-meta" style="margin:6px 0 0">替换：${fields}${fail}</div>
+  </div>`;
+}
+function renderRepairBody(d) {
+  const ok = Boolean(d.ok && d.saved_to_library);
+  const parts = [`<div class="callout ${ok ? '' : 'warn'}"><span>${esc(d.message || '')}</span></div>`];
+  parts.push(`<div class="ops-meta">站点可达：${d.site_reachable === false ? '否' : '是'}`
+    + (d.template ? ' · 命中模板：' + esc(d.template) : '') + '</div>');
+  if (Array.isArray(d.candidates) && d.candidates.length) {
+    parts.push('<div class="repair-cand-list">' + d.candidates.map((c) => renderRepairCandidate(c, d)).join('') + '</div>');
+  } else if (d.site_reachable === false) {
+    parts.push('<p class="hint" style="margin:0">站点当前无法访问，无法自动修复；可稍后重试，或进入编辑器手工调整规则。</p>');
+  }
+  return parts.join('');
+}
+async function repairOne(id, btn) {
+  if (state.validating || rowBusy) return toast('已有校验或修复任务进行中，请等待完成', 'err');
+  rowBusy = true;
+  syncRowActionButtons();
+  btn.textContent = '修复中…';
+  try {
+    const d = await api('/api/library/repair', { id });
+    await refreshLib();
+    if (d.ok && d.saved_to_library) {
+      const strategy = d.chosen_strategy === 'conservative' ? '保守修复' : '重抓替换';
+      return toast('✓ 已重抓网页并修复 #' + id + '（' + strategy + '），校验通过已写库', 'ok');
+    }
+    repairContext = { id, candidates: Object.fromEntries((d.candidates || []).map((c) => [c.key, c.candidate])) };
+    $('repair-body').innerHTML = renderRepairBody(d);
+    $('repair-modal').classList.add('open');
+  } catch (e) {
+    const busy = /进行中|BUSY|409/.test(e.message || '');
+    toast(busy ? '已有校验/修复任务进行中，请等当前任务完成后再点修复' : '修复失败：' + e.message, 'err');
+  } finally {
+    rowBusy = false;
+    syncRowActionButtons();
+  }
+}
+$('repair-close').addEventListener('click', () => actions.closeModals());
+$('repair-cancel').addEventListener('click', () => actions.closeModals());
+$('repair-body').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-repair-key]');
+  if (!btn || !repairContext) return;
+  const candidate = repairContext.candidates[btn.dataset.repairKey];
+  if (candidate) actions.openEditor(repairContext.id, candidate);
+});
 
 export async function runValidate(scope) {
   if (state.validating) return;

@@ -11,19 +11,19 @@ export const ICONS = {
 
 export const COLS = [
   { key: 'check', label: '', w: 40, min: 40, fixed: true },
-  { key: 'order', label: '顺序', w: 72, min: 72, fixed: true },
-  { key: 'id', label: 'ID', w: 56, min: 56 },
-  { key: 'name', label: '名称', w: 160, min: 60 },
-  { key: 'group_name', label: '分组（可改）', w: 180, min: 70, filter: 'group' },
-  { key: 'type_label', label: '源类型', w: 80, min: 60, filter: 'type' },
-  { key: 'error_label', label: '失败类型', w: 140, min: 60 },
-  { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
-  { key: 'last_checked_at', label: '最近校验', w: 140, min: 60 },
-  { key: 'last_validated_at', label: '成功时间', w: 150, min: 60, filter: 'status' },
-  { key: 'action', label: '操作', w: 84, min: 60 }
+  { key: 'order', label: '顺序', w: 62, min: 62, fixed: true },
+  { key: 'id', label: 'ID', w: 52, min: 52 },
+  { key: 'name', label: '名称', w: 120, min: 60 },
+  { key: 'group_name', label: '分组（可改）', w: 125, min: 70, filter: 'group' },
+  { key: 'type_label', label: '类型', w: 72, min: 60, filter: 'type' },
+  { key: 'error_label', label: '失败类型', w: 110, min: 60 },
+  { key: 'url', label: '站点地址 / 来源', w: 145, min: 60 },
+  { key: 'last_checked_at', label: '最近校验', w: 120, min: 60 },
+  { key: 'last_validated_at', label: '成功时间', w: 100, min: 60, filter: 'status' },
+  { key: 'action', label: '操作', w: 160, min: 60 }
 ];
 
-export const WIDTH_KEY = 'ku-sources.lib.colWidths.v3';
+export const WIDTH_KEY = 'ku-sources.lib.colWidths.v4';
 export const FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'success', label: '已成功' },
@@ -53,8 +53,16 @@ export function toast(msg, kind = '') {
   setTimeout(() => el.remove(), 3000);
 }
 
-export function fmt(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '—'; }
-export function fmtShort(s) { return s ? String(s).replace('T', ' ').slice(5, 16) : '—'; }
+// 后端时间均为 UTC ISO（带 Z），统一按浏览器本地时区展示，避免与「任务与备份」差 8 小时
+function localStamp(s) {
+  if (!s) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return String(s).replace('T', ' ');
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+export function fmt(s) { return s ? localStamp(s).slice(0, 19) : '—'; }
+export function fmtShort(s) { return s ? localStamp(s).slice(5, 16) : '—'; }
 
 export async function api(path, body, method) {
   const m = method || (body === undefined ? 'GET' : 'POST');
