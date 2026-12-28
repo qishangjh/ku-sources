@@ -326,8 +326,82 @@ function normalizeBase64(s, flags) {
   return out;
 }
 
+/** 将脚本侧 byte[]（普通数组 / Uint8Array / Buffer）或字符串规范化为 Buffer。 */
+function toKeyBytes(v) {
+  if (v === null || v === undefined) return Buffer.alloc(0);
+  if (Buffer.isBuffer(v)) return v;
+  if (Array.isArray(v) || v instanceof Uint8Array) return Buffer.from(v);
+  return Buffer.from(String(v), 'utf-8');
+}
+
+/** 对齐 StrExtensions.strToBytes：返回 Java byte[] 语义的字节数组（UTF-8 默认，可选 charset）。 */
+function javaStrToBytes(str, charset) {
+  const s = String(str ?? '');
+  let buf;
+  if (charset && iconv && /^(gbk|gb2312|gb18030|big5|utf-16)/i.test(String(charset))) {
+    try { buf = iconv.encode(s, String(charset)); } catch (_) { buf = Buffer.from(s, 'utf-8'); }
+  } else {
+    buf = Buffer.from(s, 'utf-8');
+  }
+  return Array.from(buf);
+}
+
+/** 对齐 Legado 对称加密 helper：仅支持明确算法与合法密钥长度，未识别时抛 JAVA_API_UNSUPPORTED 不伪造结果。 */
+function javaCreateSymmetricCrypto(transformation, key, iv) {
+  const m = /^([A-Za-z0-9]+)\/([A-Za-z0-9]+)\/([A-Za-z0-9]+)$/.exec(String(transformation || '').trim());
+  if (!m) throw new Error('JAVA_API_UNSUPPORTED: createSymmetricCrypto 未提供可识别的 transformation');
+  const [, algRaw, modeRaw, padRaw] = m;
+  const alg = algRaw.toUpperCase(), mode = modeRaw.toUpperCase(), pad = padRaw.toLowerCase();
+  if (!['AES', 'DES', 'DESEDE'].includes(alg) || !['CBC', 'ECB', 'CFB', 'OFB'].includes(mode)
+    || !['pkcs5padding', 'pkcs7padding', 'nopadding', 'zeropadding'].includes(pad)) {
+    throw new Error(`JAVA_API_UNSUPPORTED: createSymmetricCrypto 不支持 ${transformation}`);
+  }
+  const keyBuf = toKeyBytes(key);
+  const expectedKey = alg === 'AES' ? [16, 24, 32] : (alg === 'DES' ? [8] : [24]);
+  if (!expectedKey.includes(keyBuf.length)) {
+    throw new Error(`JAVA_API_UNSUPPORTED: ${alg} 密钥长度 ${keyBuf.length} 不符合 ${expectedKey.join('/')}`);
+  }
+  const ivLen = alg === 'DES' ? 8 : 16;
+  const ivBuf = mode === 'ECB' ? Buffer.alloc(0) : toKeyBytes(iv);
+  if (mode !== 'ECB' && ivBuf.length !== ivLen) {
+    throw new Error(`JAVA_API_UNSUPPORTED: ${mode} 需要 ${ivLen} 字节 IV，实际 ${ivBuf.length}`);
+  }
+  const modeLow = mode.toLowerCase();
+  const cipherAlg = alg === 'AES' ? `aes-${keyBuf.length * 8}-${modeLow}`
+    : (alg === 'DES' ? `des-${modeLow}` : `des-ede3-${modeLow}`);
+  const autoPad = pad === 'pkcs5padding' || pad === 'pkcs7padding';
+  const crypt = (isDecrypt, data) => {
+    const input = typeof data === 'string'
+      ? Buffer.from(normalizeBase64(data), 'base64')
+      : toKeyBytes(data);
+    const c = isDecrypt ? crypto.createDecipheriv(cipherAlg, keyBuf, ivBuf) : crypto.createCipheriv(cipherAlg, keyBuf, ivBuf);
+    c.setAutoPadding(autoPad);
+    let out = Buffer.concat([c.update(input), c.final()]);
+    if (pad === 'zeropadding' && isDecrypt) {
+      while (out.length && out[out.length - 1] === 0) out = out.subarray(0, out.length - 1);
+    }
+    return out;
+  };
+  return {
+    decrypt: (data) => Array.from(crypt(true, data)),
+    encrypt: (data) => Array.from(crypt(false, data)),
+    decryptStr: (data) => crypt(true, data).toString('utf-8'),
+    encryptStr: (data) => crypt(false, Buffer.from(String(data ?? ''), 'utf-8')).toString('base64'),
+  };
+}
+
+/** 对齐 aesBase64DecodeToString：Base64 密文 + 对称密钥解密为 UTF-8 字符串。 */
+function javaAesBase64DecodeToString(data, key, transformation = 'AES/CBC/PKCS5Padding', iv) {
+  const cipher = javaCreateSymmetricCrypto(transformation || 'AES/CBC/PKCS5Padding', key, iv);
+  return cipher.decryptStr(Buffer.from(normalizeBase64(data), 'base64'));
+}
+
 function classifyJavaApiError(e) {
-  const m = /(\bjava\.[A-Za-z_$][\w$]*)\s+is not a function/.exec(String(e?.message || e));
+  const msg = String(e?.message || e);
+  if (msg.startsWith('JAVA_API_UNSUPPORTED:')) {
+    return msg.replace(/^JAVA_API_UNSUPPORTED:\s*/, '').split(/\s+/)[0] || 'JAVA_API_UNSUPPORTED';
+  }
+  const m = /(\bjava\.[A-Za-z_$][\w$]*)\s+is not a function/.exec(msg);
   return m ? m[1] : null;
 }
 
@@ -617,6 +691,9 @@ function runJsCore(rawCode, ctx = {}) {
       }
       return makeJavaList(list);
     },
+    strToBytes(str, charset) { return javaStrToBytes(str, charset); },
+    createSymmetricCrypto(transformation, key, iv) { return javaCreateSymmetricCrypto(transformation, key, iv); },
+    aesBase64DecodeToString(data, key, transformation, iv) { return javaAesBase64DecodeToString(data, key, transformation, iv); },
     base64DecodeToByteArray(str, flags) {
       if (str === undefined || str === null || !String(str).trim()) return null;
       try { return Array.from(Buffer.from(normalizeBase64(str, flags), 'base64')); }
