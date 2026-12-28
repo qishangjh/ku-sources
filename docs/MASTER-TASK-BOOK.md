@@ -1,6 +1,6 @@
 # ku-sources 总任务项目书（Master Task Book）
 
-> 版本：**v2.7（唯一常驻交接文档 · 五类专家分册 · 首个正式任务已下发 · 凭据交接分工明确 · 三处同步完成）** ｜ 编制日期：2026-12-28 ｜ 基线：`main@8e6fb4c`
+> 版本：**v2.8（唯一常驻交接文档 · 五类专家分册 · TASK-0A 交付登记 · 三处同步完成）** ｜ 编制日期：2026-12-28 ｜ 基线：`main@8e6fb4c`（代码基线）
 > 编制角色：总工程师（Chief Engineer）｜ 适用对象：**所有专业工程师、验收复核专家、总工程师、项目决策人**
 > 共享位置：资料库 [总任务项目书-ku-sources.md](https://www.workbuddy.ai/space/d/8NhNx5wn6UFkKOPvCRphun)（全员可见，可直接作为交接与迭代的唯一入口；链接保持不变，后续版本原地更新）
 > 与历史文档的关系：本文在 v1.0《总项目书》全部内容基础上升级为**任务交接与迭代优化总纲**；历史项目书、任务书与验收意见已备份归档（见 §4.3），工作区与仓库仅保留本文为**唯一常驻权威交接文档**，后续所有迭代均原地更新本文。
@@ -72,7 +72,7 @@ v1.0《总项目书》面向决策人与总工程师，解决「项目是什么�
 - **何时更新**：每次 PR 合并后、每次用户数据决策后、每次验收结论形成后、每次总体检测后。
 - **更新方式**：追加版本日志（§7.4），不静默覆盖历史结论；基线表必须写明提交哈希与测试数字；**原地迭代更新，不另起平行版本文档**。
 - **三处同步（迭代更新铁律）**：每次更新后必须同步 ① 资料库共享文档（链接不变，全体专家立即可见）、② git 仓库 `docs/MASTER-TASK-BOOK.md` 的 `main` 分支（随阶段合并或用户授权提交）、③ 本地 `/workspace/总任务项目书-ku-sources.md`。三者内容必须一致。
-- **当前同步状态（v2.7）**：① 资料库 ✅、② git `main` `docs/MASTER-TASK-BOOK.md` ✅（用户随下发提供具备写权限的凭据，已完成补交 `616f6d5`）、③ 本地 ✅。**三处内容一致，迭代更新铁律已落地。**
+- **当前同步状态（v2.8）**：① 资料库 ✅、② git `main` `docs/MASTER-TASK-BOOK.md` ✅（已补交 `616f6d5` → `84bcb76` → 本次 v2.8）、③ 本地 ✅。**三处内容一致，迭代更新铁律已落地。**
 - **凭据交接分工**：项目决策人随下发提供仓库写凭据，明文仅存于私密《专家凭据交接卡-仅私下转交.md》，由用户私下转交当前槽位开发专家用于 `git push` / `gh pr create`；**共享文档与 git `main` 只写规则、不写明文**（公开仓库一旦提交令牌会被 GitHub 自动扫描撤销）；令牌生命周期由项目决策人在项目跑完后终止。
 - **可见性**：所有专家凭资料库共享链接或仓库 `docs/MASTER-TASK-BOOK.md` 只读查阅，无需本地额外文件。
 
@@ -253,7 +253,7 @@ git status --short                                   # 工作区干净，分支�
 
 | 编号 | 类型 | 优先级 | 阶段目标 | 分配专家 / 分册 | 前置 / 风险 | 状态 |
 |---|---|---|---|---|---|---|
-| **TASK-0A**（首个工程阶段·**已下发**） | 检测发现处置·数据合规 | P1 | SEC-01 凭据形态脱敏复核与静态扫描回归 | **EX-SEC 安全专家** / `PACK-SEC` | 脱敏涉及 `excluded-389.json`，须用户确认 token 性质与授权；不改引擎与安全策略 | **已下发**（`TASK-2026-12-28-0A`，分支 `fix/sec01-credential-redaction`；数据落盘前仍需性质确认） |
+| **TASK-0A**（首个工程阶段·**已交付待推送/验收**） | 检测发现处置·数据合规 | P1 | SEC-01 性质核实（P0 上报）+ 统一凭据形态扫描门禁 | **EX-SEC 安全专家** / `PACK-SEC` | 性质已核实为**真实用户会话凭据（已过期）**；用户选择「仅提交扫描门禁」，不改 `excluded-389.json` | **已交付**（本地 `3ee4bac`，基于 `616f6d5`；远端分支与 PR 待推送，详见 §10.2.1） |
 | **TASK-0B**（新增·紧随 0A） | 检测发现处置·文档口径 | P1 | DOC-01 README/PROJECT-STATUS 口径纠偏 + ENV-01 沙箱路径约束说明 | **EX-BE 后端专家** / `PACK-BE` | 以权威报告为准；若 0A 已合并同步合规表述 | 待立项 |
 | **TASK-AI**（新增·AI 链路专项·重点） | AI 协作与 prompt 优化 | P1 | 处置 §10.2 **AI-01**（`redactDeep` 键名脱敏 / 断言覆盖）+ **prompt 深度优化**（分层 scope、结构化 goal、最小复现上下文、返回契约、长度预算、合并 prompt 与模板版本化） | **EX-AI AI 专家** / `PACK-AI` | 涉及脱敏 fail-closed 与规则代码 `token=` 误伤平衡；纯本地生成 prompt，不接外部模型 API | 待立项 |
 | **DEC-01** | 用户数据决策 | P1 | 候选集写回与 Web 种子库口径同步（223/162/14，含备份与回滚） | **EX-BE 后端专家**（用户决策后执行）/ `PACK-BE` | 移除主导入文件大量旧条，需先复核 `reports/kuyue-candidates/diff.md`；种子库重建会改变 Web 初始视图 | 待决策 |
@@ -271,7 +271,7 @@ git status --short                                   # 工作区干净，分支�
 
 #### TASK-0A / TASK-0B：总体检测发现处置（原 TASK-0，按专家拆为两个串行子阶段）
 
-- **SEC-01（P1 · 数据合规 → TASK-0A / EX-SEC）**：`sources/excluded-389.json` 中「云图有声」（`https://library.yuntuys.com/`）的 `authorization` 头内嵌 293 字符 JWT 形态字符串（`eyJ0eXAi...`）；全量 `sources/*.json` 与 `reports/*.json` 扫描仅此 1 处。该源已被剔除、不进入请求路径，但与 `README.md` 免责声明「不包含任何个人账户凭据、密码、GitHub PAT 或 API Token」及脱敏 fail-closed 策略冲突。需用户确认该 token 性质（站点公共示例 vs 真实凭据），并按决策做脱敏替换与静态扫描回归。
+- **SEC-01（P0 已上报 · 数据合规 → TASK-0A / EX-SEC）**：`sources/excluded-389.json` 第 66 条「云图有声」（`https://library.yuntuys.com/`）的 `authorization` 头内嵌 `YunTu.` 前缀 + 293 字符 HS256 JWT。**EX-SEC 性质核实结论：真实用户会话凭据**（`iat=2024-12-12`、`exp=2025-01-11` 已过期，payload 含机构/用户标识与昵称；具体值已隐去、不落盘），属 P0 已上报用户。**用户决策：仅提交扫描门禁，本次不修改 `excluded-389.json`**；数据脱敏待后续书面授权，登记见 §10.2.1。
 - **DOC-01（P1 · 文档口径 → TASK-0B / EX-BE）**：`README.md:288` 仍写 `sources/verified.json / not-passed.json = 154 / 644`、`全量 798 条去重源池`（实测 223 / 575、656 源池）；`docs/PROJECT-STATUS.md` 有 6 处旧口径（154/399/103、候选 154/119/13）及末段 PR #7「保持 open」过时。README 是用户第一入口，须优先修正；历史阶段记录可标注「历史快照」避免误导。
 - **ENV-01（P2 · 环境约束 → TASK-0B / EX-BE）**：nobody 降权沙箱要求源码路径对低权限用户可遍历；在 `/root` 为 `drwx------` 的深层路径下运行会出现 36 项 `JS_SANDBOX_ISOLATION_ERROR`（实测误判），在 `/workspace` 下 149/149 全通过。需写入 README / 交接规范「测试与离线校验须在 world-traversable 路径运行」。
 - **验收要点**：Node 149/149、Python 34/34 不下降；凭据形态扫描 `sources/**` + `reports/**` 命中 0；README 与权威报告口径一致；禁改边界不含引擎与安全策略。两个子阶段按 0A → 0B 串行执行，完整预填见 §11.4 `PACK-SEC` / `PACK-BE`。
@@ -434,6 +434,7 @@ git status --short                                   # 工作区干净，分支�
 | **v2.5** | 2026-12-28 | `main@8e6fb4c` | 按用户要求将专家分册收敛为**安全（EX-SEC）、后端（EX-BE）、规则（EX-RULE）、前端（EX-FE）、AI（EX-AI）五类**，总工程师与验收复核作为治理职能不单列开发分册；§11 重写为 5 份 20 节预填分册 + 验收清单；**AI 分册重点扩展为「脱敏加固 + prompt 深度优化」**（`compact` scope、结构化 goal 与最小复现上下文、返回契约约束、长度预算、合并 prompt 差异摘要、模板版本化与回归快照）；§0.3、§5、§10 同步映射 |
 | **v2.6** | 2026-12-28 | `main@8e6fb4c` | 用户随下发提供仓库写凭据，完成 `docs/MASTER-TASK-BOOK.md` 补交，**资料库 + git `main` + 本地三处同步全部落地**；按 §11.2 槽位 1 正式下发 `TASK-0A / EX-SEC / PACK-SEC`（`任务书-TASK-0A-EX-SEC-SEC01凭据脱敏.md`，补齐基线哈希、分支名、用户决策说明与交接记录），并附 `下发准备-环境依赖与凭据安全.md`（Node ≥22 / cheerio / Python 3.11 / 可选 JDK+Maven、门禁命令、PAT 安全注入） |
 | **v2.7** | 2026-12-28 | `main@8e6fb4c` | 明确凭据交接分工：新增私密《专家凭据交接卡-仅私下转交.md》，由项目决策人私下转交当前槽位开发专家用于 `git push` / `gh pr create`（含一键命令与提交前 grep 自检）；§1.3、§11.5、§12 固化「明文不进共享文档与 git main，令牌生命周期由用户在项目跑完后终止」；同步修订下发准备清单第三节 |
+| **v2.8** | 2026-12-28 | `main@8e6fb4c` | 登记 EX-SEC 的 `TASK-0A` 交付（§10.2.1）：SEC-01 性质核实为**真实用户会话凭据（已过期）**并按 P0 上报，用户决策「仅提交扫描门禁、不改 `excluded-389.json`」；记录 3 个新增脚本、7 条形态规则、分支实测（Node 149/149、Python 42/42、契约 223/223、扫描命中 1 待脱敏授权）与远端推送阻塞/变基路径；§5、§10.3、§10.4、§11.2、§11.5 同步 |
 
 ---
 
@@ -550,18 +551,34 @@ npm --prefix tools/web start   # http://127.0.0.1:8765
 
 | 编号 | 级别 | 问题与证据 | 影响 | 建议处置 |
 |---|---|---|---|---|
-| **SEC-01** | **P1 · 数据合规** | `sources/excluded-389.json` 中「云图有声」（`https://library.yuntuys.com/`）的 `authorization` 头内嵌 293 字符 JWT 形态字符串（`eyJ0eXAi...`）；全量 `sources/**` 与 `reports/**` 扫描仅此 1 处 | 该源已剔除、不进入请求路径，但与 README「不包含任何个人账户凭据、密码、GitHub PAT 或 API Token」及脱敏 fail-closed 策略冲突 | 用户确认 token 性质后脱敏替换，并加静态扫描回归 |
+| **SEC-01** | **P0 已上报 · 数据合规** | `sources/excluded-389.json` 第 66 条「云图有声」的 `authorization` 头内嵌 `YunTu.` 前缀 + 293 字符 HS256 JWT；EX-SEC 已核实为**真实用户会话凭据（已过期）**，全量扫描仅此 1 处 | 该源已剔除、不进入请求路径，但与 README「不包含任何个人账户凭据、密码、GitHub PAT 或 API Token」及脱敏 fail-closed 策略冲突 | **用户选择「仅提交扫描门禁」**：已交付统一凭据形态扫描器；`excluded-389.json` 脱敏待后续书面授权，详见 §10.2.1 |
 | **DOC-01** | **P1 · 文档口径** | `README.md:288` 写 `verified.json/not-passed.json = 154/644`、`全量 798 条去重源池`（实测 223/575、656 源池）；`docs/PROJECT-STATUS.md` 6 处旧口径（154/399/103、候选 154/119/13）及末段 PR #7「保持 open」 | README 是用户第一入口，与权威报告直接矛盾，易误导导入与验收 | 修正 README 现行口径；历史阶段记录可标注「历史快照」；末段 PR 状态改为已合并 |
 | **ENV-01** | **P2 · 环境约束** | nobody 降权沙箱要求源码路径对低权限用户可遍历；`/root` 为 `drwx------` 时 36 项测试报 `JS_SANDBOX_ISOLATION_ERROR`，`/workspace` 下全绿 | 专家若在私有目录克隆复测，会误判为 P0 回归 | 写入 README / 交接规范：测试与离线校验须在 world-traversable 路径运行 |
 | **AI-01**（v2.4 新增） | **P1 · AI 链路脱敏缺口** | `tools/mvp/src/prompt.js` 的 `redactDeep` 字符串分支在 `SENSITIVE_KEYS` 检查前 `return`，敏感键名对字符串值失效；最小复现：`{cookie:"session=abc123456789"}`、`{headers:{Cookie:"a=1; b=2"}}`、`{token:"xyz123"}`、`{options:{headers:{"X-Api-Key":"abcd1234"}}}` 均原样进入 AI 求助 prompt，`assertNoPlaintextSecrets` 未阻断 | 用户一键复制给外部 AI 时可能泄露 Cookie/token/API Key；与「默认全量脱敏、fail-closed」承诺冲突 | 由 EX-AI 按 `PACK-AI` 修复键名脱敏并补误伤回归（规则内合法 `token=` 代码不受影响），同步推进 prompt 深度优化 |
 
 **已排除的误报（无需处置）**：`templateParser.js` 中 `eval` 命中仅为注释中的禁止声明；候选集 `credential_pattern_hits_in_candidates = 3` 为站点 API 规则代码 `token=`（manifest 已标注，非用户凭据）；`.runtime/` 与备份 sqlite 已被 `.gitignore` 排除，仓库仅跟踪 18.5 MB 种子库；`client-verifications.json` 确为 0 条记录（与 §2.2 一致）；`docs/PROJECT-STATUS.md` 中历史阶段的 154/399/103 属当时真实快照，仅需标注避免误读。
 
+### 10.2.1 TASK-0A 交付登记（EX-SEC · 2026-12-28）
+
+> 依据 EX-SEC 交付说明 `SEC-01-性质核实与扫描门禁交付说明.md`（不含任何凭据明文或可还原片段）。**状态：已交付、待推送/验收/合并**，main 代码基线不变。
+
+| 项 | 内容 |
+|---|---|
+| 性质核实 | 「云图有声」第 66 条为**真实用户会话凭据**（`YunTu.` 前缀 + 293 字符 HS256 JWT，`iat=2024-12-12`、`exp=2025-01-11` 已过期，payload 含机构/用户标识与昵称）；按 P0 上报用户 |
+| 用户决策 | **仅提交扫描门禁，本次不修改 `excluded-389.json`**；数据脱敏待后续书面授权（替换该 `authorization` 值为 `<REDACTED>` 后扫描应归零） |
+| 交付文件 | `scripts/credential_patterns.json`（统一形态定义 v1.0.0）、`scripts/scan_credentials.py`（默认扫 `sources/` 与 `reports/`，命中退出码 1，仅输出长度与掩码）、`scripts/test_scan_credentials.py`（8 项回归） |
+| 形态规则（7 条） | `github_fine_grained_pat`、`github_classic_token`、`bearer_token`、`jwt`、`authorization_header`、`cookie_header`、`session_param`；放行 `<REDACTED>`/`[REDACTED]` 占位符；不按 `token=` 关键词判定，规则代码与 URL 参数不误伤 |
+| 分支实测门禁 | world-traversable 路径 `/workspace/ku-sources`：Node **149/149**、Python **42/42**（原 34 + 新增 8）、契约 **223/223**；`git diff main..HEAD --name-only` 仅 3 个新增脚本，禁改边界零改动；`scan_credentials.py --json` 扫 39 文件命中 **1 处**（`sources/excluded-389.json:3758`，`authorization_header` + `jwt`，len=314 掩码），待脱敏授权后归零 |
+| 阻塞与推送路径 | EX-SEC 提交位于其沙箱本地分支 `fix/sec01-credential-redaction`（`3ee4bac`，基于 `main@616f6d5`；当前 main 已前进至 v2.8），其沙箱无 GitHub 写凭据，**远端分支与 open PR 尚未创建**，补丁文件亦不在总工程师当前沙箱。推送时需先变基至最新 `main`（满足 `behind_by=0`），再由 EX-SEC 凭《专家凭据交接卡-仅私下转交.md》执行 `git push -u origin fix/sec01-credential-redaction` 与 `gh pr create`；或提供补丁由总工程师代为应用推送 |
+| 范围外观察（未改动） | 「就去看网」`searchUrl` 头部内嵌历史 `PHPSESSID` 形态 Cookie、「淘悦文化」URL 含静态 `token=` UUID；扫描器按文本形态匹配，JSON 转义内规则头模板（如 `\"Cookie\":\"...\"`）不触发。建议后续单独立项评估，不在本阶段授权范围 |
+
+> **EX-AI 复用接口**：`scripts/credential_patterns.json`（7 条形态定义）与 `scan_credentials.py` 的非误伤设计，供 `PACK-AI` 修复 `redactDeep` 键名脱敏与 `assertNoPlaintextSecrets` 时共用，但两阶段各改各的文件、不跨专家冲突。
+
 ### 10.3 全面执行计划（按串行铁律排序）
 
 | 顺序 | 阶段编号 | 目标 | 类型 | 前置条件 | 关键交付 | 验收门禁 |
 |---|---|---|---|---|---|---|
-| 1a | **TASK-0A**（EX-SEC / `PACK-SEC`） | SEC-01 凭据形态脱敏 | 工程（P1，轻量） | 用户确认 SEC-01 token 性质与是否允许改 `excluded-389.json` | 凭据脱敏（如授权）、静态扫描回归 | 凭据形态扫描命中 0；Node 149/149、Python 34/34 |
+| 1a | **TASK-0A**（EX-SEC / `PACK-SEC`） | SEC-01 性质核实 + 统一凭据形态扫描门禁 | 工程（P1，已交付待推送） | 性质已核实并 P0 上报；用户选择仅提交扫描门禁 | 3 个扫描脚本、7 条形态规则与 8 项回归（已交付，详见 §10.2.1） | 分支上 Node 149/149、Python 42/42、契约 223/223、禁改边界零改动；待推送、验收与授权合并 |
 | 1b | **TASK-0B**（EX-BE / `PACK-BE`） | DOC-01 + ENV-01 文档口径与环境路径说明 | 工程（P1，轻量） | TASK-0A 合并完成（串行） | README 口径纠偏、PROJECT-STATUS 状态修正、world-traversable 路径说明 | README 与权威报告一致；Node 149/149、Python 34/34 |
 | 1c | **TASK-AI**（EX-AI / `PACK-AI`，重点） | AI-01 脱敏加固 + **prompt 深度优化** | 工程（P1，AI 链路） | 用户确认修复与优化策略；建议优先于数据写回 | 键名脱敏修复、`compact` scope、结构化 goal 与返回契约、长度预算、合并 prompt 与模板版本化、回归快照 | 4 组复现输出全部 `[REDACTED]`；规则内 `token=` 不误伤；API 契约不变；Node 149/149、Python 34/34 |
 | 2 | **DEC-01**（EX-BE / `PACK-BE`） | 候选集写回与种子库口径同步（223/162/14） | 用户数据决策 | 人工复核 `reports/kuyue-candidates/diff.md`；用户明确授权 | 备份、主导入文件写回、种子库重建、`--rollback` 路径 | `validate_json.py` 全通过；写回前后条数与口径留痕；Web 视图确认 |
@@ -581,9 +598,10 @@ npm run setup && npm test                                    # 149/149（不低�
 python3 -m unittest discover -s scripts -p "test_*.py"       # 34/34
 python3 scripts/validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions  # 223/223
 bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/run-tests.js  # 12/12（涉及规则引擎时必跑）
+python3 scripts/scan_credentials.py --json                  # TASK-0A 合并后启用；当前 main 未合入该脚本，分支上命中 1（待脱敏授权）
 ```
 
-**静态与口径门禁**：`git diff <base>..HEAD` 对照任务书禁改边界为零；`sources/**` 与 `reports/**` 凭据形态扫描命中 0；README / PROJECT-STATUS 与权威报告口径一致；656 条语料可请求脏 URL 为 0。
+**静态与口径门禁**：`git diff <base>..HEAD` 对照任务书禁改边界为零；`sources/**` 与 `reports/**` 凭据形态扫描命中 0（后者须在用户授权 `excluded-389.json` 脱敏后达成）；README / PROJECT-STATUS 与权威报告口径一致；656 条语料可请求脏 URL 为 0。
 
 ### 10.5 五类专家执行清单（角色编号见 §11.1）
 
@@ -626,7 +644,7 @@ bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/r
 
 | 槽位 | 阶段编号 | 分配专家 | 分册编号 | 依赖 / 触发条件 | 验收人 |
 |---|---|---|---|---|---|
-| 1 | **TASK-0A**（**已下发**） | EX-SEC | `PACK-SEC` | 正式任务书 `任务书-TASK-0A-EX-SEC-SEC01凭据脱敏.md`；数据落盘前仍需用户确认 SEC-01 token 性质与脱敏授权 | 指派非开发人 |
+| 1 | **TASK-0A**（**已交付待推送/验收**） | EX-SEC | `PACK-SEC` | 本地 `3ee4bac` 已交付扫描门禁（性质核实为真实凭据、用户选择仅提交门禁）；远端分支与 PR 待推送，先变基至最新 main | 指派非开发人 |
 | 2 | **TASK-0B** | EX-BE | `PACK-BE` | TASK-0A 合并完成（串行）；以权威报告为准 | 指派非开发人 |
 | 3 | **TASK-AI**（重点） | EX-AI | `PACK-AI` | 用户确认 AI-01 修复与 prompt 优化策略；建议优先于数据写回 | 指派非开发人 |
 | 4 | **DEC-01** | EX-BE | `PACK-BE` | 用户复核 `diff.md` 并明确授权写回与种子库重建 | 指派非开发人 |
@@ -783,7 +801,7 @@ bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/r
 |---|---|---|
 | 用户决策 → EX-C | SEC-01 token 性质、DEC-01 写回授权、阶段点名 | 无明确决策不得启动对应分册 |
 | 用户 → 当前槽位开发专家（私下） | 《专家凭据交接卡-仅私下转交.md》：仓库写凭据与一键 push/建 PR 命令 | 仅私下转交，不进共享文档与 git；提交前须 grep 自检无令牌；项目结束后用户撤销 |
-| EX-SEC `PACK-SEC` → EX-AI `PACK-AI` | 统一凭据形态定义与 fail-closed 口径 | 共用形态口径，但各改各的文件，避免同文件冲突 |
+| EX-SEC `PACK-SEC` → EX-AI `PACK-AI` | `scripts/credential_patterns.json` v1.0.0（7 条形态规则）与 `scan_credentials.py` 非误伤设计 | 共用形态口径，但各改各的文件，避免同文件冲突；EX-AI 不修改 `sources/excluded-389.json` |
 | EX-SEC `PACK-SEC` → EX-BE `PACK-BE` | 脱敏结果与合规表述口径 | EX-BE 统一改 `README.md`，避免跨专家改同一文件 |
 | EX-BE `PACK-BE` → EX-FE `PACK-FE` | 写回后主导入与种子库口径、后端 API 契约 | EX-FE 的 UI 须基于定稿口径与契约开发 |
 | EX-AI `PACK-AI` → EX-FE `PACK-FE` | 新 `scope`/`goal`/截断提示字段说明 | EX-FE 仅做展示与交互适配，不改 prompt 生成逻辑 |
@@ -806,21 +824,22 @@ bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/r
 | 「让某位非开发专家复核 PR #N」 | 按 `PACK-REV` 出具 `<N>-验收意见.md` |
 | 「让 EX-FE 和 EX-RULE 评估 TASK-D」 | 先出技术选型评估，不立项开发 |
 
-**当前下发记录（v2.6）**：`TASK-2026-12-28-0A` 已下发给 **EX-SEC 安全专家** / `PACK-SEC`，指定分支 `fix/sec01-credential-redaction`，基线 `8e6fb4c85a7a53c69fbc0a4f39e87d6f6e60439e`；配套 `下发准备-环境依赖与凭据安全.md`。同一时刻仅此一份正式任务书有效。
+**当前下发记录（v2.8 更新）**：`TASK-2026-12-28-0A` 已下发给 **EX-SEC 安全专家** / `PACK-SEC`，指定分支 `fix/sec01-credential-redaction`，基线 `8e6fb4c85a7a53c69fbc0a4f39e87d6f6e60439e`；配套 `下发准备-环境依赖与凭据安全.md` 与私密《专家凭据交接卡-仅私下转交.md》。EX-SEC 已交付扫描门禁（本地 `3ee4bac`，详见 §10.2.1），**待变基、推送、建 PR 与独立验收**；同一时刻仅此一份正式任务书有效。
 
 ---
 
 ## 十二、当前状态
 
-**《总任务项目书（v2.6）》为唯一常驻交接文档，含五类专家分册（AI 重点优化 prompt）、总体检测报告、全面计划与迭代更新机制；资料库、git `main`（`docs/MASTER-TASK-BOOK.md`）与本地三处同步全部完成，所有专家可通过任一入口查阅并交接。**
+**《总任务项目书（v2.8）》为唯一常驻交接文档，含五类专家分册（AI 重点优化 prompt）、总体检测报告、全面计划、TASK-0A 交付登记与迭代更新机制；资料库、git `main`（`docs/MASTER-TASK-BOOK.md`）与本地三处同步全部完成，所有专家可通过任一入口查阅并交接。**
 
-- `main@8e6fb4c` 为当前唯一开发基线；PR #7 已合并，本次只读实测四套回归全绿（Node 149/149、Python 34/34、POC 12/12、契约 223/223），无未修复 P0。
-- **当前唯一已下发任务**：`TASK-2026-12-28-0A` → **EX-SEC 安全专家 / `PACK-SEC`**（正式任务书 `任务书-TASK-0A-EX-SEC-SEC01凭据脱敏.md`，分支 `fix/sec01-credential-redaction`）；配套 `下发准备-环境依赖与凭据安全.md`。其余槽位均未立项、未建分支、未下发。
-- 检测共发现 4 项问题：**SEC-01**（`excluded-389.json` 中 1 处 JWT 形态字符串）、**DOC-01**（README 旧口径 154/644 与 PROJECT-STATUS 过时状态）、**ENV-01**（沙箱对源码路径遍历权限的环境约束）、**AI-01**（`prompt.js` 的 `redactDeep` 字符串键名脱敏不可达）；已分别拆为 §11.4 的 **TASK-0A（EX-SEC / `PACK-SEC`）**、**TASK-0B（EX-BE / `PACK-BE`）**、**TASK-AI（EX-AI / `PACK-AI`）** 串行子阶段。
+- `main@8e6fb4c` 为当前唯一代码基线；PR #7 已合并，main 四套回归全绿（Node 149/149、Python 34/34、POC 12/12、契约 223/223），无未修复 P0。
+- **当前唯一已下发/已交付任务**：`TASK-2026-12-28-0A` → **EX-SEC 安全专家 / `PACK-SEC`**（`任务书-TASK-0A-EX-SEC-SEC01凭据脱敏.md`，分支 `fix/sec01-credential-redaction`）。EX-SEC 已交付性质核实与统一凭据形态扫描门禁（本地 `3ee4bac`，详见 §10.2.1），**远端分支与 open PR 尚未创建**，须先变基至最新 main 再推送与独立验收；其余槽位均未立项、未建分支、未下发。
+- **SEC-01 已核实并按 P0 上报**：`excluded-389.json` 第 66 条为**真实用户会话凭据（已过期）**；用户决策「**仅提交扫描门禁、本次不修改该文件**」，脱敏待后续书面授权；扫描器分支实测命中 1 处，授权脱敏后应归零。
+- 检测共发现 4 项问题：**SEC-01**、**DOC-01**（README 旧口径 154/644 与 PROJECT-STATUS 过时状态）、**ENV-01**（沙箱对源码路径遍历权限的环境约束）、**AI-01**（`prompt.js` 的 `redactDeep` 字符串键名脱敏不可达）；已分别拆为 §11.4 的 **TASK-0A（EX-SEC / `PACK-SEC`）**、**TASK-0B（EX-BE / `PACK-BE`）**、**TASK-AI（EX-AI / `PACK-AI`）** 串行子阶段。
 - §11 收敛为 **五类专家分册**（EX-SEC 安全、EX-BE 后端、EX-RULE 规则、EX-FE 前端、EX-AI AI），每类一份 20 节预填分册 + `PACK-REV` 独立验收清单；总工程师与验收复核为治理职能，不单列开发分册；**可预先分配给不同专家，但开发槽位始终串行**。
-- **AI 部分重点**：`PACK-AI` 在修复 AI-01 脱敏缺口之外，重点推进 prompt 深度优化（`compact` scope、结构化 goal 与最小复现上下文、返回契约约束、长度预算、合并 prompt 差异摘要、模板版本化与回归快照）；AI 链路边界见 §0.4：仅本地生成脱敏 prompt 供复制给外部 AI / Agent，不内置模型、不自动外发、不接外部模型 API。
+- **AI 部分重点**：`PACK-AI` 在修复 AI-01 脱敏缺口之外，重点推进 prompt 深度优化（`compact` scope、结构化 goal 与最小复现上下文、返回契约约束、长度预算、合并 prompt 差异摘要、模板版本化与回归快照），并复用 EX-SEC 的 `scripts/credential_patterns.json`；AI 链路边界见 §0.4：仅本地生成脱敏 prompt 供复制给外部 AI / Agent，不内置模型、不自动外发、不接外部模型 API。
 - 历史遗留的 8 个项目书/任务书/验收意见已完整备份至 `/workspace/.backup-20261228T105426Z/` 后从工作区删除；后续阶段任务书与验收意见归入版本化备份目录，本文原地迭代更新。
-- 待用户决策：① SEC-01 的 token 性质与是否授权脱敏 `excluded-389.json`（未确认前工程师仅做核实与扫描门禁）；② 是否将 **TASK-AI / EX-AI / `PACK-AI`**（重点优化 prompt）提升为当前槽位优先启动；③ 之后是否执行 **DEC-01（EX-BE / `PACK-BE`）** 并启动 **TASK-A（EX-FE / `PACK-FE`）**。
+- 待用户决策：① 是否授权将 `excluded-389.json` 第 66 条 `authorization` 值替换为 `<REDACTED>`（使扫描命中归零）；② 是否将 **TASK-AI / EX-AI / `PACK-AI`**（重点优化 prompt）提升为当前槽位优先启动；③ 之后是否执行 **DEC-01（EX-BE / `PACK-BE`）** 并启动 **TASK-A（EX-FE / `PACK-FE`）**。
 - 凭据交接：用户随下发提供的个人 PAT 已用于补交 `docs/MASTER-TASK-BOOK.md`；明文仅存于私密《专家凭据交接卡-仅私下转交.md》，由用户私下转交当前槽位专家用于 push / 建 PR，**不进共享文档与 git main**；令牌在项目跑完后由用户自行撤销。
 - 三处同步状态：资料库 ✅、git `main` ✅、本地 ✅（见 §1.3）。
 - 全体专家可按 §7.1 提交带证据的优化建议，由总工程师复核并纳入 §5 队列；任何开发须等待正式任务书与用户下发。
