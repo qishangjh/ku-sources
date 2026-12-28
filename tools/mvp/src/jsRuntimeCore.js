@@ -8,8 +8,9 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { cheerio, evaluateRule } = require('./rules');
+const { cheerio, evaluateRule, isScriptRule, selectElements, applyChain, applyOp, stripReplace, applyReplace } = require('./rules');
 const { evalSimpleJsonPath, looksLikeJsonPathRule } = require('./jsonPath');
+const { CHAR_MAP, PHRASE_MAP } = require('./t2sMap');
 
 const TIMEOUT_MS = 3000;
 const DEFAULT_PROBE_TIMEOUT_MS = 8000;
@@ -36,6 +37,146 @@ function redactText(text) {
   return String(text ?? '').replace(/(github_pat_[A-Za-z0-9_]{10,}|ghp_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._~+/=-]{8,}|(?:token|key|sign|password|secret)=[^&\s"']+)/gi, '[REDACTED]');
 }
 
+/**
+ * 编译产物缓存（仅不可变 vm.Script，键为 jsLib 内容 SHA-256）。
+ * 绝不缓存上下文/全局变量/共享状态：每次执行都用全新 vm.createContext。
+ */
+const JS_LIB_CACHE = new Map();
+const JS_LIB_CACHE_MAX = 16;
+function compileJsLibScript(src, timeoutMs) {
+  const key = crypto.createHash('sha256').update(src).digest('hex');
+  let script = JS_LIB_CACHE.get(key);
+  if (!script) {
+    script = new vm.Script(src, { timeout: timeoutMs });
+    if (JS_LIB_CACHE.size >= JS_LIB_CACHE_MAX) JS_LIB_CACHE.delete(JS_LIB_CACHE.keys().next().value);
+    JS_LIB_CACHE.set(key, script);
+  }
+  return script;
+}
+
+/**
+ * 依据酷阅 SharedJsScope.kt / BaseSourceExtensions.kt 语义加载 jsLib：
+ *  - jsLib 为 JS 源码时整体求值；为 JSON 对象时仅 eval 绝对 URL 值（对齐酷阅 SharedJsScope，非 URL 值忽略）
+ *  - URL 拉取经统一请求计数/累计超时/限额检查（与 java.ajax 一致），不绕过沙箱预算
+ *  - 与规则脚本同一受控上下文执行，使公共函数/变量与 `this.java` 对后续规则可见
+ *  - 阶段错误单列 JS_LIB_SYNTAX_ERROR / JS_LIB_ERROR，不吞错、不静默截断
+ */
+function evalJsLib(jsLib, context, timeoutMs, events, opts = {}) {
+  if (jsLib === undefined || jsLib === null) return { ok: true };
+  let src = String(jsLib);
+  if (!src.trim()) return { ok: true };
+  const trimmed = src.trim();
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    let obj = null;
+    try { obj = JSON.parse(trimmed); } catch (_) { /* JS 对象字面量，按源码处理 */ }
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      const parts = [];
+      try {
+        for (const [name, value] of Object.entries(obj)) {
+          const val = String(value ?? '').trim();
+          if (!/^https?:\/\//i.test(val)) continue; // 酷阅 SharedJsScope：JSON 形式只 eval 绝对 URL 值
+          if (!opts.probe || typeof opts.budgetedFetch !== 'function') {
+            events.push({ kind: 'js_lib_error', stage: 'jsLib', api: 'jsLib:' + redactText(name), reason: 'jsLib 外部 URL 需开启脚本实测后经统一安全网络出口加载' });
+            return { ok: false, errorKind: 'JS_LIB_URL_UNSUPPORTED' };
+          }
+          const resp = opts.budgetedFetch(val) || {};
+          if (!resp.ok) {
+            events.push({ kind: 'js_lib_error', stage: 'jsLib', api: 'jsLib:' + redactText(name), reason: redactText(resp.error || ('HTTP ' + resp.status)).slice(0, 160) });
+            return { ok: false, errorKind: 'JS_LIB_URL_FETCH_FAILED' };
+          }
+          parts.push(String(resp.body || ''));
+        }
+      } catch (e) {
+        if (e && e.probeErrorKind) return { ok: false, errorKind: e.probeErrorKind };
+        events.push({ kind: 'js_lib_error', stage: 'jsLib', reason: redactText(String(e.message || e)).slice(0, 160) });
+        return { ok: false, errorKind: 'JS_LIB_ERROR' };
+      }
+      src = parts.join('\n');
+    }
+  }
+  if (!src.trim()) return { ok: true };
+  try {
+    const script = compileJsLibScript(src, timeoutMs);
+    script.runInContext(context, { timeout: timeoutMs });
+    events.push({ kind: 'js_lib_loaded', stage: 'jsLib', bytes: Buffer.byteLength(src) });
+    return { ok: true };
+  } catch (e) {
+    const msg = String(e.message || e).slice(0, 200);
+    const syntax = /SyntaxError|Unexpected\b|Invalid or unexpected/i.test(msg);
+    events.push({ kind: 'js_lib_error', stage: 'jsLib', reason: redactText(msg) });
+    return { ok: false, errorKind: syntax ? 'JS_LIB_SYNTAX_ERROR' : 'JS_LIB_ERROR' };
+  }
+}
+
+/**
+ * 为 JS 数组附加 Java List/Collection 语义（size/get/toArray/isEmpty/...），
+ * 方法设为不可枚举以保持 JSON.stringify / 数组迭代语义不变。
+ */
+function makeJavaList(items = [], extra = {}) {
+  const arr = Array.from(items);
+  const methods = {
+    size: () => arr.length,
+    get: (i) => {
+      const n = Number(i);
+      if (!Number.isFinite(n)) return undefined;
+      const idx = n < 0 ? arr.length + Math.trunc(n) : Math.trunc(n);
+      return arr[idx];
+    },
+    toArray: () => arr.slice(),
+    isEmpty: () => arr.length === 0,
+    contains: (x) => arr.includes(x),
+    add: (x) => { arr.push(x); return true; },
+    clear: () => { arr.length = 0; },
+    ...extra,
+  };
+  for (const [k, v] of Object.entries(methods)) {
+    Object.defineProperty(arr, k, { value: v, enumerable: false, writable: true, configurable: true });
+  }
+  return arr;
+}
+
+/** 同一值同时支持属性读取与函数调用（酷阅 StrResponse 的 body/code/url 兼容写法）。 */
+function makeCallableValue(value, name) {
+  const fn = () => value;
+  fn.toString = () => String(value);
+  fn.valueOf = () => value;
+  Object.defineProperty(fn, 'name', { value: name, configurable: true });
+  return fn;
+}
+
+/** 对齐酷阅 StrResponse.kt：body/url/code 兼容属性与方法，并补 raw()/callTime()/headers()/isSuccessful()。 */
+function makeStrResponse(meta = {}) {
+  const body = String(meta.body ?? '');
+  const url = String(meta.url ?? '');
+  const code = Number(meta.status || 0);
+  const ok = Boolean(meta.ok);
+  const elapsedMs = Number(meta.elapsedMs || 0);
+  const headers = meta.headers && typeof meta.headers === 'object' ? meta.headers : {};
+  const raw = {
+    code: makeCallableValue(code, 'code'),
+    url: makeCallableValue(url, 'url'),
+    body: makeCallableValue(body, 'body'),
+    message: makeCallableValue(meta.error || '', 'message'),
+    isSuccessful: () => ok,
+    callTime: () => elapsedMs,
+    headers: () => ({ ...headers, get: (k) => headers[String(k).toLowerCase()] ?? headers[String(k)] ?? '' }),
+    toString: () => body,
+  };
+  return {
+    body: makeCallableValue(body, 'body'),
+    url: makeCallableValue(url, 'url'),
+    code: makeCallableValue(code, 'code'),
+    status: code,
+    ok,
+    error: String(meta.error || ''),
+    callTime: () => elapsedMs,
+    raw: () => raw,
+    headers: () => ({ ...headers, get: (k) => headers[String(k).toLowerCase()] ?? headers[String(k)] ?? '' }),
+    isSuccessful: () => ok,
+    toString: () => body,
+  };
+}
+
 function makeJsoupElements($, selection, depth = 0) {
   const nodes = (selection && typeof selection.toArray === 'function') ? selection.toArray() : [];
   const el = {
@@ -59,6 +200,28 @@ function makeJsoupElements($, selection, depth = 0) {
     for (let i = 0; i < nodes.length; i++) el[i] = makeJsoupElements($, $(nodes).eq(i), depth + 1);
   }
   return el;
+}
+
+/** Jsoup Elements 集合：既是 JS 数组（length/索引/map/filter/迭代），也支持集合级 text()/attr()/select() 与 Java List 方法。 */
+function makeElementList($, selection) {
+  const nodes = (selection && typeof selection.toArray === 'function') ? selection.toArray() : [];
+  const wrap = (n) => makeJsoupElements($, $(n));
+  const coll = makeJsoupElements($, selection);
+  const list = makeJavaList(nodes.map(wrap), {
+    toArray: () => nodes.map(wrap),
+    get: (i) => {
+      const n = Number(i);
+      if (!Number.isFinite(n)) return undefined;
+      const idx = n < 0 ? nodes.length + Math.trunc(n) : Math.trunc(n);
+      return idx >= 0 && idx < nodes.length ? wrap(nodes[idx]) : coll.eq(-1);
+    },
+  });
+  for (const k of ['text', 'html', 'outerHtml', 'attr', 'select', 'first', 'eq', 'is', 'each']) {
+    if (typeof coll[k] === 'function' && typeof list[k] !== 'function') {
+      Object.defineProperty(list, k, { value: coll[k], enumerable: false, writable: true, configurable: true });
+    }
+  }
+  return list;
 }
 
 function pickOutput(captured, input, code, hints) {
@@ -97,7 +260,86 @@ function splitTrailingExpr(code) {
   return { prefix, expr };
 }
 
+const PHRASE_MAX_LEN = Math.max(...Object.keys(PHRASE_MAP).map((k) => k.length));
+/** 繁→简：OpenCC TSPhrases 最长优先匹配 + TSCharacters 逐字映射（Apache-2.0，见 t2sMap.js）。 */
+function t2sConvert(text) {
+  const s = String(text ?? '');
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    let matched = false;
+    for (let len = Math.min(PHRASE_MAX_LEN, s.length - i); len >= 2; len--) {
+      const frag = s.slice(i, i + len);
+      if (PHRASE_MAP[frag] !== undefined) { out += PHRASE_MAP[frag]; i += len; matched = true; break; }
+    }
+    if (!matched) {
+      const ch = s[i];
+      out += CHAR_MAP[ch] !== undefined ? CHAR_MAP[ch] : ch;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** 对齐酷阅 AppConst.dateFormat="yyyy/MM/dd HH:mm" 与 JsExtensions.timeFormatUTC。 */
+function javaTimeFormat(time, pattern, utcOffsetHours) {
+  const ms = Number(time);
+  if (!Number.isFinite(ms)) return '';
+  const fmt = typeof pattern === 'string' && pattern.trim() ? pattern : 'yyyy/MM/dd HH:mm';
+  const date = new Date(ms);
+  const useUtc = utcOffsetHours !== undefined && utcOffsetHours !== null;
+  const offsetMs = useUtc ? Number(utcOffsetHours) * 3600000 : 0;
+  const d = useUtc ? new Date(ms + offsetMs) : date;
+  const pad = (n, w = 2) => String(n).padStart(w, '0');
+  const get = (unit) => {
+    const map = useUtc
+      ? { FullYear: 'getUTCFullYear', Month: 'getUTCMonth', Date: 'getUTCDate', Hours: 'getUTCHours', Minutes: 'getUTCMinutes', Seconds: 'getUTCSeconds', Milliseconds: 'getUTCMilliseconds', Day: 'getUTCDay' }
+      : { FullYear: 'getFullYear', Month: 'getMonth', Date: 'getDate', Hours: 'getHours', Minutes: 'getMinutes', Seconds: 'getSeconds', Milliseconds: 'getMilliseconds', Day: 'getDay' };
+    const fn = map[unit];
+    return fn ? d[fn]() : 0;
+  };
+  return fmt.replace(/y{2,4}|M{1,4}|d{1,2}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|S{1,3}|E|a|Z/g, (tok) => {
+    if (/^y+$/.test(tok)) return pad(get('FullYear'), tok.length === 2 ? 2 : 4).slice(tok.length === 2 ? -2 : 0);
+    if (tok === 'M') return String(get('Month') + 1);
+    if (tok === 'MM') return pad(get('Month') + 1);
+    if (tok === 'MMM' || tok === 'MMMM') return String(get('Month') + 1);
+    if (tok === 'd') return String(get('Date'));
+    if (tok === 'dd') return pad(get('Date'));
+    if (tok === 'H') return String(get('Hours'));
+    if (tok === 'HH') return pad(get('Hours'));
+    if (tok === 'h' || tok === 'hh') return pad((get('Hours') % 12) || 12, tok.length);
+    if (tok === 'm') return String(get('Minutes'));
+    if (tok === 'mm') return pad(get('Minutes'));
+    if (tok === 's') return String(get('Seconds'));
+    if (tok === 'ss') return pad(get('Seconds'));
+    if (/^S+$/.test(tok)) return pad(get('Milliseconds'), 3).slice(0, tok.length);
+    if (tok === 'E') return String(get('Day'));
+    if (tok === 'a') return get('Hours') < 12 ? 'AM' : 'PM';
+    if (tok === 'Z') return '+0000';
+    return tok;
+  });
+}
+
+/** Android Base64 flags 兼容：URL_SAFE(8) 替换 -/_，忽略空白与 NO_WRAP/NO_PADDING。 */
+function normalizeBase64(s, flags) {
+  let out = String(s ?? '').replace(/\s+/g, '');
+  if ((Number(flags) || 0) & 8) out = out.replace(/-/g, '+').replace(/_/g, '/');
+  return out;
+}
+
+function classifyJavaApiError(e) {
+  const m = /(\bjava\.[A-Za-z_$][\w$]*)\s+is not a function/.exec(String(e?.message || e));
+  return m ? m[1] : null;
+}
+
 function runJsCore(rawCode, ctx = {}) {
+  // P1-5：@webjs: 依赖 Android WebView 运行时，Node 沙箱不能安全等价执行；显式诊断而非空值伪成功
+  if (/^\s*@webjs:/i.test(String(rawCode || ''))) {
+    return {
+      ok: false, value: '',
+      events: [{ kind: 'webjs_unsupported', api: '@webjs:', reason: '@webjs: 依赖客户端 WebView 运行时，Node 沙箱无法安全等价执行；需客户端实测' }],
+      errorKind: 'JS_WEBJS_UNSUPPORTED',
+    };
+  }
   const code = normalizeScriptSyntax(rawCode);
   const html = ctx.html || '';
   const baseUrl = ctx.baseUrl || '';
@@ -132,7 +374,7 @@ function runJsCore(rawCode, ctx = {}) {
     },
     getAllElement(selector) {
       const r = resolve(selector);
-      return String(r.value || '').split('\n').filter(Boolean).map((text) => ({ text: () => text, toString: () => text }));
+      return makeJavaList(String(r.value || '').split('\n').filter(Boolean).map((text) => ({ text: () => text, toString: () => text })));
     },
     getString(selector) {
       const s = String(selector || '').trim();
@@ -160,11 +402,14 @@ function runJsCore(rawCode, ctx = {}) {
       ...(ctx.vars || {}),
       String, Number, Boolean, Array, Object, Math, JSON, RegExp, Date, parseInt, parseFloat, isNaN, encodeURIComponent, decodeURIComponent,
     };
-    if (NET_MARKERS.test(code)) {
+    const libSource = ctx.jsLib === undefined || ctx.jsLib === null ? '' : String(ctx.jsLib);
+    if (NET_MARKERS.test(code) || NET_MARKERS.test(libSource)) {
       events.push({ kind: 'sandbox_blocked', reason: '脚本含联网/危险 API（如 Jsoup.connect），沙箱拒绝执行；记为酷阅 js失效 诊断' });
       return { ok: false, value: '', events, errorKind: 'JS_SANDBOX_NETWORK_BLOCKED' };
     }
     const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
+    const libRes = evalJsLib(ctx.jsLib, context, TIMEOUT_MS, events, { probe: false });
+    if (!libRes.ok) return { ok: false, value: '', events, errorKind: libRes.errorKind };
     try {
       let script = null;
       if (trimmed && !/\breturn\b/.test(trimmed)) {
@@ -177,6 +422,11 @@ function runJsCore(rawCode, ctx = {}) {
       const value = script.runInContext(context, { timeout: TIMEOUT_MS });
       return { ok: true, value: value === undefined || value === null ? '' : String(value), events, errorKind: null };
     } catch (e) {
+      const api = classifyJavaApiError(e);
+      if (api) {
+        events.push({ kind: 'java_api_unsupported', api, stage: 'java', reason: `未实现的 Java API ${api}（运行时未支持，需客户端实测）` });
+        return { ok: false, value: '', events, errorKind: 'JAVA_API_UNSUPPORTED' };
+      }
       events.push({ kind: 'sandbox_error', reason: String(e.message || e).slice(0, 200) });
       const isTimeout = Boolean(e && (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' || /timed out|执行超时/i.test(String(e.message || ''))));
       return { ok: false, value: '', events, errorKind: isTimeout ? 'JS_SANDBOX_TIMEOUT' : 'JS_SANDBOX_ERROR' };
@@ -190,6 +440,7 @@ function runJsCore(rawCode, ctx = {}) {
   let requestCount = 0;
   let lastResponse = '';
   let lastJson = null;
+  let lastAjaxMeta = null;
   // 同一条书源的多次脚本调用共享 java.put/java.get 状态（如 searchUrl 存 key，bookList 再读取）
   const store = ctx.sharedVars || Object.create(null);
   const cookies = new Map();
@@ -209,7 +460,7 @@ function runJsCore(rawCode, ctx = {}) {
   if (ctx.json) lastJson = ctx.json;
   else if (html && /^[\s]*[\[{]/.test(html)) lastJson = parseJson(html);
 
-  const ajax = (rawUrl, options = {}) => {
+  const checkRequestBudget = () => {
     if (Date.now() - started > timeoutMs) {
       const e = new Error('脚本实测总耗时超限');
       e.probeErrorKind = 'JS_PROBE_TIMEOUT';
@@ -220,6 +471,25 @@ function runJsCore(rawCode, ctx = {}) {
       e.probeErrorKind = 'JS_PROBE_REQUEST_LIMIT';
       throw e;
     }
+  };
+  // jsLib JSON URL 加载与 java.ajax 共用计数/超时/限额出口，防止绕过请求预算
+  const budgetedFetch = (rawUrl) => {
+    checkRequestBudget();
+    const url = String(rawUrl || '').trim();
+    requestCount++;
+    const resp = ctx.syncHttp({
+      url, method: 'GET', timeoutMs: Math.min(timeoutMs, 6000),
+      allowPrivate: ctx.allowPrivate === true,
+    }) || {};
+    events.push({
+      kind: 'script_http', url: redactText(url), status: Number(resp.status || 0),
+      ok: !!resp.ok, error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+    });
+    return resp;
+  };
+
+  const ajax = (rawUrl, options = {}) => {
+    checkRequestBudget();
     let url = String(rawUrl || '').trim();
     let opts = {};
     if (typeof options === 'string') { try { opts = JSON.parse(options); } catch (_) {} }
@@ -234,14 +504,21 @@ function runJsCore(rawCode, ctx = {}) {
       try { url = new URL(url, baseUrl).toString(); } catch (_) { /* 交给 syncHttp 报错 */ }
     }
     requestCount++;
+    const reqStarted = Date.now();
     const resp = ctx.syncHttp({
       url, method: opts.method || 'GET', body: opts.body,
       headers: opts.headers || undefined, timeoutMs: Math.min(timeoutMs, 6000),
       allowPrivate: ctx.allowPrivate === true,
     }) || {};
+    const respMeta = {
+      url, status: Number(resp.status || 0), ok: !!resp.ok,
+      error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+      headers: resp.headers || {}, elapsedMs: Date.now() - reqStarted,
+    };
+    lastAjaxMeta = respMeta;
     events.push({
-      kind: 'script_http', url: redactText(url), status: Number(resp.status || 0),
-      ok: !!resp.ok, error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+      kind: 'script_http', url: redactText(url), status: respMeta.status,
+      ok: respMeta.ok, error: respMeta.error,
     });
     if (!resp.ok) {
       const e = new Error(`java.ajax 请求失败: ${resp.error || 'HTTP ' + resp.status}`);
@@ -281,10 +558,85 @@ function runJsCore(rawCode, ctx = {}) {
       return encodeURIComponent(s);
     },
     decodeURI(str) { try { return decodeURIComponent(String(str ?? '')); } catch (_) { return String(str ?? ''); } },
-    base64Decode(s) { try { return Buffer.from(String(s ?? ''), 'base64').toString('utf-8'); } catch (_) { return ''; } },
+    base64Decode(s, flags) { try { return Buffer.from(normalizeBase64(s, flags), 'base64').toString('utf-8'); } catch (_) { return ''; } },
     base64Encode(s) { return Buffer.from(String(s ?? ''), 'utf-8').toString('base64'); },
     md5Encode(s) { return crypto.createHash('md5').update(String(s ?? '')).digest('hex'); },
     sha256(s) { return crypto.createHash('sha256').update(String(s ?? '')).digest('hex'); },
+    // ---- P1-6 六个高频 Java binding（依据酷阅 JsExtensions.kt / AnalyzeRule.kt / AppConst.kt） ----
+    timeFormat(time, format, utcOffsetHours) { return javaTimeFormat(time, format, utcOffsetHours); },
+    t2s(text) { return t2sConvert(text); },
+    getElements(ruleStr) {
+      const expr = String(ruleStr || '').trim();
+      if (isScriptRule(expr)) throw Object.assign(new Error('JAVA_API_UNSUPPORTED: java.getElements 脚本规则'), { probeErrorKind: 'JS_WEBJS_UNSUPPORTED' });
+      const sel = selectElements(expr, html, baseUrl);
+      if (looksLikeJsonPathRule(expr) && (ctx.json || lastJson)) {
+        const r = evalSimpleJsonPath(ctx.json || lastJson, expr);
+        if (r.ok && Array.isArray(r.value)) {
+          return makeJavaList(r.value.map((x) => ({ text: () => String(x ?? ''), toString: () => String(x ?? '') })));
+        }
+      }
+      // HTML 分支始终返回 Jsoup Elements 语义包装（含空集合的 text()/attr()/select()）
+      return makeElementList(sel.$, sel.elements);
+    },
+    getStringList(rule, mContent, isUrl) {
+      const expr = String(rule || '').trim();
+      if (!expr) return makeJavaList([]);
+      if (isScriptRule(expr)) throw Object.assign(new Error('JAVA_API_UNSUPPORTED: java.getStringList 脚本规则'), { probeErrorKind: 'JS_WEBJS_UNSUPPORTED' });
+      const content = mContent !== undefined && mContent !== null ? String(mContent) : html;
+      let list = [];
+      if (looksLikeJsonPathRule(expr) && /^[\s]*[\[{]/.test(content)) {
+        try {
+          const r = evalSimpleJsonPath(JSON.parse(content), expr);
+          if (r.ok) list = Array.isArray(r.value) ? r.value.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x ?? ''))) : [String(r.value ?? '')];
+        } catch (_) { /* 回退声明式解析 */ }
+      }
+      if (!list.length && looksLikeHtml(content)) {
+        // 对齐 AnalyzeByJSoup.getStringList：逐元素求值，而非把多元素拼成单串
+        const $ = cheerio.load(content, { xml: { decodeEntities: false } });
+        const clean = stripReplace(expr);
+        const parts = clean.split('@').map((x) => x.trim()).filter(Boolean);
+        const outOp = /^(text|textNodes|html|outerHtml|all|(?:data-[a-z0-9_-]+|href|src|rel|title|alt|value|style|attr\([^)]+\)))$/i.test(parts[parts.length - 1] || '')
+          ? parts.pop() : 'text';
+        const selExpr = parts.join('@') || '*';
+        try {
+          const selected = applyChain($, $.root(), selExpr);
+          if (selected && typeof selected.toArray === 'function') {
+            list = selected.toArray().map((el) => String(applyOp($, $(el), outOp) ?? '').trim()).filter(Boolean);
+          }
+        } catch (_) { /* 回退 evaluateRule */ }
+      }
+      if (!list.length) {
+        const r = evaluateRule(expr, content, baseUrl);
+        list = String(r.value || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      }
+      list = list.map((x) => String(applyReplace(x, expr)).trim()).filter(Boolean);
+      if (isUrl === true) {
+        const seen = new Set();
+        list = list.map((x) => { try { return new URL(x, baseUrl).toString(); } catch (_) { return x; } })
+          .filter((x) => (seen.has(x) ? false : (seen.add(x), true)));
+      }
+      return makeJavaList(list);
+    },
+    base64DecodeToByteArray(str, flags) {
+      if (str === undefined || str === null || !String(str).trim()) return null;
+      try { return Array.from(Buffer.from(normalizeBase64(str, flags), 'base64')); }
+      catch (_) { return null; }
+    },
+    // skipRateLimit 保留参数但不改变受控顺序执行语义（安全限额优先，详见 NODE-ENGINE-UPGRADE.md）
+    ajaxAll(urlList, skipRateLimit) {
+      let urls = urlList;
+      if (typeof urls === 'string') { try { urls = JSON.parse(urls); } catch (_) { urls = [urls]; } }
+      if (!Array.isArray(urls)) return makeJavaList([]);
+      return makeJavaList(urls.map((u) => {
+        try {
+          const body = ajax(u);
+          return makeStrResponse({ ...(lastAjaxMeta || {}), body, ok: true, status: Number(lastAjaxMeta?.status || 200) });
+        } catch (e) {
+          if (e.probeErrorKind === 'JS_PROBE_REQUEST_LIMIT' || e.probeErrorKind === 'JS_PROBE_TIMEOUT') throw e;
+          return makeStrResponse({ url: typeof u === 'string' ? u.split(',')[0].trim() : '', body: '', status: 0, ok: false, error: redactText(String(e.message || e)).slice(0, 200) });
+        }
+      }));
+    },
   };
 
   const sandbox = {
@@ -311,7 +663,7 @@ function runJsCore(rawCode, ctx = {}) {
           parse: (input) => {
             const doc = cheerio.load(String(input ?? lastResponse ?? ''), { xml: { decodeEntities: false } });
             return {
-              select: (css) => makeJsoupElements(doc, doc(String(css || ''))),
+              select: (css) => makeElementList(doc, doc(String(css || ''))),
               text: () => doc.root().text(),
               html: () => doc.html() || '',
             };
@@ -325,13 +677,18 @@ function runJsCore(rawCode, ctx = {}) {
     String, Number, Boolean, Array, Object, Math, JSON, RegExp, Date, parseInt, parseFloat, isNaN, encodeURI, decodeURI, encodeURIComponent, decodeURIComponent,
   };
   const context = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
-  const captureSrc = `;({ ${OUTPUT_NAMES.map((n) => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ')} })`;
+  const captureObj = `{ ${OUTPUT_NAMES.map((n) => `${n}: typeof ${n} === 'undefined' ? undefined : ${n}`).join(', ')} }`;
 
   try {
-    if (UNCONTROLLED_NET_RE.test(code)) {
+    const libSource = ctx.jsLib === undefined || ctx.jsLib === null ? '' : String(ctx.jsLib);
+    if (UNCONTROLLED_NET_RE.test(code) || UNCONTROLLED_NET_RE.test(libSource)) {
       events.push({ kind: 'sandbox_blocked', reason: '脚本含未受控联网 API，拒绝执行；记为需客户端实测' });
       return { ok: false, value: '', events, errorKind: 'JS_SANDBOX_NETWORK_BLOCKED' };
     }
+    const libRes = evalJsLib(ctx.jsLib, context, timeoutMs, events, {
+      probe: true, budgetedFetch, allowPrivate: ctx.allowPrivate,
+    });
+    if (!libRes.ok) return { ok: false, value: '', events, errorKind: libRes.errorKind, sharedVars: { ...store } };
     // 表达式型脚本（含 IIFE `(function(){...})()`）：直接取表达式结果
     let script = null;
     let expressionMode = false;
@@ -345,24 +702,35 @@ function runJsCore(rawCode, ctx = {}) {
     }
     if (!script) {
       const trailing = splitTrailingExpr(code);
+      // P0-2：绝不在 `return` 后拼前导分号（ASI 会让函数返回 undefined）；
+      // 含 return 的脚本包裹进函数体并在末尾显式 `return ({...})`；其余以 `;({...})` 表达式取输出变量
+      const captureExpr = `;(${captureObj})`;
       const body = trailing
-        ? `${trailing.prefix}\nresult = (${trailing.expr});\n${captureSrc}`
+        ? `${trailing.prefix}\nresult = (${trailing.expr});\n${captureExpr}`
         : (/\breturn\b/.test(trimmed)
-          ? `(function(){ ${code}\n; return ${captureSrc}; })()`
-          : `${code}\n${captureSrc}`);
+          ? `(function(){ ${code}\n; return (${captureObj}); })()`
+          : `${code}\n${captureExpr}`);
       script = new vm.Script(body, { timeout: timeoutMs });
     }
     const out = script.runInContext(context, { timeout: timeoutMs });
-    const value = expressionMode ? out : pickOutput(out || {}, resultInput, code, ctx.outputHints);
+    const value = expressionMode
+      ? out
+      : (out && typeof out === 'object'
+        ? pickOutput(out, resultInput, code, ctx.outputHints)
+        : (out === undefined || out === null ? pickOutput({}, resultInput, code, ctx.outputHints) : out));
     events.push({ kind: 'script_probe', requests: requestCount, elapsedMs: Date.now() - started, output: redactText(value).slice(0, 120) });
     return { ok: true, value: value === undefined || value === null ? '' : String(value), events, errorKind: null, sharedVars: { ...store } };
   } catch (e) {
-    events.push({ kind: 'sandbox_error', reason: String(e.message || e).slice(0, 200) });
     // vm 超时（POSIX 下还可能被 ulimit/CPU 限额提前终止）统一归为 JS_SANDBOX_TIMEOUT，跨平台语义一致
     const isTimeout = Boolean(e && (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' || /timed out|执行超时/i.test(String(e.message || ''))));
-    return { ok: false, value: '', events, errorKind: e.probeErrorKind || (isTimeout ? 'JS_SANDBOX_TIMEOUT' : 'JS_SANDBOX_ERROR'), sharedVars: { ...store } };
+    const api = classifyJavaApiError(e);
+    if (api) events.push({ kind: 'java_api_unsupported', api, stage: 'java', reason: `未实现的 Java API ${api}（运行时未支持，需客户端实测）` });
+    else events.push({ kind: 'sandbox_error', reason: String(e.message || e).slice(0, 200) });
+    return { ok: false, value: '', events, errorKind: e.probeErrorKind || (api ? 'JAVA_API_UNSUPPORTED' : (isTimeout ? 'JS_SANDBOX_TIMEOUT' : 'JS_SANDBOX_ERROR')), sharedVars: { ...store } };
   }
 }
+
+function looksLikeHtml(s) { return /<[a-z][\s\S]*>/i.test(String(s || '').slice(0, 4096)); }
 
 function originOf(url) {
   try { return new URL(String(url)).origin; } catch (_) { return String(url || ''); }

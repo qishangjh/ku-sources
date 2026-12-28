@@ -7,7 +7,7 @@
  */
 const { runJsCore, makeSyncHttp, DEFAULT_PROBE_TIMEOUT_MS } = require('./jsRuntimeCore');
 
-const MAX_PAYLOAD_BYTES = 256 * 1024;
+const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
 async function main() {
   const chunks = [];

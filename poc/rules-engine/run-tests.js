@@ -25,7 +25,7 @@ async function run(name, fn) {
 }
 
 const RHINO_UNSUPPORTED = new Set(['class_syntax', 'for_of', 'async_function']);
-const NODE_KNOWN_GAPS = new Set(['function_decl_return']);
+const NODE_KNOWN_GAPS = new Set();
 
 async function main() {
   const { server, state } = createMockSite();
@@ -62,7 +62,6 @@ async function main() {
         'id.chapters@tag.a@textNodes',
       ];
       const details = [];
-      const NODE_DECLARATIVE_BUGS = { 'id.chapters@tag.a!0@text': '第二章 修习' };
       for (const expr of exprs) {
         const node = U.nodeEvalRule(expr, html, base + '/');
         const jvmR = await jvm.evalOne(html, expr, { baseUrl: base + '/' });
@@ -70,15 +69,8 @@ async function main() {
         const jvmVal = String(jvmR.value || '').trim();
         assert.equal(jvmR.needsJs, node.needsJs, `needsJs mismatch for ${expr}`);
         if (!node.needsJs) {
-          if (NODE_DECLARATIVE_BUGS[expr] !== undefined) {
-            // 现有 Node 引擎 applyOp 排除索引回调参数顺序错误：!0 未生效（JVM 正确排除）。
-            assert.equal(jvmVal, NODE_DECLARATIVE_BUGS[expr], `jvm correct value for ${expr}`);
-            assert.notEqual(nodeVal, jvmVal, `Node !n 排除应复现已知缺陷: ${expr}`);
-            details.push({ expr, node: nodeVal.slice(0, 60), jvm: jvmVal.slice(0, 60), note: 'Node !n 排除缺陷（已记录）' });
-          } else {
-            assert.equal(jvmVal, nodeVal, `value mismatch for ${expr}: node=${JSON.stringify(nodeVal)} jvm=${JSON.stringify(jvmVal)}`);
-            details.push({ expr, node: nodeVal.slice(0, 60), jvm: jvmVal.slice(0, 60) });
-          }
+          assert.equal(jvmVal, nodeVal, `value mismatch for ${expr}: node=${JSON.stringify(nodeVal)} jvm=${JSON.stringify(jvmVal)}`);
+          details.push({ expr, node: nodeVal.slice(0, 60), jvm: jvmVal.slice(0, 60) });
         }
       }
       return `${exprs.length} expressions matched`;
@@ -137,7 +129,7 @@ async function main() {
       const matrix = [];
       for (const c of cases) {
         // 现有 Node 引擎不加载 jsLib；jsLib 用例的 node 列为“现有实现”，另用 nodeShim(手动拼接) 验证补齐成本。
-        const nodeR = await U.nodeRunJs({ ...(c.ctx || {}), code: c.code, html: c.html || '', baseUrl: base, timeoutMs: 3000, allowPrivate: true });
+        const nodeR = await U.nodeRunJs({ ...(c.ctx || {}), jsLib: c.jsLib, code: c.code, html: c.html || '', baseUrl: base, timeoutMs: 3000, allowPrivate: true });
         const nodeShimR = c.jsLib ? await U.nodeRunJs({ ...(c.ctx || {}), code: c.code, jsLib: c.jsLib, html: c.html || '', baseUrl: base, timeoutMs: 3000, allowPrivate: true }) : null;
         const jvmR = await jvm.runJs({
           ...(c.ctx || {}), code: c.code, jsLib: c.jsLib || '', html: c.html || '', baseUrl: base,
@@ -155,8 +147,8 @@ async function main() {
         matrix.push(row);
         row.nodeShim = nodeShimR ? (nodeShimR.ok ? `ok:${nodeShimR.value}` : `fail:${nodeShimR.errorKind}`) : undefined;
         if (c.id === 'js_lib_function') {
-          // 现有 Node 引擎不加载 jsLib；手动拼接 jsLib 仍受 function-decl-return 包装缺陷影响；JVM 原生支持。
-          assert.equal(nodeR.ok, false, '现有 Node 引擎尚未实现 jsLib 自动加载');
+          assert.equal(nodeR.ok, true, `Node jsLib 应可用: ${row.nodeError}`);
+          assert.equal(String(nodeR.value), c.expect);
           assert.equal(jvmR.ok, true, 'JVM jsLib 应可用');
           assert.equal(String(jvmR.value), c.expect);
           continue;
@@ -217,9 +209,11 @@ async function main() {
         if (name === 'js') {
           assert.ok((r.sandbox_events || []).some((e) => e.phase === 'CONTENT' && e.kind === 'script_probe' && /JS\[我的\]/.test(e.output || '')),
             'JS 样例正文应看到跨阶段变量 probeKey=我的');
-          assert.ok((r.sandbox_events || []).some((e) => e.kind === 'sandbox_compat'),
-            '审计记录：checkSource 注入 syncHttp 后脚本实测走同进程 compat 路径');
-          out[name].isolation = 'sandbox_compat (in-process vm, see audit)';
+          assert.ok(!(r.sandbox_events || []).some((e) => e.kind === 'sandbox_compat'),
+            '生产路径不得出现同进程 sandbox_compat');
+          assert.equal(r.isolation && r.isolation.isolated, true);
+          assert.equal(r.isolation && r.isolation.degraded, false);
+          out[name].isolation = 'isolated low-privilege process';
         }
       }
       return out;
@@ -420,7 +414,7 @@ async function main() {
       return { nodeTimeoutMs: nodeT.elapsedMs, jvmTimeoutMs: jvmT.elapsedMs, bridgeRequests: reqCount };
     });
 
-    await run('audit note: 默认只读沙箱 vs 脚本实测 checkSource compat 路径', async () => {
+    await run('audit note: 默认只读与脚本实测均走独立低权限沙箱（无同进程 compat）', async () => {
       // 默认模式（scriptProbe=false）走独立低权限子进程；checkSource(scriptProbe=true) 注入 syncHttp 后走同进程 compat。
       const def = await U.runJsAsync("result = 'default-isolated';", { html: '', baseUrl: '', result: '' });
       assert.equal(def.ok, true);

@@ -34,10 +34,10 @@ function nodeJsonPath(doc, expr) {
 /** Node existing engine: scriptProbe=true via runJsAsync isolated process (no custom syncHttp injected). */
 async function nodeRunJs(opts = {}) {
   const { code, jsLib, ...ctx } = opts;
-  const fullCode = jsLib ? `${jsLib}\n${code}` : code;
   const start = Date.now();
-  const r = await runJsAsync(fullCode, {
+  const r = await runJsAsync(code, {
     scriptProbe: true,
+    jsLib,
     timeoutMs: ctx.timeoutMs ?? 3000,
     maxRequests: ctx.maxRequests ?? 8,
     allowPrivate: ctx.allowPrivate === true,

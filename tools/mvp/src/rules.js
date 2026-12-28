@@ -47,6 +47,8 @@ function isScriptRule(expr) {
 
 function extractJs(expr) {
   const s = String(expr || '');
+  // P1-5：保留 @webjs: 前缀，交由运行时显式诊断 JS_WEBJS_UNSUPPORTED，避免空值伪成功
+  if (WEBJS_PREFIX_RE.test(s)) return s.trim();
   if (JS_PREFIX_RE.test(s)) return s.replace(JS_PREFIX_RE, '').trim();
   const m = s.match(JS_BLOCK_RE);
   if (m) return m[1].trim();
@@ -117,8 +119,9 @@ function parseStep(step) {
   let excludeIndex = null;
   let sel = selectorPart;
   // trailing numeric index: tag.a.1 or tag.li.-2
+  // 末尾 .N / .-N 为元素索引（Legado 中 class.odd.1 / id.chapters.-2 同样适用）
   const idxMatch = sel.match(/^(.*)\.(-?\d+)$/);
-  if (idxMatch && !/^class\./i.test(sel) && !/^id\./i.test(sel)) {
+  if (idxMatch) {
     sel = idxMatch[1];
     index = parseInt(idxMatch[2], 10);
   }
@@ -155,7 +158,7 @@ function applyOp($, cur, op) {
   if (!next.length && sub.css !== '*') next = cur.filter(sub.css);
   if (sub.excludeIndex !== null) {
     const idx = sub.excludeIndex < 0 ? next.length + sub.excludeIndex : sub.excludeIndex;
-    next = next.filter((_, i) => i !== idx);
+    next = excludeByIndex(next, idx);
   }
   if (sub.index !== null) {
     const idx = sub.index < 0 ? next.length + sub.index : sub.index;
@@ -210,7 +213,7 @@ function applyChain($, root, chainExpr) {
   }
   if (p.excludeIndex !== null) {
     const idx = p.excludeIndex < 0 ? cur.length + p.excludeIndex : p.excludeIndex;
-    cur = cur.filter((_, i) => i !== idx);
+    cur = excludeByIndex(cur, idx);
   }
   if (p.index !== null) {
     const idx = p.index < 0 ? cur.length + p.index : p.index;
@@ -222,6 +225,12 @@ function applyChain($, root, chainExpr) {
 
 function applyStep($, selection, step) {
   return applyChain($, selection, step);
+}
+
+/** Cheerio 1.x `.filter(fn)` 回调签名为 (index, element)，按索引排除并忽略越界值。 */
+function excludeByIndex(selection, idx) {
+  if (idx < 0 || idx >= selection.length) return selection;
+  return selection.filter((i) => i !== idx);
 }
 
 function toText($, value) {
@@ -318,5 +327,5 @@ function fillTemplate(expr, vars = {}) {
 
 module.exports = {
   cheerio, evaluateRule, selectElements, loadDoc, isScriptRule, extractJs, extractInlineJs, fillTemplate,
-  splitTop, applyReplace, stripReplace,
+  splitTop, applyReplace, stripReplace, applyChain, applyOp,
 };
