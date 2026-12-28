@@ -4,6 +4,7 @@
 - 分支：`node-rules-engine-upgrade`（基线 `main@91d035602327fe61d7009865c02896880590f9f0`，已合并 `main@3409802` 跨平台沙箱修复）
 - 测试/性能环境：Node `v22.22.3`，Linux x86_64，工作目录对 `nobody(65534)` 可读（否则 `nobody` 无法读取 `--allow-fs-read` 白名单中的源码，隔离进程会启动失败）
 - 实测时间：2026-12-28（Asia/Shanghai）
+- **上游语义基准**：`HapeLee/legado-with-MD3@0fa3bcb`（2026-12-26）；酷阅（`qishangjh/CalibreMD3`）当前 `main` 快照与上游逐字节一致，校验基准以上游为准。
 
 ## 1. 变更摘要与文件清单
 
@@ -11,10 +12,10 @@
 |---|---|---|
 | P0-1 | `tools/mvp/src/rules.js` | 修正两处 Cheerio `.filter(fn)` 回调签名（`(index, element)`），新增 `excludeByIndex` 处理越界；顺带修复 `parseStep` 对 `class.odd.0` / `id.x.-1` 末尾数字索引误判为 CSS 类选择器的问题 |
 | P0-2 | `tools/mvp/src/jsRuntimeCore.js` | 移除 `captureSrc` 前导分号，含 `return` 脚本改用函数包裹 + `return ({...})`；顶层 `return` 值直接作为输出；杜绝 `ok:true` 空结果 |
-| P0-3 | `tools/mvp/src/jsRuntimeCore.js`、`sandboxProcess.js`、`sandboxWorker.js`、`jsSandbox.js`、`t2sMap.js` | 按酷阅 `SharedJsScope` 语义加载 `jsLib`；payload 上限 256KB→2MiB、堆 64MB→256MB、输出上限 256KB→512KB；编译产物按内容 SHA-256 缓存（仅 `vm.Script`，不共享上下文） |
+| P0-3 | `tools/mvp/src/jsRuntimeCore.js`、`sandboxProcess.js`、`sandboxWorker.js`、`jsSandbox.js`、`t2sMap.js` | 按上游 `HapeLee/legado-with-MD3@0fa3bcb` `SharedJsScope` 语义加载 `jsLib`；payload 上限 256KB→2MiB、堆 64MB→256MB、输出上限 256KB→512KB；编译产物按内容 SHA-256 缓存（仅 `vm.Script`，不共享上下文） |
 | P0-4 | `tools/mvp/src/jsSandbox.js`、`check.js` | 移除同进程 `sandbox_compat` 生产路径；函数型 `syncHttp` 默认 fail-closed（`JS_SANDBOX_COMPAT_FORBIDDEN`），仅 Symbol 开关 `TEST_COMPAT_SYNC_HTTP` 可供测试代码显式启用；`checkSource` 仅传可序列化策略参数，返回 `isolation` 元数据（AsyncLocalStorage 防并发污染） |
-| P1-5 | `tools/mvp/src/rules.js`、`jsRuntimeCore.js` | `@webjs:` 保留前缀并由运行时返回 `JS_WEBJS_UNSUPPORTED` 结构化诊断（证据：酷阅 `AnalyzeRule.getWebJsResult` 依赖 Android `BackstageWebView`） |
-| P1-6 | `tools/mvp/src/jsRuntimeCore.js`、`t2sMap.js` | 按酷阅上游语义实现 `timeFormat`、`t2s`、`getElements`、`getStringList`、`base64DecodeToByteArray`、`ajaxAll` |
+| P1-5 | `tools/mvp/src/rules.js`、`jsRuntimeCore.js` | `@webjs:` 保留前缀并由运行时返回 `JS_WEBJS_UNSUPPORTED` 结构化诊断（证据：上游 `AnalyzeRule.getWebJsResult` 依赖 Android `BackstageWebView`） |
+| P1-6 | `tools/mvp/src/jsRuntimeCore.js`、`t2sMap.js` | 按上游 `HapeLee/legado-with-MD3@0fa3bcb` 语义实现 `timeFormat`、`t2s`、`getElements`、`getStringList`、`base64DecodeToByteArray`、`ajaxAll` |
 | P1-7 | `tools/mvp/src/jsRuntimeCore.js`、`check.js` | 未实现 `java.*` 统一归类 `JAVA_API_UNSUPPORTED` 并写 `java_api_unsupported` 事件（保留 `typeof java.xxx === 'undefined'` 特性探测）；check.js 不再把空结果/失败脚本记成 `passed` |
 | P2-9 | `tools/mvp/test/fixtures/corpus/cases.json`、`tools/mvp/test/corpus.test.js` | 19 条真实语料离线回归集，覆盖 6 类场景 + 3 条 Java 集合/StrResponse 真实写法（含本地 mock HTTP） |
 | 验收修订 | `jsRuntimeCore.js`、`check.js`、`upgrade.test.js`、`corpus.test.js`、`cases.json` | B1 合并 `main@3409802` 保留双语义 errorKind；B2 Java List/StrResponse 返回包装；B3 `checkSource` 剥离重复 `jsLib`；B4 JSON `jsLib` URL 纳入请求预算；JSON `jsLib` 只 eval 绝对 URL 值；清理重复 `'use strict'` |
@@ -23,7 +24,7 @@
 
 ## 2. jsLib 语义依据、长度策略、隔离边界与缓存
 
-### 2.1 语义依据（酷阅源码）
+### 2.1 语义依据（`HapeLee/legado-with-MD3@0fa3bcb` 上游源码）
 
 - `BookSource.kt:56` 定义 `jsLib: String?`；`BaseSourceExtensions.kt` 通过 `SharedJsScope.getScope(jsLib)` 取得共享作用域；`AnalyzeRule.evalJS` 以 `bindings["java"] = this` 并把 `scope.prototype = sharedScope`，因此公共库内的 `this.java` 指向当前执行的 Java 绑定。
 - `SharedJsScope.kt`：空白 `jsLib` 直接返回 `null`；JSON 对象形式的 `jsLib` 按值逐个处理，绝对 URL 值下载后缓存并 eval，非 URL 值忽略；`scope.preventExtensions()` 阻止隐式全局；`scopeMap` 为 `LruCache(16)` + `WeakReference`，键为 `MD5(jsLib)`。
@@ -63,12 +64,12 @@ scriptHttpWorker.js → fetch.js + urlGuard.js（协议白名单、私网/元数
 
 ## 4. Java API 兼容矩阵
 
-依据：`qishangjh/CalibreMD3`（酷阅）`JsExtensions.kt`、`AnalyzeRule.kt`、`AppConst.kt`。
+依据：`HapeLee/legado-with-MD3@0fa3bcb` 的 `JsExtensions.kt`、`AnalyzeRule.kt`、`AppConst.kt`、`SharedJsScope.kt`、`ChineseUtils.kt`、`StrResponse.kt`。酷阅（`qishangjh/CalibreMD3`）当前 `main` 快照与上游逐字节一致；校验基准以上游为准。
 
 | API | 状态 | 语义依据与实现要点 | 测试 |
 |---|---|---|---|
 | `java.timeFormat(time, format?, utcOffsetHours?)` | 已实现（受控扩展） | `AppConst.dateFormat="yyyy/MM/dd HH:mm"` 本地时区，入参 epoch 毫秒（兼容数字字符串）；上游签名为 `timeFormat(time)` + `timeFormatUTC(time, format, sh)`，本实现把可选 pattern/UTC 偏移合入 `timeFormat` 作为**受控扩展**；**`timeFormatUTC` 尚未实现**（真实语料 2 处调用），非法入参返回 `''` | 正常/字符串/格式串/UTC/非法输入 |
-| `java.t2s(text)` | 已实现（有边界） | `ChineseUtils.t2s` 使用 `quick.transfer` 繁→简字典；本实现内置 OpenCC `TSCharacters.txt` + `TSPhrases.txt`（Apache-2.0，见 `t2sMap.js`，57,874 字节 ≈ 56.5KB；再分发声明见 `THIRD-PARTY-NOTICES.md`）最长词匹配 + 逐字映射；**未含酷阅的台湾用词排除表 `fixT2sDict`**，对词汇级例外不保真 | 繁体/空串/ASCII |
+| `java.t2s(text)` | 已实现（有边界） | `ChineseUtils.t2s` 使用 `quick.transfer` 繁→简字典；本实现内置 OpenCC `TSCharacters.txt` + `TSPhrases.txt`（Apache-2.0，见 `t2sMap.js`，57,874 字节 ≈ 56.5KB；再分发声明见 `THIRD-PARTY-NOTICES.md`）最长词匹配 + 逐字映射；**未含上游的台湾用词排除表 `fixT2sDict`**，对词汇级例外不保真 | 繁体/空串/ASCII |
 | `java.getElements(ruleStr)` | 已实现（Java List 兼容） | `AnalyzeRule.getElements:419` 返回 `List<Any>`（HTML 分支 Jsoup `Elements`）；复用 `selectElements` + `makeElementList`，返回 `makeJavaList` 包装数组：同时支持 JS `[i]`/`length`/迭代/`map`/`filter` 与 Java `size()`/`get(i)`/`toArray()`/`isEmpty()`；HTML 集合另支持集合级 `text()`/`html()`/`attr()`/`select()`/`eq()`/`first()`；JSON 规则回退 `evalSimpleJsonPath`；脚本规则显式诊断 | 正常/空集合/一流小说/废文网/笔趣阁121 |
 | `java.getStringList(rule, mContent?, isUrl?)` | 已实现（Java List 兼容） | `AnalyzeRule.getStringList:194` 返回 `List<String>?`；逐元素取值并换行拆分，`isUrl=true` 绝对化去重；支持 JSONPath 与 `##` 替换；返回 `makeJavaList` 包装数组（`size()`/`get(i)`/`toArray()` + JS 数组方法/迭代），兼容漫蛙、笔趣阁74 等真实写法 | HTML/JSON/绝对 URL/漫蛙/笔趣阁74 |
 | `java.base64DecodeToByteArray(str, flags?)` | 已实现 | `EncoderUtils.base64DecodeToByteArray` 返回 `byte[]`；返回无符号字节数组 `0..255`（含 `.length` 与数字索引），兼容 URL_SAFE(8)；空白/null 返回 `null` | 正常/空白/URL_SAFE |
@@ -107,7 +108,7 @@ scriptHttpWorker.js → fetch.js + urlGuard.js（协议白名单、私网/元数
 
 ## 7. 已知风险与未验证项
 
-1. `t2s` 未纳入酷阅 `fixT2sDict` 台湾用词排除表，词汇级结果与客户端存在偏差（字符级与常见词组一致）。
+1. `t2s` 未纳入上游 `HapeLee/legado-with-MD3@0fa3bcb` `fixT2sDict` 台湾用词排除表，词汇级结果与客户端存在偏差（字符级与常见词组一致）。
 2. 2MiB payload / 256MB 堆覆盖了当前 1.42MB 最大 `jsLib`（`checkSource` 路径已剥离重复 `jsLib`）；但更大或更复杂的未来样本可能触发 `JS_SANDBOX_PAYLOAD_LIMIT` / `JS_SANDBOX_RESOURCE_LIMIT`；失败语义明确，不静默降级。并发最坏内存为 `并发数 × 256MB`，单实例部署需限制并发校验数。
 3. 未实现 API（35 个 `java.*` + `@webjs:`）均按结构化诊断返回，不伪造结果；含这些 API 的真实书源仍需客户端实测。
 4. 真实站点逐源运行成功率、复杂 `jsLib` 全链路兼容、常驻 worker 收益、跨平台 nobody 降权行为均**未验证**。

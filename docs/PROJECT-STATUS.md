@@ -107,6 +107,7 @@
 ## 2026-12-28 · Node 规则引擎生产升级（第一轮，Issue #4）
 
 - 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`，已合并 `main@3409802`），PR #5 保持 open 等待验收。
-- 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、酷阅 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 19 条真实语料离线回归、P2-10 三口径报告；PR #5 验收意见 B1–B4 修订完成。
+- 上游语义基准：`HapeLee/legado-with-MD3@0fa3bcb`（2026-12-28 切换）；酷阅（`qishangjh/CalibreMD3`）当前 `main` 快照与上游逐字节一致，校验基准以上游为准。
+- 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、上游 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 19 条真实语料离线回归、P2-10 三口径报告；PR #5 验收意见 B1–B4 修订完成。
 - 实测：基线 100/100 → 升级后 134/134 → 验收修订后 **141/141 通过**（MVP 94 + DB 32 + Web 15）；POC 双引擎对照 **12/12 通过**；隔离脚本 median 152–159ms，同进程对照 0.42–0.67ms（仅对照，不作生产路径）。
 - 文档：`docs/rules-engine/NODE-ENGINE-UPGRADE.md`、`docs/rules-engine/perf-2026-12-28.json`、`docs/rules-engine/THIRD-PARTY-NOTICES.md`、`docs/rules-engine/COMPATIBILITY-AUDIT.md`。

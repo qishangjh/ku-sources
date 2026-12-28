@@ -569,16 +569,14 @@ function runJsCore(rawCode, ctx = {}) {
       const expr = String(ruleStr || '').trim();
       if (isScriptRule(expr)) throw Object.assign(new Error('JAVA_API_UNSUPPORTED: java.getElements 脚本规则'), { probeErrorKind: 'JS_WEBJS_UNSUPPORTED' });
       const sel = selectElements(expr, html, baseUrl);
-      if (sel.elements && sel.elements.length) {
-        return makeElementList(sel.$, sel.elements);
-      }
       if (looksLikeJsonPathRule(expr) && (ctx.json || lastJson)) {
         const r = evalSimpleJsonPath(ctx.json || lastJson, expr);
         if (r.ok && Array.isArray(r.value)) {
           return makeJavaList(r.value.map((x) => ({ text: () => String(x ?? ''), toString: () => String(x ?? '') })));
         }
       }
-      return makeJavaList([]);
+      // HTML 分支始终返回 Jsoup Elements 语义包装（含空集合的 text()/attr()/select()）
+      return makeElementList(sel.$, sel.elements);
     },
     getStringList(rule, mContent, isUrl) {
       const expr = String(rule || '').trim();
@@ -635,7 +633,7 @@ function runJsCore(rawCode, ctx = {}) {
           return makeStrResponse({ ...(lastAjaxMeta || {}), body, ok: true, status: Number(lastAjaxMeta?.status || 200) });
         } catch (e) {
           if (e.probeErrorKind === 'JS_PROBE_REQUEST_LIMIT' || e.probeErrorKind === 'JS_PROBE_TIMEOUT') throw e;
-          return makeStrResponse({ url: typeof u === 'string' ? u.split(',')[0].trim() : '', body: '', status: 0, ok: false, error: String(e.message || e) });
+          return makeStrResponse({ url: typeof u === 'string' ? u.split(',')[0].trim() : '', body: '', status: 0, ok: false, error: redactText(String(e.message || e)).slice(0, 200) });
         }
       }));
     },

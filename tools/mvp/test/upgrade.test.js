@@ -335,6 +335,11 @@ test('B2 java.getElements/getStringList 兼容 Java List 方法与 JS 数组行�
   `, probeCtx({ html, baseUrl: 'http://x/dir/', vars: { content: html } }));
   assert.equal(sl.ok, true, sl.events.map((e) => e.reason).join(';'));
   assert.equal(sl.value, '2|2|http://x/1,http://x/2|2');
+
+  const empty = runJsCore('var e = java.getElements(".nothing"); result = e.size() + "|" + e.attr("href") + "|" + e.text() + "|" + e.select("a").size() + "|" + e.toArray().length;',
+    probeCtx({ html }));
+  assert.equal(empty.ok, true, empty.events.map((e) => e.reason).join(';'));
+  assert.equal(empty.value, '0|||0|0');
 });
 
 test('B2 java.ajaxAll 返回项兼容 body()/raw().code()/callTime()/url()/code()', async () => {

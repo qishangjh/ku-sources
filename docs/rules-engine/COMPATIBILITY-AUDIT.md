@@ -14,12 +14,13 @@
   - **未验证**：没有实测证据，不做推断
 
 > 重要边界：本审计只读生产源码，未修改任何生产默认执行路径；统计“真实语料”为编译期语法统计，不是运行时兼容率。
+> 上游语义基准（2026-12-28 切换）：`HapeLee/legado-with-MD3@0fa3bcb`；酷阅（`qishangjh/CalibreMD3`）当前 `main` 快照与上游逐字节一致，校验基准以上游为准。
 
 ## 1. 总体结论摘要
 
 | 能力域 | 结论 |
 |---|---|
-| CSS/声明式选择器 | 覆盖常见酷阅/ Legado 子集，Cheerio 实测支持 `:contains/:first/:eq/:lt` 等；`!n` 排除存在实现缺陷 |
+| CSS/声明式选择器 | 覆盖常见上游 `HapeLee/legado-with-MD3@0fa3bcb`（Legado/酷阅）子集，Cheerio 实测支持 `:contains/:first/:eq/:lt` 等；`!n` 排除存在实现缺陷 |
 | JSONPath | 仅手写子集（键、索引、通配、递归、多键）；不支持过滤表达式、切片、函数、比较运算 |
 | JS 脚本执行 | 支持 `@js:` 前缀/内联、`<js>` 块及声明式前缀；默认只读路径与 `scriptProbe` 路径语义不同；`@webjs:` 只识别不执行 |
 | JS 语法 | Node 22 支持现代 ES 语法（class/for-of/async 等），但 `scriptProbe` 路径存在“含 `return` 的函数声明返回空串”缺陷 |
