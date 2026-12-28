@@ -13,6 +13,7 @@ import time
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
+from .templates import expand_page_brackets, split_trailing_options, substitute_templates, validate_request_url
 from .models import (
     GROUP_DOMAIN_INVALID,
     GROUP_DISCOVERY_INVALID,
@@ -83,27 +84,63 @@ def resolve_probe_port(scheme: str | None, port: int) -> int:
 
 
 def parse_explore_urls(expr: str, base_url: str) -> tuple[list[str], str]:
-    """解析酷阅 exploreKinds() 支持的纯 URL 字符串与 [{title,url}] JSON 数组。"""
+    """解析上游 exploreKinds()：JSON 数组 / `title::url` 多行 / 纯 URL；展开分页括号与占位符。"""
     raw = (expr or "").strip()
-    if not raw:
+    if not raw or raw == "-":
         return [], "DISCOVERY_RULE_EMPTY"
+    base = base_url if str(base_url).startswith("http") else "https://example.com/"
+
+    def resolve_item(item: str) -> str | None:
+        text = str(item or "").strip()
+        if not text or text == "-":
+            return None
+        if re.search(r"@js:|@webjs:|<js>|{{java\.", text, re.IGNORECASE):
+            return "__JS_UNOBSERVABLE__"
+        # Legado 允许发现 URL 尾部附带 ,{...} 选项块；发现分支仅用 GET 取首屏，剥离选项后再请求
+        text, _, _ = split_trailing_options(text)
+        expanded, unresolved = substitute_templates(expand_page_brackets(text, 1), "abc123", 1)
+        if unresolved or re.search(r"\{\{|\}\}|<|>|[\r\n]", expanded):
+            return None
+        try:
+            resolved = urljoin(base, expanded)
+        except ValueError:
+            return None
+        return None if validate_request_url(resolved) else resolved
+
+    candidates: list[str] = []
     if raw.startswith("["):
         try:
             parsed = json.loads(raw)
             if not isinstance(parsed, list):
                 return [], "JS_UNOBSERVABLE"
-            urls = []
             for item in parsed:
-                if isinstance(item, dict) and isinstance(item.get("url"), str) and item["url"].strip():
-                    urls.append(urljoin(base_url, item["url"].strip()))
-                elif isinstance(item, str) and item.strip():
-                    urls.append(urljoin(base_url, item.strip()))
-            return urls, "" if urls else "DISCOVERY_RULE_EMPTY"
+                if isinstance(item, dict) and isinstance(item.get("url"), str):
+                    candidates.append(item["url"])
+                elif isinstance(item, str):
+                    candidates.append(item)
         except (ValueError, TypeError):
+            # 截断/非法 JSON 数组：参考 Node 用 "url" 字段回退提取，不抛异常
+            candidates = re.findall(r'"url"\s*:\s*"([^"]+)"', raw)
+            if not candidates:
+                return [], "JS_UNOBSERVABLE"
+    elif "::" in raw:
+        for line in raw.splitlines():
+            _, sep, url_part = line.partition("::")
+            if sep:
+                candidates.append(url_part.strip())
+    else:
+        candidates.append(raw)
+
+    urls: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        resolved = resolve_item(candidate)
+        if resolved == "__JS_UNOBSERVABLE__":
             return [], "JS_UNOBSERVABLE"
-    if re.search(r"@js:|@webjs:|<js>|{{java\.|{{", raw, re.IGNORECASE):
-        return [], "JS_UNOBSERVABLE"
-    return [urljoin(base_url, raw)], ""
+        if resolved and resolved not in seen:
+            seen.add(resolved)
+            urls.append(resolved)
+    return urls, "" if urls else "DISCOVERY_RULE_EMPTY"
 
 
 def _script_error_kind(expressions: list[str]) -> str | None:

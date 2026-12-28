@@ -271,6 +271,52 @@
     "weight": 0
   },
   {
+    "bookSourceGroup": "成人向",
+    "bookSourceName": "禁漫大王2",
+    "bookSourceType": 2,
+    "bookSourceUrl": "https://jmdw7.com/",
+    "customButton": false,
+    "customOrder": 551,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "韩漫::https://jmdw7.com/sort/%E9%9F%A9%E6%BC%AB/ob/time/st/all/page/{{page}}\n日漫::https://jmdw7.com/sort/%E6%97%A5%E6%BC%AB/ob/time/st/all/page/{{page}}\n3D漫画::https://jmdw7.com/sort/3D%E6%BC%AB%E7%94%BB/ob/time/st/all/page/{{page}}\n美女::https://jmdw7.com/sort/%E7%BE%8E%E5%A5%B3/ob/time/st/all/page/{{page}}\n短篇::https://jmdw7.com/sort/%E7%9F%AD%E7%AF%87/ob/time/st/all/page/{{page}}",
+    "lastUpdateTime": 1786767621461,
+    "respondTime": 155029,
+    "ruleBookInfo": {
+      "author": "class.product-excerpt.0@a@text",
+      "coverUrl": "class.product-header@img@src",
+      "intro": "class.product-excerpt.3@span@text",
+      "kind": "class.product-excerpt.1@a@text"
+    },
+    "ruleContent": {
+      "content": "class.container@img@html",
+      "imageStyle": "FULL",
+      "themeAware": "False"
+    },
+    "ruleExplore": {
+      "bookList": "class.lists-content@li",
+      "bookUrl": "h2@a@href",
+      "coverUrl": "a.0@img@src",
+      "name": "h2@a@text"
+    },
+    "ruleSearch": {
+      "bookList": "class.lists-content@li",
+      "bookUrl": "h2@a@href",
+      "checkKeyWord": "我的",
+      "coverUrl": "a.0@img@src",
+      "name": "h2@text"
+    },
+    "ruleToc": {
+      "chapterList": "class.playlist clearfix@li",
+      "chapterName": "a@text",
+      "chapterUrl": "a@href"
+    },
+    "searchUrl": "/cata.php,{\n  \"body\": \"key={{key}}&page={{page}}\",\n  \"charset\": \"UTF-8\",\n  \"method\": \"POST\"\n}",
+    "weight": 0
+  },
+  {
     "bookSourceComment": "by.源论坛-XIATI\n注：\n地址發佈頁,大陸無需翻墻\nhttps://github.com/hongkong2094/dizhi.git",
     "bookSourceGroup": "成人向",
     "bookSourceName": "18色漫画",

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import timedelta
+from urllib.parse import urljoin, urlsplit
 from typing import Any
 
 from .models import (
@@ -204,7 +205,180 @@ def eval_page_expression(expr: str, page: int = 1) -> float | None:
     return result if pos == len(tokens) and result is not None else None
 
 
+def expand_page_brackets(expr: str, page: int = 1) -> str:
+    """Legado 分页括号 `<a,b,c>`：page 为 1-based，超界取最后一项（对齐 Node expandPageBrackets）。"""
+    try:
+        idx = min(max(1, int(page)), 10 ** 6) - 1
+    except (TypeError, ValueError):
+        idx = 0
+    text = str(expr or "")
+    # 兼容 `<{{page}}>` / `<1>` 这类包裹模板表达式的尖括号（非分页括号），避免把 `<`/`>` 拼进请求 URL
+    text = re.sub(r"<(\{\{[^}]+\}\}|\d+)>", r"\1", text)
+    return re.sub(
+        r"<([^<>\s]*,[^<>\s]*)>",
+        lambda m: m.group(1).split(",")[min(idx, len(m.group(1).split(",")) - 1)],
+        text,
+    )
+
+
+def substitute_templates(text: str, keyword: str = "abc123", page: int = 1) -> tuple[str, list[str]]:
+    """替换 {{key}}/{{page}}/{{page-1}}、受支持的编码函数与 page 算术表达式；无 eval。"""
+    unresolved: list[str] = []
+    from urllib.parse import quote
+
+    def repl(match: re.Match[str]) -> str:
+        raw_expr = match.group(1).strip()
+        low = raw_expr.lower()
+        if low == "key":
+            return quote(keyword, safe="")
+        if low in ("encodeuricomponent(key)", "encodeuri(key)"):
+            return quote(keyword, safe="" if "component" in low else "/")
+        if low == "page":
+            return str(page)
+        if low == "page-1":
+            return str(page - 1)
+        value = eval_page_expression(raw_expr, page)
+        if value is not None:
+            return str(int(value)) if value.is_integer() else str(value)
+        unresolved.append(raw_expr)
+        return "***"
+
+    return re.sub(r"\{\{([^}]+)\}\}", repl, str(text or "")), unresolved
+
+
+def validate_request_url(url: str) -> str:
+    """请求 URL 预检：返回空串表示合法，否则返回结构化拒绝原因。"""
+    if not isinstance(url, str) or not url.strip():
+        return "URL 为空"
+    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in url):
+        return "URL 含控制字符或空白"
+    if re.search(r"\{\{|\}\}|<|>", url):
+        return "URL 含未解析占位符或分页括号"
+    try:
+        parts = urlsplit(url)
+        scheme = parts.scheme.lower()
+        if scheme not in ("http", "https") or not parts.netloc:
+            return "URL 协议或主机非法"
+        _ = parts.port
+    except ValueError:
+        return "URL 语法非法"
+    return ""
+
+
+def _balanced_braced_object(text: str) -> bool:
+    """检查以 { 开头、} 结尾的文本是否为括号/引号配平的对象字面量。"""
+    depth = 0
+    quote: str | None = None
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i == len(text) - 1
+            if depth < 0:
+                return False
+        i += 1
+    return False
+
+
+def split_trailing_options(raw: str) -> tuple[str, str, bool]:
+    """剥离尾部 `,{...}` 选项块，返回 (url_part, options_text, balanced)；支持多行/嵌套/{{...}}。"""
+    text = str(raw or "").strip()
+    for match in reversed(list(re.finditer(r"(?<!<),\s*\{(?!\{)", text))):
+        head = text[:match.start()].strip()
+        if not head:
+            continue
+        candidate = text[match.end() - 1:].strip()
+        balanced = candidate.endswith("}") and _balanced_braced_object(candidate)
+        # 截断选项块仅在确实呈现键值特征时剥离，避免误伤 `<,{{page}}.html>` 分页括号
+        if not balanced and ("<" in head or not re.search(r"""["']?[A-Za-z_$][\w$-]*["']?\s*:""", candidate)):
+            continue
+        return head, candidate, balanced
+    return text, "", False
+
+
+_LOOSE_PAIR_RE = re.compile(
+    r"""([A-Za-z_$][\w$-]*|"[^"]*"|'[^']*')\s*:\s*"""
+    r"""('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|true|false|null|-?\d+(?:\.\d+)?)"""
+)
+
+
+def _unquote_loose(value: str) -> Any:
+    if value in ("true", "false", "null"):
+        return {"true": True, "false": False, "null": None}[value]
+    if value[0] == '"':
+        return json.loads(value)
+    if value[0] == "'":
+        inner = value[1:-1]
+        return re.sub(r"\\([\\'nrt])", lambda m: {"n": "\n", "r": "\r", "t": "\t"}.get(m.group(1), m.group(1)), inner)
+    try:
+        return float(value) if "." in value else int(value)
+    except ValueError:
+        return None
+
+
+def safe_url_field(url: str) -> str:
+    """仅用于阻断诊断中的 URL 展示字段：去掉换行/模板/尖括号/尾部选项块，绝不进入请求层。"""
+    text = re.sub(r"[\r\n\t]+", " ", str(url or ""))
+    text = re.sub(r",\s*\{.*$", "", text)
+    for token in ("{{", "}}", "<", ">"):
+        text = text.replace(token, "")
+    return redact_string(re.sub(r"\s+", " ", text).strip())
+
+
+def parse_loose_options(options_text: str) -> dict[str, Any] | None:
+    """受限安全解析单引号/无引号键的扁平对象字面量；禁止代码执行与嵌套对象。"""
+    try:
+        return _parse_loose_options_inner(options_text)
+    except (ValueError, TypeError, KeyError, IndexError):
+        return None
+
+
+def _parse_loose_options_inner(options_text: str) -> dict[str, Any] | None:
+    text = options_text.strip()
+    if not (text.startswith("{") and text.endswith("}")):
+        return None
+    inner = text[1:-1].strip()
+    if not inner:
+        return {}
+    result: dict[str, Any] = {}
+    pos = 0
+    for match in _LOOSE_PAIR_RE.finditer(inner):
+        if inner[pos:match.start()].strip():
+            return None
+        raw_key, raw_value = match.group(1), match.group(2)
+        if raw_key.startswith("'") and raw_key.endswith("'"):
+            key = raw_key[1:-1]
+        elif raw_key.startswith('"') and raw_key.endswith('"'):
+            try:
+                key = json.loads(raw_key)
+            except ValueError:
+                return None
+        else:
+            key = raw_key
+        result[str(key)] = _unquote_loose(raw_value)
+        pos = match.end()
+        rest = inner[pos:].lstrip()
+        if rest.startswith(","):
+            pos = inner[pos:].index(",") + pos + 1
+        elif rest:
+            return None
+    return result if not inner[pos:].strip() else None
+
+
 def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: int = 1) -> dict[str, Any]:
+    """解析 searchUrl 模板，返回 RequestTemplate（绝不执行脚本）。"""
     """解析 searchUrl 模板，返回 RequestTemplate（绝不执行脚本）。"""
     fallback = {
         "url": "", "method": "GET", "body": "", "headers": {},
@@ -215,71 +389,77 @@ def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: in
         return {**fallback, "blocking_reason": "还没有填写搜索地址模板"}
     if re.search(r"@js:|@webjs:|<js>", raw, re.IGNORECASE):
         return {**fallback, "blocking_reason": "搜索地址使用脚本式规则，工具不能代跑，请在客户端实测"}
-    url_part = raw
+    url_part, options_text, balanced = split_trailing_options(raw)
     method = "GET"
     body = ""
     headers: dict[str, str] = {}
-    option_match = re.search(r",\s*(\{[^{}]*\})\s*$", raw)
-    if option_match:
+    options: dict[str, Any] | None = None
+    if options_text:
+        if not balanced:
+            return {
+                **fallback, "url": safe_url_field(url_part),
+                "blocking_reason": "搜索地址尾部选项块无法解析，已剥离选项块，工具不执行脚本",
+            }
         try:
-            options = json.loads(option_match.group(1))
-            if not isinstance(options, dict):
+            parsed = json.loads(options_text)
+            if not isinstance(parsed, dict):
                 raise ValueError("options not dict")
-            url_part = raw[:option_match.start()].strip()
-            if isinstance(options.get("method"), str):
-                method = options["method"].upper()
-            if isinstance(options.get("body"), str):
-                body = options["body"]
-            raw_headers = options.get("headers")
-            if isinstance(raw_headers, dict):
-                for key, value in raw_headers.items():
-                    if any(name.lower() == str(key).lower() for name in HEADER_WHITELIST) and isinstance(value, str):
-                        headers[str(key)] = redact_string(value)
+            options = parsed
         except (ValueError, TypeError):
-            return {**fallback, "blocking_reason": "搜索地址尾部选项块不是合法 JSON"}
-    placeholders = [match.strip() for match in re.findall(r"\{\{([^}]+)\}\}", url_part)]
-    if "key" not in placeholders:
+            options = parse_loose_options(options_text)
+        if options is None:
+            return {
+                **fallback, "url": safe_url_field(url_part),
+                "blocking_reason": "搜索地址尾部选项块无法安全解析，已剥离选项块，工具不执行脚本",
+            }
+        if isinstance(options.get("method"), str):
+            method = options["method"].upper()
+        if isinstance(options.get("body"), str):
+            body = options["body"]
+        raw_headers = options.get("headers")
+        if isinstance(raw_headers, dict):
+            for key, value in raw_headers.items():
+                if any(name.lower() == str(key).lower() for name in HEADER_WHITELIST) and isinstance(value, str):
+                    headers[str(key)] = redact_string(value)
+
+    placeholder_source = url_part + "\n" + body
+    placeholders: list[str] = []
+    for match in re.findall(r"\{\{([^}]+)\}\}", placeholder_source):
+        token = match.strip()
+        if token not in placeholders:
+            placeholders.append(token)
+    key_supported = {"key", "encodeuri(key)", "encodeuricomponent(key)"}
+    if not any(p.lower() in key_supported for p in placeholders):
         return {
-            **fallback, "url": redact_string(url_part), "method": method, "placeholders": placeholders,
+            **fallback, "url": safe_url_field(url_part), "method": method,
+            "body": body, "headers": headers, "placeholders": placeholders,
             "blocking_reason": "搜索地址缺少 {{key}} 占位符，客户端无法把书名填进网址",
         }
-    unresolved: list[str] = []
 
-    def substitute(text: str) -> str:
-        def repl(match: re.Match[str]) -> str:
-            raw_expr = match.group(1).strip()
-            low = raw_expr.lower()
-            if low == "key":
-                from urllib.parse import quote
-                return quote(keyword, safe="")
-            if low == "page":
-                return str(page)
-            if low == "page-1":
-                return str(page - 1)
-            value = eval_page_expression(raw_expr, page)
-            if value is not None:
-                return str(int(value)) if value.is_integer() else str(value)
-            unresolved.append(raw_expr)
-            return "***"
-        return re.sub(r"\{\{([^}]+)\}\}", repl, text)
-
-    substituted_url = substitute(url_part)
-    substituted_body = substitute(body)
+    substituted_url, unresolved = substitute_templates(expand_page_brackets(url_part, page), keyword, page)
+    substituted_body, body_unresolved = substitute_templates(body, keyword, page)
+    unresolved.extend(body_unresolved)
     if unresolved:
         return {
-            **fallback, "url": redact_string(substituted_url), "method": method,
+            **fallback, "url": safe_url_field(substituted_url), "method": method,
             "body": substituted_body, "headers": headers, "placeholders": placeholders,
             "blocking_reason": f"搜索地址含无法解析的占位符 {{{{'、'.join(unresolved)}}}}，工具不执行脚本，请在客户端实测",
         }
     try:
-        from urllib.parse import urljoin
-        base = base_url if base_url.startswith("http") else "https://example.com/"
+        base = base_url if str(base_url).startswith("http") else "https://example.com/"
         resolved = urljoin(base, substituted_url)
     except ValueError:
         return {
-            **fallback, "url": redact_string(substituted_url), "method": method,
+            **fallback, "url": safe_url_field(substituted_url), "method": method,
             "body": substituted_body, "headers": headers, "placeholders": placeholders,
             "blocking_reason": "搜索地址不是合法 URL",
+        }
+    bad_resolved = validate_request_url(resolved)
+    if bad_resolved:
+        return {
+            **fallback, "url": safe_url_field(resolved), "method": method,
+            "body": substituted_body, "headers": headers, "placeholders": placeholders,
+            "blocking_reason": f"搜索地址不是合法 URL（{bad_resolved}）",
         }
     return {
         "url": resolved, "method": method, "body": substituted_body,
