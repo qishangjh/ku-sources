@@ -1,0 +1,157 @@
+{
+  "timestamp": "2026-12-28T05:58:00.500Z",
+  "node": "v22.22.3",
+  "rhino": "1.9.3",
+  "sourcesFile": "sources/full-670-normalized.json",
+  "sourcesTotal": 656,
+  "sourcesWithJs": 392,
+  "jsLibSources": 38,
+  "jsLibBlocks": 38,
+  "uniqueSnippets": 1041,
+  "snippets": {
+    "nodeOk": 988,
+    "nodeFail": 53,
+    "rhinoOk": 987,
+    "rhinoFail": 54
+  },
+  "byKind": {
+    "rule": {
+      "total": 1006,
+      "nodeOk": 957,
+      "rhinoOk": 958,
+      "rhinoFail": 48
+    },
+    "jsLib": {
+      "total": 35,
+      "nodeOk": 31,
+      "rhinoOk": 29,
+      "rhinoFail": 6
+    }
+  },
+  "sourceCoverage": {
+    "nodeAllOk": 349,
+    "rhinoAllOk": 345,
+    "bothAllOk": 344,
+    "nodeAffected": 43,
+    "rhinoAffected": 47,
+    "bothAffected": 42,
+    "nodeOnlyAffected": 1,
+    "rhinoOnlyAffected": 5
+  },
+  "snippetOverlap": {
+    "bothOk": 986,
+    "nodeOnlyOk": 2,
+    "rhinoOnlyOk": 1,
+    "bothFail": 52
+  },
+  "rhinoFailBuckets": {
+    "let/const": 10,
+    "template-literal": 10,
+    "arrow": 6,
+    "optional-chaining": 2,
+    "spread/rest": 2
+  },
+  "rhinoTopErrors": [
+    {
+      "error": "invalid property id",
+      "count": 18
+    },
+    {
+      "error": "illegal character: #",
+      "count": 15
+    },
+    {
+      "error": "syntax error",
+      "count": 6
+    },
+    {
+      "error": "missing ; before statement",
+      "count": 3
+    },
+    {
+      "error": "unterminated regular expression literal",
+      "count": 2
+    },
+    {
+      "error": "unterminated string literal",
+      "count": 2
+    },
+    {
+      "error": "illegal character: \\",
+      "count": 2
+    },
+    {
+      "error": "missing } after property list",
+      "count": 2
+    },
+    {
+      "error": "missing variable name",
+      "count": 1
+    },
+    {
+      "error": "missing : in conditional expression",
+      "count": 1
+    },
+    {
+      "error": "missing } after function body",
+      "count": 1
+    },
+    {
+      "error": "missing ( before function parameters.",
+      "count": 1
+    }
+  ],
+  "nodeFailSnippets": 53,
+  "rhinoFailSnippets": 54,
+  "nodeFailBuckets": {
+    "optional-chaining": 2,
+    "spread/rest": 2,
+    "arrow": 7,
+    "let/const": 11,
+    "template-literal": 11,
+    "template-placeholder": 25,
+    "legado-replace-suffix": 15
+  },
+  "nodeTopErrors": [
+    {
+      "error": "Invalid or unexpected token",
+      "count": 20
+    },
+    {
+      "error": "Unexpected token '{'",
+      "count": 19
+    },
+    {
+      "error": "Unexpected token '*'",
+      "count": 4
+    },
+    {
+      "error": "Unexpected token '**'",
+      "count": 3
+    },
+    {
+      "error": "Invalid regular expression: missing /",
+      "count": 2
+    },
+    {
+      "error": "Identifier 'path' has already been declared",
+      "count": 1
+    },
+    {
+      "error": "Unexpected token 'function'",
+      "count": 1
+    },
+    {
+      "error": "Unexpected identifier 'id'",
+      "count": 1
+    },
+    {
+      "error": "Invalid regular expression flags",
+      "count": 1
+    },
+    {
+      "error": "Unexpected end of input",
+      "count": 1
+    }
+  ]
+}

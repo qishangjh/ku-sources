@@ -1,0 +1,91 @@
+[
+  {
+    "id": "expression_basic",
+    "description": "表达式型脚本 result.match()",
+    "code": "result.match(/\\d+/)[0]",
+    "ctx": { "result": "id-42" },
+    "expect": "42"
+  },
+  {
+    "id": "arrow_template",
+    "description": "箭头函数 + let/const + 模板字符串",
+    "code": "const nums=[2,4,6]; let out = nums.map(x => `v=${x}`).join('|'); result = out;",
+    "expect": "v=2|v=4|v=6"
+  },
+  {
+    "id": "optional_nullish",
+    "description": "可选链 ?. 与空值合并 ??",
+    "code": "const obj={a:{b:null}}; result = obj?.a?.b ?? 'fallback';",
+    "expect": "fallback"
+  },
+  {
+    "id": "spread_default",
+    "description": "数组/对象展开运算符与默认参数",
+    "code": "var arr=[1,2]; var obj={x:1}; var f=(a=2)=>a; result = [...arr,3].join(',') + '|' + JSON.stringify({...obj,y:2}) + '|' + f();",
+    "expect": "1,2,3|{\"x\":1,\"y\":2}|2"
+  },
+  {
+    "id": "function_decl_return",
+    "description": "函数声明内含 return + 结果赋值（真实书源常见写法）",
+    "code": "function f(a){ return a*2; } result = f(3);",
+    "expect": "6"
+  },
+  {
+    "id": "destructure_param",
+    "description": "Legado 常见数组解构箭头参数 [a,b]=>",
+    "code": "const f = [a,b] => a + b; result = f([3,4]);",
+    "expect": "7"
+  },
+  {
+    "id": "class_syntax",
+    "description": "ES6 class 语法",
+    "code": "class Box { constructor(v){ this.v=v*2; } } result = new Box(4).v;",
+    "expect": "8"
+  },
+  {
+    "id": "for_of",
+    "description": "for...of 循环",
+    "code": "let s=0; for (const x of [1,2,3]) s+=x; result=s;",
+    "expect": "6"
+  },
+  {
+    "id": "async_function",
+    "description": "async 函数声明",
+    "code": "async function f(){ await 0; } result = typeof f;",
+    "expect": "function"
+  },
+  {
+    "id": "regex_named",
+    "description": "正则命名捕获组 + replaceAll",
+    "code": "result = 'a1a2'.replaceAll('a','#') + ':' + 'x9'.match(/(?<n>\\d)/).groups.n;",
+    "expect": "#1#2:9"
+  },
+  {
+    "id": "java_selector",
+    "description": "java.getString / getElement 只读 DOM 绑定",
+    "html": "<div class=\"name\">书名甲</div><a href=\"/x/1\">链接</a>",
+    "code": "result = java.getString('class.name@text') + '|' + java.getElement('a').attr('href');",
+    "expect": "书名甲|/x/1"
+  },
+  {
+    "id": "java_crypto_encoding",
+    "description": "java.md5Encode / base64 / encodeURI",
+    "code": "result = java.md5Encode('abc') + '|' + java.base64Encode('你好') + '|' + java.encodeURI('a b中');",
+    "expect": "900150983cd24fb0d6963f7d28e17f72|5L2g5aW9|a%20b%E4%B8%AD"
+  },
+  {
+    "id": "org_jsoup_parse",
+    "description": "org.jsoup.Jsoup.parse Java binding（无网络）",
+    "ctx": { "result": "<div class=\"x\"><a href=\"/p\">锚文本</a></div>" },
+    "code": "var d = org.jsoup.Jsoup.parse(result); result = d.select('a').text() + '|' + d.select('a').attr('href');",
+    "expect": "锚文本|/p"
+  },
+  {
+    "id": "js_lib_function",
+    "description": "jsLib 公共函数在规则脚本中可见",
+    "jsLib": "function wrap(s){ return '[' + s + ']'; }",
+    "html": "<h1>公共库</h1>",
+    "code": "result = wrap(java.getString('h1@text'));",
+    "expect": "[公共库]"
+  }
+]

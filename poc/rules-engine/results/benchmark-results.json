@@ -1,0 +1,146 @@
+{
+  "timestamp": "2026-12-28T05:55:51.293Z",
+  "environment": {
+    "node": "v22.22.3",
+    "java": "20",
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.6.69-cube.guest.3.3.1.2-gb0027f4cd117",
+    "cpuModel": "AMD EPYC 9K65 192-Core Processor",
+    "cpuCount": 5,
+    "totalMemMiB": 8364,
+    "note": "容器/虚拟化环境，单次运行数据；不同机器绝对值会变化，重点看量级与相对差异"
+  },
+  "nodeIsolatedScript": {
+    "samples": 12,
+    "allOk": true,
+    "lastValue": "2",
+    "ms": {
+      "n": 12,
+      "min": 151.883,
+      "median": 156.446,
+      "p95": 178.174,
+      "max": 178.174,
+      "mean": 158.281
+    }
+  },
+  "nodeIsolatedPeakRss": {
+    "available": true,
+    "exitCode": 0,
+    "maxRssKb": 82376
+  },
+  "nodeHostRssKb": 83968,
+  "nodeInProcessCore": {
+    "samples": 100,
+    "allOk": true,
+    "ms": {
+      "n": 100,
+      "min": 0.381,
+      "median": 0.475,
+      "p95": 0.766,
+      "max": 2.845,
+      "mean": 0.528
+    }
+  },
+  "jvmColdStart": {
+    "samples": 5,
+    "startupMs": {
+      "n": 5,
+      "min": 57.541,
+      "median": 60.73,
+      "p95": 63.595,
+      "max": 63.595,
+      "mean": 60.303
+    },
+    "rssAtReadyKb": {
+      "n": 5,
+      "min": 42372,
+      "median": 42720,
+      "p95": 42876,
+      "max": 42876,
+      "mean": 42658.4
+    },
+    "versions": {
+      "java": "20",
+      "startupMsReported": 57
+    }
+  },
+  "jvmWarm": {
+    "rssReadyKb": 42728,
+    "rssAfterJsKb": 78348,
+    "rssAfterSelectorKb": 96760,
+    "js": {
+      "samples": 40,
+      "allOk": true,
+      "ms": {
+        "n": 40,
+        "min": 0.698,
+        "median": 0.928,
+        "p95": 1.357,
+        "max": 1.426,
+        "mean": 0.982
+      }
+    },
+    "jsSelector": {
+      "samples": 25,
+      "allOk": true,
+      "value": "斗破苍穹",
+      "ms": {
+        "n": 25,
+        "min": 1.707,
+        "median": 2.382,
+        "p95": 4.6,
+        "max": 45.546,
+        "mean": 4.241
+      }
+    }
+  },
+  "declarativeRule": {
+    "expr": "class.info@tag.h1@text",
+    "iterations": 150,
+    "node": {
+      "ok": true,
+      "ms": {
+        "n": 150,
+        "min": 0.05,
+        "median": 0.109,
+        "p95": 0.361,
+        "max": 4.922,
+        "mean": 0.178
+      }
+    },
+    "jvm": {
+      "ok": true,
+      "includesIpcAndJsoupParse": true,
+      "ms": {
+        "n": 150,
+        "min": 0.316,
+        "median": 0.53,
+        "p95": 1.135,
+        "max": 1.371,
+        "mean": 0.575
+      }
+    }
+  },
+  "batchCompile": {
+    "items": 140,
+    "node": {
+      "okCount": 140,
+      "totalMs": 1.193,
+      "perItemMs": {
+        "n": 140,
+        "min": 0.003,
+        "median": 0.004,
+        "p95": 0.02,
+        "max": 0.184,
+        "mean": 0.009
+      }
+    },
+    "jvm": {
+      "okCount": 110,
+      "totalMs": 39.058,
+      "perItemMeanMs": 0.279
+    },
+    "note": "编译期语料统计，不执行脚本；JVM 通过 NDJSON parseBatch 批量处理"
+  }
+}

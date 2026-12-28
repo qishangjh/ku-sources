@@ -1,0 +1,24 @@
+{
+  "bookSourceName": "POC-JS-样例",
+  "bookSourceUrl": "__BASE__",
+  "bookSourceType": 0,
+  "enabledExplore": false,
+  "searchUrl": "__BASE__/search?q={{key}}@js:java.put('probeKey', key);",
+  "ruleSearch": {
+    "bookList": "class.result-list@tag.li",
+    "name": "@js:var n = java.getString('tag.a@text'); let p = n.split('-'); result = p[0] + '·' + (p[1] || '未知');",
+    "bookUrl": "tag.a@href@js:'__BASE__' + result"
+  },
+  "ruleBookInfo": {
+    "name": "class.info@tag.h1@text",
+    "tocUrl": "<js>result = '__BASE__/toc/1';</js>"
+  },
+  "ruleToc": {
+    "chapterList": "id.chapters@tag.a",
+    "chapterName": "text",
+    "chapterUrl": "href"
+  },
+  "ruleContent": {
+    "content": "@js:var t = java.getString('id.content@text'); result = 'JS[' + java.get('probeKey') + ']:' + t.trim();"
+  }
+}
