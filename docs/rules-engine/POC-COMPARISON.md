@@ -65,7 +65,7 @@
 | 6 | Node `checkSource` 三个样例源 | PASS | CSS/JSON/JS 均 `valid/ENABLE/all_four_pass=true`；JS 正文 `JS[我的]:...`；记录 `sandbox_compat` 路径事实 |
 | 7 | JVM 多阶段 CSS（搜索→详情→目录→正文） | PASS | 经 Node 安全层 `networkViaNode:4`，结果与 Node 解析一致 |
 | 8 | JVM 多阶段 JS（变量/脚本取址/正文 JS） | PASS | 与 Node 结果一致：`斗破苍穹·天蚕土豆`、`JS[我的]:正文第一段...` |
-| 9 | Rhino 禁用 Java 类访问 | PASS | `Packages/Runtime/Context/new java.net.URL/java.log.getClass()` 均被阻断或 undefined，桥接构造器逃逸无法到宿主 process |
+| 9 | Rhino 禁用 Java 类访问 | PASS | `Packages/Runtime/Context/new java.net.URL/java.log.getClass()` 均被阻断或 undefined；桥接函数构造器逃逸断言必须精确返回 `BLOCKED`。这只验证 Rhino 脚本层 Java 类访问限制，不等同 JVM 进程级/OS 沙箱隔离 |
 | 10 | JVM `java.ajax` 复用 Node urlGuard | PASS | 元数据 `169.254.169.254` 被拒；脚本传 `allowPrivate:true` 仍不能绕过；3 MiB→2 MiB |
 | 11 | 超时与请求次数上限 | PASS | Node 955 ms / JVM 301 ms；桥接请求数 2 |
 | 12 | 审计记录：默认只读沙箱 vs `checkSource` compat | PASS | 默认 `isolated:true, degraded:false` |
