@@ -349,7 +349,7 @@ async function main() {
       // Ensure real Java classes are not exposed via constructor escape on bridge functions.
       const escape = await jvm.runJs({ code: "try { var p = java.log.constructor('return process')(); result = 'LEAK:' + p; } catch(e) { result = 'BLOCKED'; }", timeoutMs: 1000 });
       assert.equal(escape.ok, true);
-      assert.ok(/BLOCKED|TypeError/.test(escape.value) || escape.value === '', 'bridge constructor escape should not reach host process');
+      assert.equal(escape.value, 'BLOCKED', `bridge constructor escape must be explicitly blocked; got: ${String(escape.value)}`);
       return out;
     });
 
