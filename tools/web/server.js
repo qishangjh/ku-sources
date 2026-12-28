@@ -174,7 +174,7 @@ function runEvidenceCli(args) {
 const STATIC_FILES = new Set([
   'index.html', 'style.css',
   'js/utils.js', 'js/state.js', 'js/bridge.js', 'js/library.js', 'js/groups.js',
-  'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js', 'js/main.js',
+  'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js', 'js/ops.js', 'js/main.js',
 ]);
 
 function serveStatic(ctx, res, name) {

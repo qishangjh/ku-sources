@@ -7,17 +7,20 @@ import './dedupe.js';
 import './detail.js';
 import './similar.js';
 import './editor.js';
+import './ops.js';
 
 export function closeModals() {
   $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open');
   $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open');
   $('dedupe-modal').classList.remove('open'); $('group-modal').classList.remove('open');
+  $('restore-modal').classList.remove('open');
 }
 actions.closeModals = closeModals;
 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { actions.closePopover(); closeModals(); } });
 
 actions.renderFormFields();
+actions.initOps?.();
 actions.refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));
 const initialView = location.hash.replace('#', '');
 if (VIEW_TITLES[initialView]) actions.showView(initialView);
