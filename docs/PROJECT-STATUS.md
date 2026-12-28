@@ -82,8 +82,8 @@
 - ✅ 原 P1-6「回归与兼容」→ `validate_json.py` 修复与全量契约校验通过。
 
 ### 下一阶段优先级建议
-0. **P0 · 验收 Node 规则引擎生产升级第一轮 PR（Issue #4）**：分支 `node-rules-engine-upgrade` 已修复 4 个 P0、补齐 6 个高频 Java API 与结构化诊断，并按 PR #5 验收意见完成 B1–B4 修订（合并 `main@3409802`、Java 集合/StrResponse 兼容、jsLib 去重、URL 预算），141/141 测试与 POC 12/12 通过；验收后再授权合并。
-1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（154/119/13 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
+0. **P0 · 验收 Python 权威校验引擎模板/发现 URL 解析修复 PR（TASK-2026-12-28-02）**：分支 `fix/validator-template-parsing` 已修复 `INTERNAL_ERROR` 146→0，并受控重跑重建报告/派生清单；等待用户验收与授权合并。
+1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（223/162/14 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
 2. **P0 · 补交逐条酷阅五列报告**：当前仓库只有 `kuyue-retest-meta.json` 汇总，缺逐条五列明细；把 `/workspace/processed/kuyue-alignment/*/kuyue-report.json` 归档后以 `--kuyue-report` 重跑生成器，即可实现真正的「五列矩阵 + 三态」联合筛选（`all_four_pass` 仅诊断，不参与启停）。
 3. **P1 · 校验历史与缓存新鲜度展示**：在 `tools/web/` 步骤 3 展示 `checked_at`/`expires_at`/`rules_hash`，规则变动即时标记「需重新校验」（Python `cache.py` 已有 TTL 与策略指纹，主要补 UI 与单条刷新入口）。
 4. **P1 · 规则引擎路线选择（需决策）**：
@@ -106,8 +106,20 @@
 
 ## 2026-12-28 · Node 规则引擎生产升级（第一轮，Issue #4）
 
-- 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`，已合并 `main@3409802`），PR #5 保持 open 等待验收。
+- 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`，已合并 `main@3409802`），**PR #5 已验收通过并合并入 `main@e181cdf`**；Issue #4 内容已完成，需用户手动关闭（当前令牌无 issues 写权限）。
 - 上游语义基准：`HapeLee/legado-with-MD3@0fa3bcb`（2026-12-28 切换）；酷阅（`qishangjh/CalibreMD3`）当前 `main` 快照与上游逐字节一致，校验基准以上游为准。
 - 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、上游 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 19 条真实语料离线回归、P2-10 三口径报告；PR #5 验收意见 B1–B4 修订完成。
 - 实测：基线 100/100 → 升级后 134/134 → 验收修订后 **141/141 通过**（MVP 94 + DB 32 + Web 15）；POC 双引擎对照 **12/12 通过**；隔离脚本 median 152–159ms，同进程对照 0.42–0.67ms（仅对照，不作生产路径）。
 - 文档：`docs/rules-engine/NODE-ENGINE-UPGRADE.md`、`docs/rules-engine/perf-2026-12-28.json`、`docs/rules-engine/THIRD-PARTY-NOTICES.md`、`docs/rules-engine/COMPATIBILITY-AUDIT.md`。
+
+## 2026-12-28 · Python 权威校验引擎模板解析修复与报告重建（TASK-2026-12-28-02）
+
+- 分支：`fix/validator-template-parsing`（基线 `main@e181cdf`，PR 保持 open 等待验收与授权合并）；语义基准 `HapeLee/legado-with-MD3@0fa3bcb`，酷阅快照仅作对照。
+- 修复：P0-1 `parse_search_url` 尾部 `,{...}` 选项块（多行/嵌套/`{{key}}`/单引号受限安全解析，非法选项剥离并给 `blocking_reason`）、`<a,b,c>` 分页括号与 `{{key}}`/`{{page}}`/`{{page-1}}`/`encodeURIComponent(key)` 替换；P0-2 `parse_explore_urls` 支持 JSON 数组 / `title::url` 多行 / 纯 URL 并展开分页括号与选项剥离；P0-3 `http_get` URL 预检 + `InvalidURL`/`UnicodeError` 结构化 `INVALID_URL`；P0-4 离线回归与全量静态扫描；P1-6 解析说明 `docs/validation/PARSER-FIX.md`；P1-7 跨引擎差异仅记录，未改 Node。
+- 静态扫描：`sources/full-670-normalized.json` 656 条 `analyze_s2` + `parse_explore_urls` **0 异常、0 脏 URL**（修复前 187 条 `searchUrl` 尾部 `{{...}}` 选项、159 条 `::` 发现 URL、44 条 `<,` 发现 URL）。
+- 测试：Python `python3 -m unittest discover -s scripts -p "test_*.py"` **34/34 通过**（原 22 + 新增 12）；Node `npm test` **141/141 通过**（未改 Node）；POC **12/12**。
+- 受控重跑：`python3 scripts/validate_sources.py --input sources/full-670-normalized.json --out reports/670-validation-report.json --mode probe --workers 8 --timeout 8 --max-retries 1 --max-requests 700 --min-host-interval-ms 1000 --refresh`，耗时 **3m25.91s**（205.91s），`max_requests=700`，`audit.notes` 仅 S1 Gson skipped。
+  - `INTERNAL_ERROR`：**146 → 0**；`unknown` 146 → 5；`valid` 154 → 223；`rule_mismatch` 77 → 142；`needs_client_test` 144 → 152；`timeout` 20 → 29；`unreachable` 59 → 44；`auth_required` 30 → 39；`invalid` 26 → 22。
+  - 三态：ENABLE 154 → 223，REVIEW 399 → 269，QUARANTINE 103 → 164；判决/分类变化的 `identity_key` 共 **217** 条（主要 `unknown→valid` 55、`unknown→rule_mismatch` 52、`unknown→needs_client_test` 14）。
+- 派生：`python3 scripts/split_verified.py` 重建 `sources/verified.json` **223** / `sources/not-passed.json` **575**；`validate_json.py` 223/223 通过；`build_kuyue_sources.py` 仅 dry-run，候选 223/162/14；`sources/all.json|books.json|manga.json` 未改。
+- 备份：重跑前 `/workspace/backups/task-2026-12-28-02-20261228T092337Z/`；`split_verified.py` 自动备份 `reports/verified-split/backup-20261228T092743Z/`。

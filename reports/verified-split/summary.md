@@ -1,21 +1,21 @@
 # 全量书源「已校验 / 未通过」整理报告
 
-- 生成时间：2026-12-27T13:00:45.789Z
+- 生成时间：2026-12-28T09:27:43.808Z
 - 全量源池：798 条（来自 full-670-normalized.json, manga.json, all.json, books.json, excluded-389.json 按 identity_key 去重）
 - 权威报告：670-validation-report.json
 - 酷阅诊断报告：未提供（仅作诊断，不参与启停）
 
 | 输出文件 | 条数 | 口径 |
 |---|---:|---|
-| `sources/verified.json` | 154 | 已校验通过：权威 `disposition == ENABLE` |
-| `sources/not-passed.json` | 644 | 未通过自动校验：REVIEW + QUARANTINE + UNVALIDATED |
+| `sources/verified.json` | 223 | 已校验通过：权威 `disposition == ENABLE` |
+| `sources/not-passed.json` | 575 | 未通过自动校验：REVIEW + QUARANTINE + UNVALIDATED |
 
 ## 未通过细分（重要）
 
 | 分类 | 条数 | 含义 |
 |---|---:|---|
-| `REVIEW` | 399 | 待复核（超时 / 鉴权 / 脚本 / 部分链路等软失败），**绝不自动禁用** |
-| `QUARANTINE` | 103 | 结构失效或规则硬失败，隔离建议 |
+| `REVIEW` | 269 | 待复核（超时 / 鉴权 / 脚本 / 部分链路等软失败），**绝不自动禁用** |
+| `QUARANTINE` | 164 | 结构失效或规则硬失败，隔离建议 |
 | `UNVALIDATED` | 142 | 尚无权威校验记录（旧导入库独有条目），需补测 |
 
 ## 使用说明

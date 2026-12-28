@@ -1,6 +1,7 @@
 """礼貌在线探测 S3/S4/S5：单根域串行、退避重试、超时/401 软失败、CSS/JSON 命中与三段式抽检。"""
 from __future__ import annotations
 
+import http.client
 import json
 import random
 import re
@@ -24,7 +25,7 @@ from .models import (
     redact_url,
     safe_headers,
 )
-from .templates import is_script_rule
+from .templates import is_script_rule, validate_request_url
 
 
 class BudgetExhausted(Exception):
@@ -119,6 +120,13 @@ def http_get(
     stage: str = "S3",
 ) -> ProbeResponse:
     """单次礼貌请求：仅白名单头、2MB 响应上限、有限退避重试。"""
+    invalid_reason = validate_request_url(url)
+    if invalid_reason:
+        return ProbeResponse(
+            ok=False, url=url, final_url=url, latency_ms=0, retries=0,
+            error_kind="INVALID_URL", verdict="unknown",
+            message_digest=f"INVALID_URL：{invalid_reason}",
+        )
     root = root_of(url)
     lock = throttle.lock_for(root)
     started_all = time.monotonic()
@@ -206,6 +214,11 @@ def http_get(
                 error_kind = "DNS_FAILURE" if isinstance(reason, socket.gaierror) else "TLS_FAILURE" if isinstance(reason, ssl.SSLError) else "CONN_REFUSED" if isinstance(reason, ConnectionRefusedError) else "CONN_ERROR"
                 return ProbeResponse(ok=False, url=url, final_url=url, latency_ms=elapsed, retries=retries,
                                      error_kind=error_kind, verdict="unreachable", message_digest=f"{error_kind}：{digest_text(str(reason), 100)}")
+            except (http.client.InvalidURL, UnicodeError) as exc:
+                elapsed = int((time.monotonic() - started) * 1000)
+                return ProbeResponse(ok=False, url=url, final_url=url, latency_ms=elapsed, retries=retries,
+                                     error_kind="INVALID_URL", verdict="unknown",
+                                     message_digest=f"INVALID_URL：{digest_text(str(exc), 120)}")
             except (OSError, ValueError) as exc:
                 elapsed = int((time.monotonic() - started) * 1000)
                 return ProbeResponse(ok=False, url=url, final_url=url, latency_ms=elapsed, retries=retries,

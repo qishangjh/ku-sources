@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-27T13:00:45.789Z",
+  "generated_at": "2026-12-28T09:27:43.808Z",
   "inputs": {
     "sources": [
       "full-670-normalized.json",
@@ -14,12 +14,12 @@
     "kuyue_reports": []
   },
   "unique_sources": 798,
-  "verified_count": 154,
-  "not_passed_count": 644,
+  "verified_count": 223,
+  "not_passed_count": 575,
   "disposition_counts": {
-    "QUARANTINE": 103,
-    "REVIEW": 399,
-    "ENABLE": 154,
+    "QUARANTINE": 164,
+    "REVIEW": 269,
+    "ENABLE": 223,
     "UNVALIDATED": 142
   },
   "kuyue_diagnostic_only": {
@@ -27,8 +27,8 @@
     "all_four_pass": 0
   },
   "backed_up": [
-    "D:\\caliber\\ku-sources\\sources\\verified.json",
-    "D:\\caliber\\ku-sources\\sources\\not-passed.json"
+    "/tmp/ku-sources/sources/verified.json",
+    "/tmp/ku-sources/sources/not-passed.json"
   ],
   "caveat": "候选书源保留原始规则文本（含站点 API 规则中的 token= 等代码，非用户凭据）；索引与报告输出强制脱敏。"
 }
