@@ -16,6 +16,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync, spawn } = require('node:child_process');
 
+const IS_WIN = process.platform === 'win32';
 const WORKER = path.join(__dirname, 'sandboxWorker.js');
 const MVP_ROOT = path.resolve(__dirname, '..');
 const SANDBOX_UID = 65534;
@@ -23,6 +24,19 @@ const SANDBOX_GID = 65534;
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const MEMORY_MB = 64;
+
+/**
+ * 隔离子进程环境变量：POSIX 仅 PATH；Windows 额外保留 SystemRoot/SystemDrive/TEMP（系统库加载必需），
+ * 仍不继承宿主凭据、配置与其他敏感变量。
+ */
+function sandboxEnv() {
+  if (!IS_WIN) return { PATH: '/usr/bin:/bin' };
+  const env = { PATH: process.env.PATH || '', SystemRoot: process.env.SystemRoot || 'C:\\Windows' };
+  for (const k of ['SystemDrive', 'TEMP', 'TMP', 'ComSpec', 'PATHEXT']) {
+    if (process.env[k]) env[k] = process.env[k];
+  }
+  return env;
+}
 
 let cachedNodeBin = null;
 
@@ -44,6 +58,7 @@ function worldExecutable(file) {
 
 /** 若宿主 node 位于 /root 等不可被 nobody 访问的路径，复制一份到公共临时目录复用。 */
 function lowPrivilegeNode() {
+  if (IS_WIN) return process.execPath; // Windows 无 nobody 降权，直接使用宿主 node
   if (cachedNodeBin && worldExecutable(cachedNodeBin)) return cachedNodeBin;
   if (worldExecutable(process.execPath) && process.getuid?.() !== 0) {
     cachedNodeBin = process.execPath;
@@ -87,6 +102,8 @@ function buildCommand(payload, timeoutMs) {
     '--allow-fs-read=' + path.dirname(nodeBin),
     '--allow-fs-read=' + MVP_ROOT,
   ];
+  // Windows 无 /bin/sh 与 ulimit：直接启动 node 子进程，资源上限由 --max-old-space-size 与墙钟超时约束
+  if (IS_WIN) return { command: nodeBin, args: [...flags, WORKER], nodeBin };
   // 通过 /bin/sh 设置 POSIX ulimit，再 exec 真正的 node 进程；参数经 "$@" 传递，无 shell 注入
   const shellArgs = [
     '-c',
@@ -106,7 +123,7 @@ function runInIsolatedProcess(payload, timeoutMs = 8000) {
   const { command, args, nodeBin } = buildCommand(payload, timeoutMs);
   const canDropPrivileges = typeof process.getuid === 'function' && process.getuid() === 0 && worldExecutable(nodeBin);
   if (!canDropPrivileges) {
-    diagnostics.push(process.getuid?.() === 0 ? 'node_binary_not_world_executable' : 'not_root_no_setuid');
+    diagnostics.push(IS_WIN ? 'windows_no_setuid' : (process.getuid?.() === 0 ? 'node_binary_not_world_executable' : 'not_root_no_setuid'));
   }
   const opts = {
     input,
@@ -114,7 +131,7 @@ function runInIsolatedProcess(payload, timeoutMs = 8000) {
     timeout: Math.max(1000, timeoutMs + 1500),
     maxBuffer: MAX_OUTPUT_BYTES,
     cwd: prepareCwd(),
-    env: { PATH: '/usr/bin:/bin' },
+    env: sandboxEnv(),
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(canDropPrivileges ? { uid: SANDBOX_UID, gid: SANDBOX_GID } : {}),
   };
@@ -154,7 +171,10 @@ function interpretResult(r, canDropPrivileges, diagnostics) {
     const out = JSON.parse(String(r.stdout || '{}'));
     const events = Array.isArray(out.events) ? out.events : [];
     if (out.errorKind === 'JS_SANDBOX_TIMEOUT') events.push({ kind: 'sandbox_error', reason: '脚本执行超时（隔离进程）' });
-    if (isolation.degraded) events.push({ kind: 'sandbox_isolation_degraded', reasons: isolation.reasons });
+    // Windows 平台没有 nobody 降权（以独立进程 + 权限模型 + 最小环境变量隔离），属于平台固有差异而非异常降级：
+    // 元数据仍如实标记 degraded/reasons，但不往每次脚本求值的日志里刷降级事件。
+    const platformOnlyDegraded = IS_WIN && diagnostics.length === 1 && diagnostics[0] === 'windows_no_setuid';
+    if (isolation.degraded && !platformOnlyDegraded) events.push({ kind: 'sandbox_isolation_degraded', reasons: isolation.reasons });
     return { ok: out.ok === true, value: out.value ?? '', events, errorKind: out.errorKind || (out.ok ? null : 'JS_SANDBOX_ERROR'), isolation, sharedVars: out.sharedVars };
   } catch (_) {
     return { ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '隔离进程输出解析失败（可能超出输出上限）' }], errorKind: 'JS_SANDBOX_OUTPUT_LIMIT', isolation };
@@ -171,14 +191,14 @@ function runInIsolatedProcessAsync(payload, timeoutMs = 8000) {
   const { command, args, nodeBin } = buildCommand(payload, timeoutMs);
   const canDropPrivileges = typeof process.getuid === 'function' && process.getuid() === 0 && worldExecutable(nodeBin);
   if (!canDropPrivileges) {
-    diagnostics.push(process.getuid?.() === 0 ? 'node_binary_not_world_executable' : 'not_root_no_setuid');
+    diagnostics.push(IS_WIN ? 'windows_no_setuid' : (process.getuid?.() === 0 ? 'node_binary_not_world_executable' : 'not_root_no_setuid'));
   }
   return new Promise((resolve) => {
     let child;
     try {
       child = spawn(command, args, {
         cwd: prepareCwd(),
-        env: { PATH: '/usr/bin:/bin' },
+        env: sandboxEnv(),
         stdio: ['pipe', 'pipe', 'pipe'],
         ...(canDropPrivileges ? { uid: SANDBOX_UID, gid: SANDBOX_GID } : {}),
       });
