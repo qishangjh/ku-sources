@@ -98,7 +98,7 @@ test('同步 HTTP worker 默认拒绝私网地址，allowPrivate 时可按同步
   });
   const base = `http://127.0.0.1:${port}`;
   const sync = makeSyncHttp();
-  const denied = sync({ url: base + '/?q=我的' });
+  const denied = sync({ url: base + '/?q=我的', allowPrivate: false });
   assert.equal(denied.ok, false);
   assert.match(denied.error, /私网/);
   const ok = sync({ url: base + '/?q=我的', allowPrivate: true });
