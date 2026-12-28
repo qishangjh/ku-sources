@@ -204,7 +204,9 @@ test('Job API：异步校验、详情/列表、幂等键、取消与重试、删
   });
   assert.equal(slowJob.status, 202);
   const slowId = slowJob.body.data.job.id;
-  await waitJob(base, slowId, (j) => j.status === 'running' || j.status === 'queued');
+  await waitJob(base, slowId, (j) => j.status === 'running');
+  const runningState = await reqJson(base, `/api/jobs/${slowId}`);
+  assert.equal(runningState.body.data.job.status, 'running', '幂等重放前原任务必须处于 running 状态');
   // 网络重试：原任务仍在运行时用同一幂等键重放，必须先命中幂等键返回原任务 200，而不是 409 BUSY
   const replayWhileRunning = await reqJson(base, '/api/jobs', {
     method: 'POST', body: { type: 'validate', scope: 'selected', ids: [slowRow.id], workers: 1, timeoutMs: 8000, idempotencyKey: 'idem-running-1' },
