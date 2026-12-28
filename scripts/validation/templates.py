@@ -379,7 +379,6 @@ def _parse_loose_options_inner(options_text: str) -> dict[str, Any] | None:
 
 def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: int = 1) -> dict[str, Any]:
     """解析 searchUrl 模板，返回 RequestTemplate（绝不执行脚本）。"""
-    """解析 searchUrl 模板，返回 RequestTemplate（绝不执行脚本）。"""
     fallback = {
         "url": "", "method": "GET", "body": "", "headers": {},
         "placeholders": [], "blocking_reason": "", "interval_ms": 1000,
