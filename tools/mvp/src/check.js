@@ -8,6 +8,13 @@ const { AsyncLocalStorage } = require('node:async_hooks');
  */
 const { httpGet, httpRequest } = require('./fetch');
 const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs, extractInlineJs } = require('./rules');
+const {
+  parseSearchUrl: parseSearchTemplate,
+  parseExploreUrls: parseExploreTemplate,
+  expandPageBrackets,
+  validateRequestUrl,
+  safeUrlField,
+} = require('./templateParser');
 const { runJsAsync } = require('./jsSandbox');
 
 /** 统一收集脚本隔离元数据，供 checkSource 返回（AsyncLocalStorage 保障并发请求互不污染）。 */
@@ -87,60 +94,15 @@ function validateS0(s) {
   return errs;
 }
 
+const PARSER_HELPERS = { isScriptRule, extractJs, extractInlineJs };
+
 function parseSearchUrl(expr, baseUrl, key = PROBE_KEYS[0]) {
-  const raw = String(expr || '').trim();
-  if (!raw || raw === '-') return { disabled: true, error: '搜索链接规则为空' };
-  if (isScriptRule(raw)) return { script: extractJs(raw), raw };
-  // Legado 允许在 URL / 选项块之后内联 @js: 做初始化（如 java.put('key',key)）；
-  // 先剥离尾部脚本，再解析末尾 ,{...} JSON 选项块
-  let inlineScript = extractInlineJs(raw);
-  const head = inlineScript !== null ? raw.split(/@js:/i)[0].trim() : raw;
-  const opt = head.match(/^(.*?)\s*,\s*(\{[\s\S]*\})\s*$/);
-  let urlPart = opt ? opt[1].trim() : head;
-  let options = {};
-  if (opt) { try { options = JSON.parse(opt[2]); } catch (_) {} }
-  urlPart = fillTemplate(expandPageBrackets(urlPart, 1), { key, page: '1', 'page-1': '0' });
-  if (!/^https?:\/\//i.test(urlPart)) {
-    // 支持相对路径（如 modules/article/search.php、/search.php），按书源根地址补全
-    try { urlPart = new URL(urlPart, baseUrl).toString(); }
-    catch (_) { return { error: '搜索地址不可解析' }; }
-  }
-  if (!/^https?:\/\//i.test(urlPart)) return { error: '搜索地址不可解析' };
-  return { url: urlPart, options, raw, inlineScript };
+  return parseSearchTemplate(expr, baseUrl, key, PARSER_HELPERS);
+}
+function parseExploreUrls(expr, baseUrl = '') {
+  return parseExploreTemplate(expr, baseUrl, PARSER_HELPERS);
 }
 
-/** Legado 分页括号语法 `<a,b,c>`：按 page 取第 page 项（1-based，超界取最后一项），如 `<,{{page}}.html>` 首页为空、第 2 页为 2.html。 */
-function expandPageBrackets(expr, page = 1) {
-  return String(expr || '').replace(/<([^<>\s]*,[^<>\s]*)>/g, (_, inner) => {
-    const parts = inner.split(',');
-    const idx = Math.min(Math.max(1, Number(page) || 1), parts.length) - 1;
-    return parts[idx];
-  });
-}
-
-function parseExploreUrls(expr) {
-  const raw = String(expr || '').trim();
-  if (!raw || raw === '-') return [];
-  if (isScriptRule(raw)) return [{ script: extractJs(raw), raw }];
-  if (raw.startsWith('[')) {
-    try {
-      const arr = JSON.parse(raw);
-      return arr.filter((x) => x && String(x.url || '').trim() && String(x.url).trim() !== '-')
-        .map((x) => ({ url: String(x.url).trim(), title: x.title || '' }));
-    } catch (_) {
-      // 部分书源的 exploreUrl 是 JSON 数组片段（缺少闭合括号），尽量提取其中 url 字段
-      const urls = [...raw.matchAll(/"url"\s*:\s*"([^"]+)"/g)].map((m) => m[1].trim()).filter((u) => u && u !== '-');
-      return urls.length ? urls.map((url) => ({ url, title: '' })) : [{ script: null, raw, error: 'exploreUrl JSON 无法解析' }];
-    }
-  }
-  if (raw.includes('::')) {
-    return raw.split(/\r?\n/).map((line) => {
-      const [title, ...rest] = line.split('::');
-      return { title, url: rest.join('::').trim() };
-    }).filter((x) => x.url && x.url !== '-');
-  }
-  return [{ url: raw }];
-}
 
 /** 从 JSON 请求响应中提取首条书（不执行脚本，纯离线 JSONPath）。 */
 async function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = {}) {
@@ -370,6 +332,25 @@ async function checkSourceImpl(source, opts = {}) {
     log.push(item);
     return item;
   };
+  // 请求前统一预检：含未解析占位符/尖括号/控制字符的 URL 绝不进入 httpGet/httpRequest
+  const invalidUrlResponse = (url, phase, reason) => {
+    const safe = safeUrlField(url);
+    addLog(phase, `INVALID_URL / TEMPLATE_UNRESOLVABLE：${reason} · ${redact(safe)}`, { status: 'failed', error_kind: 'INVALID_URL' });
+    return {
+      ok: false, status: 0, body: '', contentType: '', charset: '', bytes: 0, elapsedMs: 0,
+      url: safe, finalUrl: safe, error: reason, error_kind: 'INVALID_URL',
+    };
+  };
+  const guardedHttpRequest = async (url, requestOpts, phase) => {
+    const bad = validateRequestUrl(url);
+    if (bad) return invalidUrlResponse(url, phase, bad);
+    return httpRequest(url, requestOpts);
+  };
+  const guardedHttpGet = async (url, getOpts, phase) => {
+    const bad = validateRequestUrl(url);
+    if (bad) return invalidUrlResponse(url, phase, bad);
+    return httpGet(url, getOpts);
+  };
 
   // 脚本实测开关：默认关闭（只读沙箱，不自动联网）；开启后由独立低权限进程自行创建受控 syncHttp
   // P0-4：此处不再注入任何函数型依赖，scriptProbe 仅传递可序列化策略参数
@@ -444,6 +425,11 @@ async function checkSourceImpl(source, opts = {}) {
         addLog('SEARCH', parsed.error, { status: 'skipped' });
         break;
       }
+      if (parsed.blocking_reason) {
+        stage.search = { status: 'failed', error_kind: parsed.error_kind || 'TEMPLATE_UNRESOLVABLE', latency_ms: 0, reason: parsed.blocking_reason };
+        addLog('SEARCH', parsed.blocking_reason, { status: 'failed', error_kind: parsed.error_kind || 'TEMPLATE_UNRESOLVABLE' });
+        break;
+      }
       if (parsed.inlineScript && scriptProbe) {
         const js = await runRuleJs(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
@@ -452,15 +438,15 @@ async function checkSourceImpl(source, opts = {}) {
       const t0 = Date.now();
       try {
         const options = parsed.options || {};
-        const body = options.body ? fillTemplate(String(options.body), { key, page: '1', 'page-1': '0' }) : undefined;
-        const resp = await httpRequest(parsed.url, {
+        const body = options.body || undefined;
+        const resp = await guardedHttpRequest(parsed.url, {
           timeoutMs: opts.timeoutMs || 10000,
           method: options.method || 'GET',
           body,
           headers: options.headers || undefined,
           signal: opts.signal,
           allowPrivate: opts.allowPrivate,
-        });
+        }, 'SEARCH');
         stage.search.latency_ms += Date.now() - t0;
         searchHtml = resp.body;
         searchBase = resp.finalUrl;
@@ -539,7 +525,7 @@ async function checkSourceImpl(source, opts = {}) {
   // ---- Discovery branch ----
   // 尊重书源自身的 enabledExplore 开关；但搜索入口被禁用（searchUrl 为空/-）时，发现入口是唯一入口，必须尝试
   const exploreDisabled = source.enabledExplore === false && !sp.disabled;
-  let eps = exploreDisabled ? [] : parseExploreUrls(source.exploreUrl);
+  let eps = exploreDisabled ? [] : parseExploreUrls(source.exploreUrl, baseUrl);
   const exploreHasScript = eps.some((x) => x.script || x.error);
   let exploreScriptFailed = false;
   if (exploreHasScript && scriptProbe) {
@@ -550,11 +536,13 @@ async function checkSourceImpl(source, opts = {}) {
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
         if (js.ok && js.value.trim()) {
           addLog('DISCOVERY', `exploreUrl 脚本实测得到 ${redactUrl(js.value.trim())}`, { status: 'passed' });
-          resolved.push(...parseExploreUrls(js.value.trim()));
+          resolved.push(...parseExploreUrls(js.value.trim(), baseUrl));
         } else {
           exploreScriptFailed = true;
           addLog('DISCOVERY', `exploreUrl 脚本实测失败: ${js.errorKind || '空结果'}`, { status: 'needs_client_test' });
         }
+      } else if (ep.error) {
+        exploreScriptFailed = true;
       } else if (ep.url) resolved.push(ep);
     }
     eps = resolved;
@@ -575,10 +563,9 @@ async function checkSourceImpl(source, opts = {}) {
     const candidates = eps.filter((x) => x.url).slice(0, 3);
     for (const ep of candidates) {
       const t0 = Date.now();
-      const rawEpUrl = fillTemplate(expandPageBrackets(String(ep.url).trim(), 1), { key: PROBE_KEYS[0], page: '1', 'page-1': '0' });
-      let epUrl = rawEpUrl;
+      let epUrl = String(ep.url).trim();
       if (scriptProbe) {
-        const inline = extractInlineJs(rawEpUrl);
+        const inline = extractInlineJs(epUrl);
         if (inline !== null) {
           const js = await runRuleJs(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
           (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
@@ -586,9 +573,9 @@ async function checkSourceImpl(source, opts = {}) {
         }
       }
       try { if (!/^https?:\/\//i.test(epUrl)) epUrl = new URL(epUrl, baseUrl).toString(); }
-      catch (_) { /* 交由 httpGet 报错 */ }
+      catch (_) { /* 交由预检/ httpGet 报错 */ }
       try {
-        const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
+        const resp = await guardedHttpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate }, 'DISCOVERY');
         stage.discovery.latency_ms += Date.now() - t0;
         discoveryHtml = resp.body;
         discoveryBase = resp.finalUrl;
@@ -647,7 +634,7 @@ async function checkSourceImpl(source, opts = {}) {
     if (!book.tocUrl && bookUrl) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
+        const resp = await guardedHttpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate }, 'INFO');
         stage.info.latency_ms = Date.now() - t0;
         detailHtml = resp.body;
         evidence.push({ phase: 'INFO', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
@@ -704,7 +691,7 @@ async function checkSourceImpl(source, opts = {}) {
     } else if (tocUrl && (source.bookSourceType === undefined || source.bookSourceType !== 3)) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
+        const resp = await guardedHttpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate }, 'TOC');
         stage.toc.latency_ms = Date.now() - t0;
         evidence.push({ phase: 'TOC', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
         const block = detectAntiCrawl(resp);
@@ -812,7 +799,7 @@ async function checkSourceImpl(source, opts = {}) {
           if (!chapterUrl) chapterUrl = tocUrl;
           const t1 = Date.now();
           try {
-            const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
+            const cr = await guardedHttpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate }, 'CONTENT');
             stage.content.latency_ms = Date.now() - t1;
             evidence.push({ phase: 'CONTENT', url: redactUrl(cr.url), status: cr.status, charset: cr.charset, bytes: cr.bytes, elapsedMs: cr.elapsedMs });
             const block = detectAntiCrawl(cr);

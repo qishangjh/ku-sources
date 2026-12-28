@@ -317,13 +317,8 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
   return { value: '', hits: 0, needsJs: false, jsCode: null, error: lastErr };
 }
 
-function fillTemplate(expr, vars = {}) {
-  let s = String(expr || '');
-  for (const [k, v] of Object.entries(vars)) {
-    s = s.replace(new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'g'), String(v));
-  }
-  return s;
-}
+// 模板替换统一由 templateParser 提供（与 Python 权威引擎对齐），避免两套语义漂移
+const { fillTemplate } = require('./templateParser');
 
 module.exports = {
   cheerio, evaluateRule, selectElements, loadDoc, isScriptRule, extractJs, extractInlineJs, fillTemplate,
