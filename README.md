@@ -217,10 +217,17 @@ python3 scripts/validate_json.py --input <书源.json> --expected-type -1 --allo
 python3 scripts/client_evidence.py record --source <单条书源.json> --result pass --notes "客户端实测通过"
 python3 scripts/client_evidence.py apply --report <report.json> --out <derived.json> --confirm
 
-# 离线回归测试
+# 离线回归测试（须在 world-traversable 路径运行，见下方环境说明）
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（100 项）
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（149 项）
+python3 scripts/scan_credentials.py --json                                            # 统一凭据形态门禁，命中退出码 1
 ```
+
+### 运行环境与检测门禁（ENV-01）
+
+- **依赖**：Node.js ≥22（内置 `node:test`），`npm run setup` 安装唯一第三方依赖 `cheerio`；Python 3.11（仅标准库 `unittest`）；JDK 17+ / Maven 3.8+ 仅在需要运行 `poc/rules-engine/build-jvm.sh` 双引擎对照时安装。
+- **路径可遍历要求**：独立低权限 JS 沙箱以 `nobody` 降权运行，要求源码所在路径对低权限用户可遍历。请在 `/workspace` 等 world-traversable 路径克隆与测试；若置于 `/root` 为 `drwx------` 的私有深层目录，会出现约 36 项 `JS_SANDBOX_ISOLATION_ERROR` **环境误报**（非代码回归）。
+- **现行门禁基线**：`npm test` **149/149**、Python `unittest discover` **42/42**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
 
 ## 目录结构（工具主线）
 
@@ -285,13 +292,13 @@ reports/               项目实测日志与清单
 | `sources/books.json` | 246 | 常规小说（推荐首次导入） |
 | `sources/manga.json` | 67 | 漫画源 |
 | `sources/all.json` | 394 | 总集（含成人向与工具） |
-| `sources/verified.json` / `not-passed.json` | 154 / 644 | 全量 798 条去重源池的「已校验 / 未通过」拆分，逐条诊断见 `reports/verified-split/summary.md` |
+| `sources/verified.json` / `not-passed.json` | 223 / 575 | 全量 **656** 条规范化去重源池的「已校验通过 / 未通过复核」拆分（权威报告 `reports/670-validation-report.json`：`ENABLE 223 / REVIEW 269 / QUARANTINE 164`，`INTERNAL_ERROR 0`），逐条诊断见 `reports/verified-split/summary.md`；主导入三文件仍为旧可行版口径 394/246/67，详见 `docs/MASTER-TASK-BOOK.md` §2.2 |
 
 库维护脚本：`scripts/split_verified.py`（重新拆分）、`scripts/build_kuyue_sources.py`（酷阅口径候选与字段级 diff，默认 dry-run）。完整进度、口径与待办见 [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md)。
 
 ## 免责声明
 
 1. 仅收录公开网络流传的第三方书源规则与排查记录，不 hosting、不分发、不代言任何作品内容，也不保证第三方站点的合法性或版权状态。
-2. 不包含任何个人账户凭据、密码、GitHub PAT 或 API Token；请勿在调试时填入 Cookie/登录信息并提交到公开仓库。
+2. 不包含任何个人账户凭据、密码、GitHub PAT 或 API Token；请勿在调试时填入 Cookie/登录信息并提交到公开仓库。**已知待处置**：`sources/excluded-389.json` 第 66 条「云图有声」的 `authorization` 头残留 1 处已过期的第三方会话凭据形态字符串（该源已剔除、不进入请求路径，已按 P0 上报并获「仅提交扫描门禁」决策，待用户书面授权脱敏）；由 `scripts/scan_credentials.py` 持续监测。
 3. 成人向站点规则仅作技术存档，不面向未成年人，请勿在受限环境或面向公众的场景分发。
 4. 按「现状」提供，不提供在线可用性承诺或技术支持保证；站点随时可能改版、失效或变更访问策略。

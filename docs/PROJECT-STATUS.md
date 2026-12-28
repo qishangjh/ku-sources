@@ -15,19 +15,19 @@
 | 3. 分级剔除清单 | 15 条结构失效 / 27 条重复 / 266 条状态禁用 / 81 条分类剔除，独立存档 | ✅ | `excluded-389.json` + 索引/报告 |
 | 4. 校验体系重设计 | S0–S5 分层、8 verdict、3 态、11 行判定矩阵、「超时≠失效、软失败绝不自动禁用」 | ✅ | 详见 `docs/validation-design.md` |
 | 5. 自包含在线引擎 | Python `scripts/validate_sources.py` + `validation/` 包，Gson 2.11.0 LENIENT、礼貌限频、TTL 缓存、策略指纹 | ✅ | 单根域 1 并发 ≥1000ms；QA 106/106 |
-| 6. 670 全量在线探测 | 656 条真实探测（176 秒），含番茄小说专项 | ✅ | ENABLE 154 / REVIEW 399 / QUARANTINE 103 |
+| 6. 670 全量在线探测 | 656 条真实探测（176 秒），含番茄小说专项 | ✅ | **历史快照**（PR #6 重跑前）：ENABLE 154 / REVIEW 399 / QUARANTINE 103；现行权威口径见 §4.2 与 `reports/670-validation-report.json`（223 / 269 / 164） |
 | 7. 仓库漫画源补测 | `manga.json` 67 条全部探测（13 秒），含 31 条仓库独有源 | ✅ | ENABLE 26 / REVIEW 24 / QUARANTINE 17 |
 | 8. 酷阅口径对齐 | 逐行参考 `qishangjh/CalibreMD3`（酷阅）`BookSourceCheckRepository.kt` 等 8 个文件，实现双分支 × 详情/目录/正文五列矩阵、10 组酷阅分组 | ✅ | 五列重测 326 秒；QA 107/107 + 9/9 |
 | 9. 单条 MVP（Node.js） | `tools/mvp/`：网页提取草稿 → 单条书源校验 → 逐环节日志 → 可复制 AI prompt；cheerio + `node:vm` 沙箱 | ✅ | 晋江 `https://m.jjwxc.net/free` 实测：搜索/详情/目录/正文四端全通，发现 `@js:` 待客户端实测 |
 | 10. Web 工具原型 | `/workspace/studio`（未入库，Vite+React+TS+FastAPI）：5 页向导、Agent 求助引导、diff 写回 | 🟡 本地已完成 | 不在本仓库，仅保留 MVP 核心与文档 |
 | 11. 单条 MVP Web 界面（P0-1） | `tools/web/`：3 步向导接入 MVP 提取→校验→日志→prompt，内置客户端证据登记；零额外依赖、仅 127.0.0.1 | ✅ | 本地 mock 端到端 1/1 通过 |
 | 12. 客户端实测证据闭环（P0-2） | `scripts/client_evidence.py` + `data/client-verifications.json`：绑定 `identity_key+rules_hash`，脱敏 fail-closed，`--confirm` 人工确认升级与追加审计 | ✅ | 离线 QA 6/6；软失败绝不自动禁用 |
-| 13. 酷阅口径可行版候选与写回（P0-3） | `scripts/build_kuyue_sources.py`：按三态生成 all/books/manga 候选、字段级 diff、备份写回与 `--rollback`；默认 dry-run | ✅ | 候选 154 / 119 / 13 条；主导入文件未改写 |
+| 13. 酷阅口径可行版候选与写回（P0-3） | `scripts/build_kuyue_sources.py`：按三态生成 all/books/manga 候选、字段级 diff、备份写回与 `--rollback`；默认 dry-run | ✅ | **历史快照**（PR #6 前）：候选 154 / 119 / 13 条；现行候选 223 / 162 / 14，`writeback_performed=false`，主导入文件未改写 |
 | 14. 网页提取增强与规则修复（P1-4） | POST 多字段/隐藏字段、分页 `{{page}}`、JSON API 草稿、编码与候选选择器；修复 `rules.js` cheerio 1.x 集合判定与 `id.` 前缀偏移 | ✅ | 离线 QA 6/6；JSON 草稿按 REVIEW 处理 |
 | 15. 契约校验回归修复（P1-6） | `validate_json.py` 修复 `--expected-type -1`，新增 `--allow-root-collisions` 对齐 `identity_key` 口径 | ✅ | 主文件与候选集 6/6 全部通过 |
 | 16. 站点提取模板库首条（P2 预演） | `tools/mvp/src/templates.js`：晋江手机版实测模板，命中后从 URL 抓取即四端全通；`--template off` 可回退通用提取 | ✅ | 晋江 CLI + Web 全流程实测通过 |
 | 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
-| 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（223）与 `sources/not-passed.json`（575）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
+| 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：按 `identity_key` 去重，产出 `sources/verified.json`（223）与 `sources/not-passed.json`（575）+ 逐条诊断索引 | ✅ | 现行全量规范化去重源池 **656** 条（早期「798 条」为去重前旧口径）；契约校验与离线 QA 通过 |
 | 19. 工具专用本地源库 | `tools/db/`（Node 内置 SQLite，默认只存不导出）：抓取入库、多选导出、校验全部、校验三天内未校验成功、导出已校验成功；成功自动记录当前时间点、规则变更失效 | ✅ | Web/CLI 晋江实测与离线 QA 通过 |
 | 20. 安全 P0 加固（SSRF / 响应体流控 / JS 沙箱） | 统一 `urlGuard`（协议白名单、IPv4/IPv6 私网与元数据拒绝、DNS 预解析锁定防 Rebinding、逐跳重定向校验、跨源剥离凭据）、`fetch` 2MB 流式上限（压缩前后/不信任 Content-Length）、独立低权限 JS 沙箱进程（nobody 降权、最小 env、权限模型 + `--disallow-code-generation-from-strings` 阻断宿主构造器逃逸）；经 PR #1 合并入 `main` | ✅ | 安全回归 19 项；全量 80→100 项通过；报告见 `docs/security/P0-SECURITY-AUDIT.md` |
 | 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ 已通过 PR #2 合并入 `main` | 新增 DB 15 项 + Web 5 项；全量基线 100/100（MVP 53 + DB 32 + Web 15），升级后 141/141，第二轮对齐后 149/149；见 `docs/backend/BACKEND-UPGRADE.md` |
@@ -41,7 +41,7 @@
 | `sources/manga.json` | 67 | **漫画源**：`bookSourceType=2`，原实测 44 + 清洗包 35 去重合并 |
 | `sources/full-670-normalized.json` | 656 | 最初 670 条清洗/去重/分类后的全量（含禁用源，供复核与再处理） |
 | `sources/excluded-389.json` | 389 | 被清洗/剔除的分级集合（L0 结构失效 15 / L1 重复 27 / L2 状态禁用 266 / L3 分类剔除 81），每条带 `_excludeLevel`/`_excludeReason` |
-| `sources/verified.json` | 223 | **已校验通过**：全量源池 798 条中权威 `disposition == ENABLE`，可直接导入 |
+| `sources/verified.json` | 223 | **已校验通过**：全量 656 条规范化去重源池中权威 `disposition == ENABLE`，可直接导入 |
 | `sources/not-passed.json` | 575 | **未通过自动校验**：REVIEW 269 / QUARANTINE 164 / UNVALIDATED 142，复核清单（非失效删除清单），逐条诊断见 `reports/verified-split/index.json` |
 
 > 三个主导入文件（`all/books/manga.json`）保持原样，不影响既有 KUreader 网络导入直链。扩展集合位于 `sources/` 但**不建议整批导入漫画阅读器**（混合类型）。
@@ -56,13 +56,15 @@
 ### 4.2 实测记录（真实时间）
 | 记录 | 时间 | 结果 |
 |---|---|---|
-| 670 全量探测 | 176 秒（17:18:55→17:21:51） | 656 条覆盖，ENABLE 154 / REVIEW 399 / QUARANTINE 103 |
+| 670 全量探测（PR #6 前历史快照） | 176 秒（17:18:55→17:21:51） | 656 条覆盖，ENABLE 154 / REVIEW 399 / QUARANTINE 103；**现行权威口径**：223 / 269 / 164（见 §4.3） |
 | 漫画源补测 | 13 秒（17:35:09→17:35:22） | 67 条覆盖，ENABLE 26 / REVIEW 24 / QUARANTINE 17 |
 | 酷阅五列重测 | 326 秒（18:25:56→18:31:22） | 656 批四端全通 5 条、67 批 5 条；ENABLE 131 / 25 |
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
 | 晋江从网页抓取全流程复测 | 3.6 秒（20:54 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=true`，发现页 `@js:` 在沙箱内求值并命中「桥头楼上」，搜索/发现/详情/目录/正文五列全通、正文 2753 字、`valid / ENABLE`、沙箱事件 0 |
 
-离线回归：Python `unittest discover` **34/34**（PR #6 后）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **149/149**（`tools/mvp` 102 + `tools/db` 32 + `tools/web` 15），其中安全回归 19 项、后端升级新增 DB 15 项（迁移/备份 5 + 事务并发 4 + 任务 6）与 Web API 5 项（含运行中幂等重放与恢复失败降级）；根 `npm test` 可一键离线复跑。
+离线回归：Python `unittest discover` **34/34**（该阶段快照；PR #8 新增凭据形态扫描器后现行为 **42/42**）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **149/149**（`tools/mvp` 102 + `tools/db` 32 + `tools/web` 15），其中安全回归 19 项、后端升级新增 DB 15 项（迁移/备份 5 + 事务并发 4 + 任务 6）与 Web API 5 项（含运行中幂等重放与恢复失败降级）；根 `npm test` 可一键离线复跑。
+
+> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 682 条 / 422 成功。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
@@ -126,7 +128,7 @@
 
 ## 2026-12-28 · Node 规则引擎模板解析对齐（第二轮，TASK-2026-12-28-03）
 
-- 分支：`node-template-parsing-alignment`（基线 `main@46b2f3d`，PR 保持 open 等待验收与授权合并）；语义基准 `HapeLee/legado-with-MD3@0fa3bcb`。
+- 分支：`node-template-parsing-alignment`（基线 `main@46b2f3d`，**已合并入 `main@8e6fb4c`**；该阶段记录中的「PR 保持 open」为当时快照，现已过时）；语义基准 `HapeLee/legado-with-MD3@0fa3bcb`。
 - 修复：新增 `tools/mvp/src/templateParser.js` 统一 `searchUrl`/`exploreUrl` 模板解析；`rules.js` 的 `fillTemplate` 委托该模块；`check.js` 全分支经 `guardedHttpRequest`/`guardedHttpGet` 请求前预检。非法选项块不再静默回退 GET，改为 `TEMPLATE_UNRESOLVABLE`；支持 `<{{page}}>`/`<1>` 归一化、`encodeURIComponent(key)`、`{{(page-1)*22}}` 等 page 算术；`parseExploreUrls` 三种格式统一走 `resolveItem`。
 - 真实语料对照（656 条，`fillTemplate(expandPageBrackets(...))` 口径）：可请求脏搜索 URL 21→**0**、脏发现 URL 53→**0**、受影响书源 38→**0**；结构化阻断 51 条；新增 8 项对齐测试（含 656 条静态扫描、12 条真实样本、fetch 打桩断言生产路径不传脏 URL）。
 - 测试：Node `npm test` **149/149 通过**（MVP 102 + DB 32 + Web 15）；Python `unittest discover` **34/34**；POC 对照 **12/12**；敏感信息扫描干净。
