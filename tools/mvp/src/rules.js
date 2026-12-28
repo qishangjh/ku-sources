@@ -164,9 +164,43 @@ function applyOp($, cur, op) {
   return next;
 }
 
+/** Legado `text.关键词`：按包含文本定位最小元素（常用于 text.章节目录@href 等目录入口）。 */
+function selectByText($, root, keyword) {
+  const kw = String(keyword || '').trim();
+  if (!kw) return $();
+  const scope = root && typeof root.find === 'function' ? root : $.root();
+  const matched = scope.find('*').toArray().filter((el) => String($(el).text() || '').includes(kw));
+  const minimal = matched.filter((el) => !$(el).find('*').toArray().some((child) => String($(child).text() || '').includes(kw)));
+  return $(minimal.length ? minimal : matched);
+}
+
 function applyChain($, root, chainExpr) {
   const tokens = chainExpr.split('@').map((s) => s.trim()).filter(Boolean);
   if (!tokens.length) return root;
+  const textMatch = tokens[0].match(/^text\.([\s\S]+)$/i);
+  if (textMatch) {
+    let cur = selectByText($, root, textMatch[1]);
+    const nextOp = (tokens[1] || '').trim().toLowerCase();
+    if (/^(href|src|data-[a-z0-9_-]+|content|value|title|alt)$/.test(nextOp)) {
+      // 属性读取时允许从文本节点上溯到最近的承载属性元素（如 <span>章节目录</span> 在 <a href> 内）
+      cur = $(cur.toArray().map((el) => {
+        const $el = $(el);
+        if ($el.attr(nextOp) !== undefined) return el;
+        return $el.closest(`[${nextOp}]`).get(0) || $el.find(`[${nextOp}]`).get(0) || el;
+      }));
+    }
+    for (const op of tokens.slice(1)) cur = applyOp($, cur, op);
+    return cur;
+  }
+  // Legado 简写：chapterUrl="href" / chapterName="text" 等裸属性直接作用于当前元素
+  if (/^(text|textNodes|href|src|html|outerHtml|all)$/i.test(tokens[0]) && tokens.length === 1) {
+    let target = root;
+    if (target && typeof target.get === 'function' && target.get(0) && target.get(0).type === 'root') {
+      const firstTag = target.find('*').first();
+      if (firstTag.length) target = firstTag;
+    }
+    return applyOp($, target, tokens[0]);
+  }
   let cur = root;
   // first token is a CSS selector (with optional index / !n)
   const p = parseStep(tokens[0]);
@@ -217,8 +251,11 @@ function selectElements(expr, html, baseUrl, opts = {}) {
   for (const part of splitTop(stripReplace(raw), '||')) {
     if (!part) continue;
     if (isScriptRule(part)) return { $, elements: null, needsJs: true, jsCode: extractJs(part), hits: 0 };
-    const clean = part.replace(/^@css:/i, '').trim();
-    let selection = applyChain($, opts.root || $.root(), clean);
+    // Legado 允许「声明式规则\n<js>脚本</js>」连写；解析选择器时只取声明式前缀
+    const clean = part.replace(/^@css:/i, '').split(/<js>|@js:/i)[0].trim();
+    if (!clean) continue;
+    let selection;
+    try { selection = applyChain($, opts.root || $.root(), clean); } catch (_) { continue; }
     if (typeof selection === 'string') selection = null;
     if (selection && selection.length) {
       return { $, elements: selection, needsJs: false, jsCode: null, hits: selection.length };
@@ -253,7 +290,7 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
         const prior = idx >= 0 ? sub.slice(0, idx).trim() : '';
         return { value: '', hits: 0, needsJs: true, jsCode: inlineJs, jsPrefix: prior, error: null };
       }
-      const clean = sub.replace(/^@css:/i, '').trim();
+      const clean = sub.replace(/^@css:/i, '').split(/<js>|@js:/i)[0].trim();
       if (!clean) { ok = false; break; }
       try {
         const selection = applyChain($, root, clean);
@@ -280,6 +317,6 @@ function fillTemplate(expr, vars = {}) {
 }
 
 module.exports = {
-  cheerio, evaluateRule, selectElements, loadDoc, isScriptRule, extractJs, fillTemplate,
+  cheerio, evaluateRule, selectElements, loadDoc, isScriptRule, extractJs, extractInlineJs, fillTemplate,
   splitTop, applyReplace, stripReplace,
 };

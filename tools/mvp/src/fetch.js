@@ -25,7 +25,7 @@ function decodeBuffer(buf, charsetHint) {
   return { text: new TextDecoder('utf-8').decode(buf), charset: 'utf-8' };
 }
 
-async function httpGet(url, opts = {}) {
+async function httpRequest(url, opts = {}) {
   const timeoutMs = opts.timeoutMs || 10000;
   const started = Date.now();
   const u = new URL(url);
@@ -47,11 +47,20 @@ async function httpGet(url, opts = {}) {
       if (opts.signal.aborted) ac.abort();
       else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
+    const method = String(opts.method || 'GET').toUpperCase();
+    const headers = {
+      'User-Agent': UA,
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      ...(method === 'POST' && opts.body && !Object.keys(opts.headers || {}).some((k) => k.toLowerCase() === 'content-type')
+        ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+      ...(opts.headers || {}),
+    };
     let resp;
     try {
       resp = await fetch(url, {
-        method: 'GET',
-        headers: { 'User-Agent': UA, 'Accept-Language': 'zh-CN,zh;q=0.9', ...(opts.headers || {}) },
+        method,
+        headers,
+        body: method === 'GET' || method === 'HEAD' ? undefined : opts.body,
         redirect: 'follow',
         signal: ac.signal,
       });
@@ -65,10 +74,14 @@ async function httpGet(url, opts = {}) {
     hostLocks.set('__last__' + host, Date.now());
     return {
       ok: resp.ok, status: resp.status, url: resp.url, finalUrl: resp.url,
-      contentType: ct, charset, body: text, bytes: buf.length,
+      method, contentType: ct, charset, body: text, bytes: buf.length,
       elapsedMs: Date.now() - started, truncated,
     };
   } finally { release(); }
 }
 
-module.exports = { httpGet, decodeBuffer, MIN_HOST_INTERVAL_MS };
+function httpGet(url, opts = {}) {
+  return httpRequest(url, { ...opts, method: 'GET' });
+}
+
+module.exports = { httpGet, httpRequest, decodeBuffer, MIN_HOST_INTERVAL_MS };

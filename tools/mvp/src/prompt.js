@@ -16,7 +16,8 @@ function redactDeep(value, key = '') {
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') {
     let s = value;
-    for (const p of SECRET_PATTERNS) s = s.replace(p, '[REDACTED]');
+    // 同一规则字符串里可能出现多次站点 token= 模板，必须全局替换，否则残留会触发 fail-closed 断言
+    for (const p of SECRET_PATTERNS) s = s.replace(new RegExp(p.source, p.flags.includes('g') ? p.flags : p.flags + 'g'), '[REDACTED]');
     return s;
   }
   if (typeof value !== 'object') return value;
@@ -27,8 +28,11 @@ function redactDeep(value, key = '') {
   return out;
 }
 
-function assertNoPlaintextSecrets(text) {
-  for (const p of SECRET_PATTERNS) {
+function assertNoPlaintextSecrets(text, { allowRuleTokens = false } = {}) {
+  // 本机源库保真读取时，规则内可能含站点公开 API 的 token= 模板代码（非用户凭据）；
+  // 仅放宽第 5 条宽泛模式，真实凭据（PAT / ghp_ / Bearer / JWT）仍一律 fail-closed 阻断。
+  const patterns = allowRuleTokens ? SECRET_PATTERNS.slice(0, 4) : SECRET_PATTERNS;
+  for (const p of patterns) {
     if (p.test(text)) throw new Error('脱敏断言失败：检测到明文凭据，已阻断输出');
   }
   return true;

@@ -34,9 +34,9 @@ let activeValidateAbort = null;
 let validateProgress = null; // 批量校验实时进度（供 GET /api/library/validate/status 轮询）
 let evidenceBusy = false;
 
-function sendJson(res, code, data) {
+function sendJson(res, code, data, { allowRuleTokens = false } = {}) {
   const body = JSON.stringify(data);
-  try { assertNoPlaintextSecrets(body); } catch (e) {
+  try { assertNoPlaintextSecrets(body, { allowRuleTokens }); } catch (e) {
     res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ code: 500, message: e.message }));
     return;
@@ -89,6 +89,7 @@ const ERROR_KIND_LABELS = {
   CONTRACT_INVALID: '结构失效', CSS_TOKEN_MISS: '规则未命中', JS_RUNTIME_REQUIRED: '需客户端实测',
   JS_SANDBOX_NETWORK_BLOCKED: '脚本联网被拦截', READ_TIMEOUT: '读取超时', UNREACHABLE: '无法连接',
   PARTIAL_CHAIN: '部分链路失败', CONTENT_EMPTY: '正文为空', TOC_EMPTY: '目录为空',
+  EMPTY_SEARCH_RESULT: '搜索词无匹配结果',
 };
 const VERDICT_LABELS = {
   valid: '通过', invalid: '结构无效', rule_mismatch: '规则失配', timeout: '超时',
@@ -163,18 +164,18 @@ function ruleSummary(source) {
   };
 }
 
-async function validateLibraryRow(store, row, timeoutMs, signal = null) {
+async function validateLibraryRow(store, row, timeoutMs, signal = null, preserveSuccess = true, scriptProbe = false) {
   const s0 = validateS0(row.source);
   const result = s0.length
     ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
         stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [],
         log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
         evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-    : await checkSource(row.source, { timeoutMs, signal });
+    : await checkSource(row.source, { timeoutMs, signal, scriptProbe });
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
-  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd, failGroup: failGroupLabel(result) }));
+  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd, failGroup: failGroupLabel(result), preserveSuccess }));
 }
 
 async function handle(req, res, store) {
@@ -195,7 +196,8 @@ async function handle(req, res, store) {
     const m = pathname.match(/^\/api\/library\/(\d+)$/);
     if (m) {
       const item = store.get(Number(m[1]));
-      return item ? sendJson(res, 200, { code: 0, item }) : sendJson(res, 404, { code: 404, message: '记录不存在' });
+      // 本机源库单条读取需保真返回规则字段（可能含站点公开 API 的 token= 模板代码）
+      return item ? sendJson(res, 200, { code: 0, item }, { allowRuleTokens: true }) : sendJson(res, 404, { code: 404, message: '记录不存在' });
     }
     if (pathname.startsWith('/') && !pathname.includes('..')) return serveStatic(res, pathname.slice(1));
     return sendJson(res, 404, { code: 404, message: 'Not found' });
@@ -246,7 +248,10 @@ async function handle(req, res, store) {
               stage_matrix: {}, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [],
               sandbox_events: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
               evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-          : await checkSource(source, { timeoutMs: Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000)) });
+          : await checkSource(source, {
+              timeoutMs: Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000)),
+              scriptProbe: body.scriptProbe === true,
+            });
         result.source_url = source.source_url || source.bookSourceUrl;
         const notes = Array.isArray(body.extractNotes) ? body.extractNotes : [];
         const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' ? 'rules_only' : 'full', goal: String(body.goal || '') });
@@ -348,11 +353,12 @@ async function handle(req, res, store) {
       try {
         const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
         const workers = progress.workers;
+        const scriptProbe = body.scriptProbe === true;
         const results = await mapWithConcurrency(rows, workers, async (row) => {
           if (signal.aborted) return null;
           progress.active.push(row.name);
           try {
-            const r = await validateLibraryRow(store, row, timeoutMs, signal);
+            const r = await validateLibraryRow(store, row, timeoutMs, signal, true, scriptProbe);
             const ok = r.disposition === 'ENABLE' && r.verdict === 'valid';
             markDone(row, ok, { error_label: ok ? null : (r.error_label || r.verdict || null), brief: r });
             return r;
@@ -498,7 +504,7 @@ async function handle(req, res, store) {
           let library = briefItem(row);
           let validated = false;
           if (doValidate && !signal.aborted) {
-            library = await validateLibraryRow(store, row, timeoutMs, signal);
+            library = await validateLibraryRow(store, row, timeoutMs, signal, rep.baseline_protected);
             validated = true;
           }
           const fresh = store.get(rep.item.id);
@@ -507,6 +513,7 @@ async function handle(req, res, store) {
             replaced_ids: rep.replaced_ids,
             deleted_ids: rep.deleted_ids,
             kept_id: rep.kept_id,
+            baseline_protected: rep.baseline_protected,
             validated,
             item: library,
             library: briefItem(fresh),
@@ -526,8 +533,15 @@ async function handle(req, res, store) {
     }
 
     if (pathname === '/api/library/delete') {
-      const deleted = store.delete(body.ids || []);
-      return sendJson(res, 200, { code: 0, deleted, stats: store.stats() });
+      const ids = (body.ids || []).map(Number).filter(Number.isInteger);
+      // 已确定成功的书源不得被删除（与校验/合并保护口径一致）
+      const protectedIds = ids.filter((id) => {
+        const row = store.get(id);
+        return row && row.last_validated_at_ms !== null && row.last_validated_at_ms !== undefined;
+      });
+      const deletable = ids.filter((id) => !protectedIds.includes(id));
+      const deleted = store.delete(deletable);
+      return sendJson(res, 200, { code: 0, deleted, protected_ids: protectedIds, stats: store.stats() });
     }
 
     return sendJson(res, 404, { code: 404, message: 'Not found' });

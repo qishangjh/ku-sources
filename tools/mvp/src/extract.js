@@ -10,10 +10,14 @@ const { httpGet } = require('./fetch');
 const { redactUrl } = require('./check');
 const { matchTemplate } = require('./templates');
 
-const KW_FIELD_RE = /(search|key|word|kw|q|keyword|query|sousuo|搜索|关键词)/i;
+const KW_EXCLUDE_RE = /(?:pass|pwd|secret|token|auth|email|phone|login|user|verify|captcha)/i;
+const KW_FIELD_RE = /(?:^|[_\-])(search|searchkey|keyword|key|words?|kw|q|s|query|sousuo)(?:$|[_\-])|搜索|关键词/i;
+const STATIC_RES_RE = /\.(js|mjs|css|jsonp|webp|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|zip|rar)(?:\?|$)/i;
 const PAGINATION_RE = /([?&])(page|p|pg|nowpage|currentpage)=(\d+)(?:&|$)/i;
 const PAGINATION_PATH_RE = /\/(page|p)\/(\d+)(?:\/|$)/i;
 const JSON_API_RE = /["'`]([^"'`\s]*(?:api|search|query|book|sou)[^"'`\s]*)["'`]/i;
+const EXPLORE_LINK_RE = /分类|榜单|排行|最新|全部|玄幻|都市|言情|科幻|仙侠|历史|军事|游戏|漫画|fanlei|fenlei|category|sort|rank|top|list|booklist|hot/i;
+const EXPLORE_EXCLUDE_RE = /javascript:|^\s*#|login|register|user|search|about|help|vip|pay|cart|download/i;
 
 function detectCharset($, resp = {}) {
   const fromResp = resp.charset || '';
@@ -38,9 +42,11 @@ function detectSearchForm($, baseUrl, charset, notes) {
     if (searchUrl) return;
     const $f = $(form);
     const inputs = $f.find('input').toArray();
-    const kw = inputs.find((i) => KW_FIELD_RE.test(
-      [i.attribs.name, i.attribs.id, i.attribs.placeholder, i.attribs.type].filter(Boolean).join(' ')
-    ));
+    const kw = inputs.find((i) => {
+      const meta = [i.attribs.name, i.attribs.id, i.attribs.placeholder].filter(Boolean).join(' ');
+      if (KW_EXCLUDE_RE.test(meta)) return false;
+      return KW_FIELD_RE.test(meta) || String(i.attribs.type || '').toLowerCase() === 'search';
+    });
     if (!kw) return;
     const action = ($f.attr('action') || baseUrl).trim();
     let abs;
@@ -148,7 +154,10 @@ function detectJsonApi($, baseUrl, searchUrl, notes) {
       const arr = Array.isArray(doc) ? doc
         : (Array.isArray(doc.items) ? doc.items : Array.isArray(doc.data) ? doc.data
           : Array.isArray(doc.books) ? doc.books : Array.isArray(doc.list) ? doc.list : null);
-      if (arr && arr.length && typeof arr[0] === 'object') embedded = { doc, arr };
+      // 仅当内联数组确实像书单（含书名键与链接/ID 键）时才当 JSON 书单处理；
+      // 否则 Nuxt/SSR 页面里的任意状态数组会把 HTML 书单页误判成 JSON 接口，跳过 CSS 提取。
+      const first = arr && arr.length >= 2 ? arr.find((x) => x && typeof x === 'object' && !Array.isArray(x)) : null;
+      if (first && jsonPathForObject(first).name && jsonPathForObject(first).bookUrl) embedded = { doc, arr };
     } catch (_) { /* ignore invalid json blocks */ }
   });
   if (embedded) {
@@ -169,12 +178,22 @@ function detectJsonApi($, baseUrl, searchUrl, notes) {
       jsonApi: true,
     };
   }
-  // 2) 脚本中的 fetch / XHR API 端点（仅接受静态完整字符串，忽略动态拼接）
+  // 2) 脚本中的 fetch / XHR API 端点（仅接受静态完整字符串，忽略动态拼接与静态资源/CDN 文件）
   const scripts = $('script').toArray().map((el) => $(el).html() || '').join('\n');
-  const endpoint = (scripts.match(/fetch\(\s*["'`]([^"'`+${}]+)["'`]/i)
-    || scripts.match(/url\s*[:=]\s*["'`]([^"'`+${}]+)["'`]/i)
-    || scripts.match(JSON_API_RE) || [])[1] || '';
-  if (endpoint && /(api|search|query|sou)/i.test(endpoint) && !/[?&].*=\s*$/.test(endpoint)) {
+  const candidates = [
+    ...scripts.matchAll(/fetch\(\s*["'`]([^"'`+${}]+)["'`]/gi),
+    ...scripts.matchAll(/url\s*[:=]\s*["'`]([^"'`+${}]+)["'`]/gi),
+    ...scripts.matchAll(/["'`]([^"'`\s]*(?:api|search|query|book|sou)[^"'`\s]*)["'`]/gi),
+  ].map((m) => String(m[1] || '').trim())
+    .map((u) => String(u || '').trim().replace(/\{\{?(?:key|keyword|page|search_term_string)\}?\}/g, '{{key}}'))
+    .filter((u) => u && u.length <= 180
+      && !STATIC_RES_RE.test(u) && !/(\.html?|\/admin\/|captcha|login|\.searchstart)/i.test(u)
+      && /(api|search|query|sou)/i.test(u) && !/[?&].*=\s*$/.test(u)
+      // 排除 JS 拼接表达式 / HTML 片段（含 + ; ( ) { } < > 等），只保留静态 URL 形态
+      && /(?:^https?:\/\/|^\/)/i.test(u) && !/[+;{}()<>\s\\]/.test(u));
+  const endpoint = (candidates.find((u) => /(?:\/api\/|\/search|\/query|\/sou|api=|search=|q=)/i.test(u)) || candidates[0] || '')
+    .replace(/\{search_term_string\}/g, '{{key}}');
+  if (endpoint) {
     let abs;
     try { abs = new URL(endpoint, baseUrl).toString(); } catch (_) { return null; }
     const keyField = /(?:q|keyword|key|word|search)=/.exec(abs)?.[0] || 'q=';
@@ -221,25 +240,79 @@ function scoreSelector($, candidates, keywords) {
 }
 
 function detectListStructure($, notes) {
+  const generic = (sel) => ({ sel, bookList: `@css:${sel}:lt(10)`, name: 'tag.a@text', bookUrl: 'tag.a@href', label: sel });
   const candidates = [
-    { sel: 'div.book-list li', bookList: '@css:div.book-list li:lt(10)', name: 'tag.a@text', bookUrl: 'tag.a@href', label: 'div.book-list li' },
-    { sel: 'ul.book-list li', bookList: '@css:ul.book-list li:lt(10)', name: 'tag.a@text', bookUrl: 'tag.a@href', label: 'ul.book-list li' },
+    generic('div.book-list li'),
+    generic('ul.book-list li'),
+    generic('li.book-list'),
+    generic('.search-result li'),
+    generic('.result-list li'),
+    generic('div.book-item'),
+    generic('div.result-item'),
+    generic('div.list-item'),
+    generic('div.item'),
+    generic('.book-li'),
+    generic('.tt'),
+    generic('.tjimg'),
+    generic('.piclist-img'),
     { sel: 'tbody tr', bookList: '@css:tbody tr:lt(10)', name: 'tag.td.1@a@text||tag.a@text', bookUrl: 'tag.a@href', label: 'tbody tr' },
-    { sel: 'ul li', bookList: '@css:ul li:lt(10)', name: 'tag.a@text', bookUrl: 'tag.a@href', label: 'ul li' },
-    { sel: 'div.list-item', bookList: '@css:div.list-item:lt(10)', name: 'tag.a@text', bookUrl: 'tag.a@href', label: 'div.list-item' },
+    generic('article'),
+    generic('dl'),
+    generic('ul li'),
   ];
+  let best = null;
+  let bestScore = -1;
   for (const c of candidates) {
-    const $items = $(c.sel);
-    if ($items.length >= 3) {
-      const withLink = $items.filter((_, el) => $(el).find('a[href]').length > 0).length;
-      if (withLink >= 2) {
-        notes.push(`检测到列表结构 ${c.label}（${withLink}/${$items.length} 项含链接）`);
-        return c;
-      }
-    }
+    // 排除导航/页头/页脚里的菜单链接，避免把站点导航误当书单
+    const $items = $(c.sel).filter((_, el) => !$(el).closest('nav,header,footer').length);
+    if ($items.length < 3) continue;
+    const withLink = $items.filter((_, el) => $(el).find('a[href]').length > 0).length;
+    if (withLink < 2) continue;
+    const texts = $items.slice(0, 10).map((_, el) => $(el).find('a[href]').first().text().trim()).get();
+    const avgLen = texts.reduce((s, t) => s + t.length, 0) / Math.max(1, texts.length);
+    const semantic = /book|result|search|list|item|novel|article/i.test(c.sel) ? 8 : 0;
+    const score = Math.min(withLink, 10) * 2 + Math.min(avgLen, 20) + semantic - (c.sel === 'ul li' ? 4 : 0);
+    if (score > bestScore) { bestScore = score; best = { c, withLink, total: $items.length }; }
+  }
+  if (best) {
+    notes.push(`检测到列表结构 ${best.c.label}（${best.withLink}/${best.total} 项含链接）`);
+    return best.c;
   }
   notes.push('未能自动识别列表结构，ruleSearch.bookList 为待编辑占位');
   return null;
+}
+
+/** 从导航/分类链接生成发现入口草稿（标题::URL 多行格式），识别页码时补 {{page}}。 */
+function detectExplore($, baseUrl, notes) {
+  const origin = (() => { try { return new URL(baseUrl).origin; } catch (_) { return ''; } })();
+  const seen = new Set();
+  const entries = [];
+  $('a[href]').each((_, el) => {
+    if (entries.length >= 6) return;
+    const href = ($(el).attr('href') || '').trim();
+    const text = ($(el).text() || '').trim().replace(/\s+/g, ' ').slice(0, 20);
+    if (!href || EXPLORE_EXCLUDE_RE.test(href) || !text || text.length > 20) return;
+    if (!EXPLORE_LINK_RE.test(href + ' ' + text)) return;
+    let u;
+    try { u = new URL(href, baseUrl); } catch (_) { return; }
+    if (!/^https?:$/.test(u.protocol) || (origin && u.origin !== origin)) return;
+    u.hash = '';
+    if (u.pathname === '/' && !u.search) return;
+    const key = u.pathname.replace(/\/\d+(?=\/|$)/g, '/#') + u.search.replace(/=&?/g, '');
+    if (seen.has(key)) return;
+    seen.add(key);
+    let url = u.toString();
+    const qm = url.match(/([?&])(page|p|pg)=(\d+)(&|$)/i);
+    if (qm) url = url.replace(qm[0], `${qm[1]}${qm[2]}={{page}}${qm[3] || ''}`);
+    else {
+      const pm = url.match(/\/((?:page|p)\/?)(\d+)(\/|$)/i);
+      if (pm) url = url.replace(pm[0], `/${pm[1]}{{page}}${pm[2] || ''}`);
+    }
+    entries.push({ title: text, url });
+  });
+  if (entries.length < 2) return '';
+  notes.push(`识别到 ${entries.length} 个分类/榜单入口，已生成 exploreUrl 与 ruleExplore 草稿（需校验微调）`);
+  return entries.map((e) => `${e.title}::${e.url}`).join('\n');
 }
 
 function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
@@ -265,13 +338,18 @@ function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
 
   const form = detectSearchForm($, baseUrl, charset, notes);
   const searchUrl = detectPaginationFromHtml($, detectPagination(form.searchUrl, notes), notes);
-  const jsonApi = detectJsonApi($, baseUrl, searchUrl, notes);
+  // 页面已有结构化 HTML 书单时优先按 CSS 选择器制作，避免把页面脚本里的接口字符串误判为 JSON 书单
+  const picked = detectListStructure($, notes);
+  const jsonApi = (searchUrl || picked) ? null : detectJsonApi($, baseUrl, searchUrl, notes);
   if (!searchUrl && !jsonApi) {
     if (!form.searchUrl) notes.push('未识别到搜索表单，请手动填写 searchUrl');
     detectJsRendered($, notes);
   }
-
-  const picked = jsonApi ? null : detectListStructure($, notes);
+  const exploreUrl = jsonApi ? '' : detectExplore($, baseUrl, notes);
+  const exploreRule = (exploreUrl && picked) ? {
+    bookList: picked.bookList, name: picked.name, bookUrl: picked.bookUrl,
+    coverUrl: '', author: '', intro: '',
+  } : {};
   const nameSel = jsonApi ? null : scoreSelector($, ['h1.book-title', 'h1', '.book-title', '#title', '.title'], ['title', 'book']);
   const tocSel = jsonApi ? null : scoreSelector($, ['a[href*="catalog"]', 'a[href*="目录"]', '.catalog a', '#catalog a', 'a[href*="mulu"]'], ['catalog', 'mulu']);
   const contentSel = jsonApi ? null : scoreSelector($, ['#content', '.content', '.chapter-content', '#chapter-content', '.read-content', 'article'], ['content']);
@@ -286,7 +364,8 @@ function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
     bookSourceGroup: jsonApi ? 'JSON接口草稿' : '综合书源',
     bookSourceComment: '[网页提取草稿] ' + notes.join('；'),
     enabled: true,
-    enabledExplore: false,
+    enabledExplore: Boolean(exploreUrl && picked),
+    exploreUrl,
     enabledCookieJar: true,
     eventListener: false,
     customButton: false,
@@ -305,7 +384,7 @@ function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
     ruleBookInfo: { name: nameSel ? `@css:${nameSel}@text` : 'tag.title@text', intro: '', coverUrl: '', tocUrl: tocSel ? `@css:${tocSel}@href` : '' },
     ruleToc: { chapterList: '@css:a[href]', chapterName: 'tag.a@text', chapterUrl: 'tag.a@href' },
     ruleContent: { content: contentSel ? `@css:${contentSel}@text` : 'id.content@text||class.content@text' },
-    ruleExplore: {},
+    ruleExplore: exploreRule,
   };
   return { draft, notes, charset, title, sourceUrl: redactUrl(baseUrl), jsonApi: Boolean(jsonApi && jsonApi.jsonApi), formMethod: form.formMethod };
 }

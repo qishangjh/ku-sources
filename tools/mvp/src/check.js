@@ -5,9 +5,40 @@
  * first-result early stop, volume filtering, first 2 chapters, nextUrl,
  * 10 diagnostic groups, full step-by-step evidence log.
  */
-const { httpGet } = require('./fetch');
-const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs } = require('./rules');
-const { runJs } = require('./jsSandbox');
+const { httpGet, httpRequest } = require('./fetch');
+const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs, extractInlineJs } = require('./rules');
+const { runJs, makeSyncHttp } = require('./jsSandbox');
+const { looksLikeJsonPathRule, evalSimpleJsonPath } = require('./jsonPath');
+
+/** 搜索探测词：首选「我的」（常见字，站点命中率高），无结果时按候选顺序复核，避免把「空搜索结果」误判为「规则失效」。 */
+const PROBE_KEYS = ['我的', '小说', '三', 'a', 'abc123'];
+/** 空结果页特征：搜索端点正常返回，但没有任何匹配书籍。 */
+const EMPTY_RESULT_RE = /找不到您要搜索的内容|没有找到|未找到相关|暂无搜索结果|搜索结果为空|无搜索结果|没有相关结果|未查询到|没有找到符合条件|抱歉，没有找到|暂无数据|没有匹配|0\s*条结果|结果为空/i;
+/** 探测词无匹配结果：空 JSON 响应、空 data 数组、或极短无列表 HTML。
+ *  这类响应是「内容状态」，不是 ruleSearch.bookList 规则失效，应换词复核。 */
+function looksLikeEmptySearch(resp) {
+  if (!resp || !resp.ok) return false;
+  const body = String(resp.body || '').trim();
+  if (!body || EMPTY_RESULT_RE.test(body)) return true;
+  // 反爬/风控拦截页不是「无结果」，交由 detectAntiCrawl 识别
+  if (/WAF拦截页面|请求已中断|waf-attack|访问拦截|Just a moment|Access Denied|Attention Required|robot check/i.test(body)) return false;
+  if (/^[\[{]/.test(body)) {
+    let obj;
+    try { obj = JSON.parse(body); } catch (_) { return body.length <= 64; }
+    if (Array.isArray(obj)) return obj.length === 0;
+    if (obj && typeof obj === 'object') {
+      const vals = Object.values(obj);
+      const arr = vals.find((v) => Array.isArray(v));
+      if (arr) return arr.length === 0;
+      if (vals.some((v) => v && typeof v === 'object')) return false;
+      const scalars = vals.filter((v) => v !== null && typeof v !== 'object');
+      return scalars.length <= 6 && !/(name|title|book|chapter|"url")/i.test(body);
+    }
+    return false;
+  }
+  if (body.length <= 512 && !/<(li|tr|article|dl|section|a\s)\b/i.test(body)) return true;
+  return false;
+}
 
 const SECRET_RE = /(github_pat_[A-Za-z0-9_]{10,}|ghp_[A-Za-z0-9]{20,}|Bearer\s+[A-Za-z0-9._~+/=-]{8,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/gi;
 const SENSITIVE_QS = /(token|cookie|session|sign|auth|password|secret|apikey|api_key)/i;
@@ -39,54 +70,160 @@ function validateS0(s) {
   return errs;
 }
 
-function parseSearchUrl(expr, baseUrl) {
+function parseSearchUrl(expr, baseUrl, key = PROBE_KEYS[0]) {
   const raw = String(expr || '').trim();
-  if (!raw) return { error: '搜索链接规则为空' };
+  if (!raw || raw === '-') return { disabled: true, error: '搜索链接规则为空' };
   if (isScriptRule(raw)) return { script: extractJs(raw), raw };
   const opt = raw.match(/^(.*?)\s*,\s*(\{[\s\S]*\})\s*$/);
   let urlPart = opt ? opt[1].trim() : raw;
   let options = {};
   if (opt) { try { options = JSON.parse(opt[2]); } catch (_) {} }
-  urlPart = fillTemplate(urlPart, { key: 'abc123', page: '1', 'page-1': '0' });
-  if (urlPart.startsWith('/')) urlPart = new URL(urlPart, baseUrl).toString();
+  // Legado 允许在 URL 末尾内联 @js: 做初始化（如 java.put('key',key)），与共享脚本变量配合
+  const inlineScript = extractInlineJs(urlPart);
+  if (inlineScript !== null) urlPart = urlPart.split(/@js:/i)[0].trim();
+  urlPart = fillTemplate(expandPageBrackets(urlPart, 1), { key, page: '1', 'page-1': '0' });
+  if (!/^https?:\/\//i.test(urlPart)) {
+    // 支持相对路径（如 modules/article/search.php、/search.php），按书源根地址补全
+    try { urlPart = new URL(urlPart, baseUrl).toString(); }
+    catch (_) { return { error: '搜索地址不可解析' }; }
+  }
   if (!/^https?:\/\//i.test(urlPart)) return { error: '搜索地址不可解析' };
-  return { url: urlPart, options, raw };
+  return { url: urlPart, options, raw, inlineScript };
+}
+
+/** Legado 分页括号语法 `<a,b,c>`：按 page 取第 page 项（1-based，超界取最后一项），如 `<,{{page}}.html>` 首页为空、第 2 页为 2.html。 */
+function expandPageBrackets(expr, page = 1) {
+  return String(expr || '').replace(/<([^<>\s]*,[^<>\s]*)>/g, (_, inner) => {
+    const parts = inner.split(',');
+    const idx = Math.min(Math.max(1, Number(page) || 1), parts.length) - 1;
+    return parts[idx];
+  });
 }
 
 function parseExploreUrls(expr) {
   const raw = String(expr || '').trim();
-  if (!raw) return [];
+  if (!raw || raw === '-') return [];
   if (isScriptRule(raw)) return [{ script: extractJs(raw), raw }];
   if (raw.startsWith('[')) {
     try {
       const arr = JSON.parse(raw);
-      return arr.filter((x) => x && String(x.url || '').trim()).map((x) => ({ url: x.url.trim(), title: x.title || '' }));
-    } catch (_) { return [{ script: null, raw, error: 'exploreUrl JSON 无法解析' }]; }
+      return arr.filter((x) => x && String(x.url || '').trim() && String(x.url).trim() !== '-')
+        .map((x) => ({ url: String(x.url).trim(), title: x.title || '' }));
+    } catch (_) {
+      // 部分书源的 exploreUrl 是 JSON 数组片段（缺少闭合括号），尽量提取其中 url 字段
+      const urls = [...raw.matchAll(/"url"\s*:\s*"([^"]+)"/g)].map((m) => m[1].trim()).filter((u) => u && u !== '-');
+      return urls.length ? urls.map((url) => ({ url, title: '' })) : [{ script: null, raw, error: 'exploreUrl JSON 无法解析' }];
+    }
   }
   if (raw.includes('::')) {
     return raw.split(/\r?\n/).map((line) => {
       const [title, ...rest] = line.split('::');
       return { title, url: rest.join('::').trim() };
-    }).filter((x) => x.url);
+    }).filter((x) => x.url && x.url !== '-');
   }
   return [{ url: raw }];
+}
+
+/** 从 JSON 请求响应中提取首条书（不执行脚本，纯离线 JSONPath）。 */
+function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = {}) {
+  const events = [];
+  const probe = jsCtx.scriptProbe === true;
+  let doc;
+  try { doc = JSON.parse(String(body || '')); } catch (_) {
+    stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED' });
+    return { book: null, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED', events };
+  }
+  let listExpr = String((rule || {}).bookList || '').trim();
+  const head = listExpr.split('||')[0];
+  if (/<js>|@js:/i.test(head)) {
+    if (!probe) {
+      stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED' });
+      return { book: null, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED', events };
+    }
+    const code = extractJs(head);
+    if (code) {
+      const js = runJs(code, { ...jsCtx, html: body, baseUrl, result: body, json: doc, outputHints: ['result', 'Json', 'json'] });
+      events.push(...(js.events || []));
+      if (!js.ok) {
+        stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: js.errorKind });
+        return { book: null, status: 'needs_client_test', errorKind: js.errorKind, events };
+      }
+      try { doc = JSON.parse(js.value); } catch (_) { /* 保留原响应 */ }
+      listExpr = head.split(/<\/js>/i).pop().trim() || '$';
+    }
+  }
+  const listRes = evalSimpleJsonPath(doc, listExpr);
+  const arr = Array.isArray(listRes.value) ? listRes.value
+    : (listRes.value && typeof listRes.value === 'object' ? [listRes.value] : []);
+  if (!arr.length) {
+    stepLog.push({ field: `${branch}.bookList`, status: 'failed', errorKind: 'CSS_TOKEN_MISS', hits: 0 });
+    return { book: null, status: 'failed', errorKind: 'CSS_TOKEN_MISS', events };
+  }
+  const first = arr[0] && typeof arr[0] === 'object' ? arr[0] : { value: arr[0] };
+  const getField = (expr) => {
+    const s = String(expr || '').trim();
+    if (!s) return '';
+    for (const part of s.split('||')) {
+      if (/[<@]js:|<js>/i.test(part)) {
+        if (!probe) return null; // 未开启脚本实测时交由客户端实测
+        const code = extractJs(part);
+        if (!code) return null;
+        const prefix = part.split(/<js>|@js:/i)[0].trim();
+        const prior = prefix ? evalSimpleJsonPath(first, prefix.startsWith('$') ? prefix : `$.${prefix.replace(/^\./, '')}`).value : '';
+        const js = runJs(code, { ...jsCtx, html: body, baseUrl, result: prior === undefined ? '' : String(prior), json: first, outputHints: ['result'] });
+        events.push(...(js.events || []));
+        if (!js.ok) return null;
+        return js.value.trim();
+      }
+      // 完整 URL/表单模板中内嵌 {{$.field}} 占位符，按首条书字段展开
+      if (part.includes('{{')) {
+        const filled = part.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, inner) => {
+          const r = evalSimpleJsonPath(first, inner);
+          return r.ok && r.value !== undefined && r.value !== null ? String(r.value) : '';
+        });
+        if (/^https?:\/\//i.test(filled) || filled.includes('?')) return filled;
+      }
+      const r = evalSimpleJsonPath(first, part.startsWith('$') ? part : `$.${part.replace(/^\./, '')}`);
+      if (r.ok && r.value !== undefined && r.value !== null) return String(r.value).trim();
+      if (first[part] !== undefined && first[part] !== null) return String(first[part]).trim();
+    }
+    return '';
+  };
+  const name = getField(rule.name);
+  const bookUrl = getField(rule.bookUrl);
+  const tocUrl = getField(rule.tocUrl);
+  if (name === null || bookUrl === null) {
+    stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED' });
+    return { book: null, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED', events };
+  }
+  if (!name && !bookUrl) {
+    stepLog.push({ field: `${branch}.bookList`, status: 'failed', errorKind: 'BOOK_FIELDS_EMPTY', hits: arr.length });
+    return { book: null, status: 'failed', errorKind: 'BOOK_FIELDS_EMPTY', events };
+  }
+  stepLog.push({ field: `${branch}.bookList`, status: 'passed', hits: arr.length, value: redact(name).slice(0, 120) });
+  return { book: { name, bookUrl, tocUrl }, status: 'passed', errorKind: null, events };
 }
 
 /**
  * 反爬 / 风控拦截页识别（WAF 拦截页、验证码页、429 限频等）。
  * 工具不绕过反爬校验，只如实给出中文原因，并按软失败处理（不自动禁用书源）。
  */
-function detectAntiCrawl(resp) {
+function detectAntiCrawl(resp, { isSearch = false } = {}) {
   if (!resp) return null;
   const status = Number(resp.status || 0);
   const body = String(resp.body || '');
   if (status === 429) return { kind: 'RATE_LIMITED', reason: '站点限频（HTTP 429），请降低校验频率后重试' };
+  // 搜索「无匹配结果」是内容状态，不是反爬拦截；按软失败处理，避免误判为站点失效
+  if (isSearch && looksLikeEmptySearch(resp)) return { kind: 'EMPTY_SEARCH_RESULT', reason: '搜索词无匹配结果（站点返回空结果/空列表），不代表规则失效' };
   // 正常内容页里常内嵌隐藏的验证码弹层（如 <div id="popup-captcha" style="display:none">），
   // 不能仅凭关键词误判；只有「短页面 + 无正常内容容器 + 命中拦截/验证特征」才算反爬拦截页。
-  const looksLikeContent = /biginfo|searchresult|hb-list-page|id="contentsource"|class="chapters|class="y-list__item"/i.test(body);
+  const looksLikeContent = /biginfo|searchresult|hb-list-page|id="contentsource"|class="chapters|class="y-list__item"|article-content|book-title|<h1/i.test(body);
   const strongMarker = /WAF拦截页面|请求已中断|waf-attack|访问拦截|Just a moment|Access Denied|Attention Required|robot check/i;
   const weakMarker = /captcha|人机验证|安全验证|验证码/i;
-  if (body.length > 0 && body.length < 30000 && !looksLikeContent && (strongMarker.test(body) || weakMarker.test(body))) {
+  const visibleText = body.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const hiddenCaptchaOnly = weakMarker.test(body) && visibleText.length > 60 && !/(人机验证|安全验证|验证码|访问拦截)/.test(visibleText.slice(0, 200));
+  if (body.length > 0 && body.length < 30000 && !looksLikeContent && !hiddenCaptchaOnly
+      && (strongMarker.test(body) || (status !== 200 && weakMarker.test(body)))) {
     return { kind: 'ANTI_CRAWL_BLOCK', reason: `站点返回反爬/风控拦截页（HTTP ${status}），工具不绕过反爬校验；请降低频率稍后重试，或改用站点公开的静态入口` };
   }
   if (status === 403) return { kind: 'HTTP_403', reason: '站点拒绝访问（HTTP 403），可能触发了反爬风控' };
@@ -100,12 +237,12 @@ function pickRule(ruleObj, keys) {
   return '';
 }
 
-function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}) {
+function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCtx = {}) {
   if (!expr) return { value: '', status: 'skipped', events: [] };
   const start = Date.now();
   const r = evaluateRule(expr, html, baseUrl);
   if (r.needsJs) {
-    const js = runJs(r.jsCode, { html, baseUrl, ...ctx });
+    const js = runJs(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
     stepLog.push({
       field: fieldName, status: js.ok ? 'passed' : 'needs_client_test',
       errorKind: js.errorKind || 'JS_RUNTIME_REQUIRED', elapsedMs: Date.now() - start,
@@ -121,11 +258,11 @@ function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}) {
   return { value: r.value, status, events: [] };
 }
 
-function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
+function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}) {
   const listExpr = pickRule(rule, ['bookList']);
   const sel = selectElements(listExpr, html, baseUrl);
   if (sel.needsJs) {
-    const js = runJs(sel.jsCode, { html, baseUrl });
+    const js = runJs(sel.jsCode, { html, baseUrl, ...jsCtx });
     stepLog.push({ field: `${branch}.bookList`, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, elapsedMs: 0, events: js.events });
     return { book: null, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, events: js.events };
   }
@@ -151,7 +288,7 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog) {
       // 支持内联形式 tag.a.0@data-bid@js:...（r.jsPrefix 为前段选择器结果）与 @js: 前缀形式
       const prefix = r.jsPrefix !== undefined ? r.jsPrefix : String(expr).split(/@js:/i)[0].trim();
       const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root() }).value : '';
-      const js = runJs(r.jsCode, { html: rootHtml, baseUrl, result: prior });
+      const js = runJs(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
       for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
       if (!js.ok) fieldNeedsJs = true;
       return { value: (js.ok ? js.value : '').trim(), needsJs: !js.ok };
@@ -212,6 +349,23 @@ async function checkSource(source, opts = {}) {
     return item;
   };
 
+  // 脚本实测开关：默认关闭（只读沙箱，不自动联网）；开启后受控执行 Legado 脚本 API
+  const scriptProbe = opts.scriptProbe === true;
+  const syncHttp = scriptProbe ? (opts.syncHttp || makeSyncHttp()) : null;
+  const sharedVars = Object.create(null);
+  const probeCtx = (extra = {}) => ({
+    scriptProbe,
+    syncHttp,
+    sharedVars,
+    timeoutMs: opts.scriptProbeTimeoutMs || opts.timeoutMs || 10000,
+    source,
+    baseUrl,
+    key: PROBE_KEYS[0],
+    page: 1,
+    allowPrivate: opts.allowPrivate === true,
+    ...extra,
+  });
+
   if (s0.length) {
     addLog('S0', '契约校验失败: ' + s0.join('; '), { status: 'failed' });
     return { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', stage_matrix: stage, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], steps, log, evidence, sandbox_events: [], checked_at: startedAt, duration_ms: Date.now() - started, s0_errors: s0 };
@@ -226,103 +380,232 @@ async function checkSource(source, opts = {}) {
   let discoveryBase = baseUrl;
 
   // ---- Search branch ----
-  const sp = parseSearchUrl(source.searchUrl, baseUrl);
-  if (sp.error) {
+  let searchExpr = source.searchUrl;
+  let searchAborted = false;
+  const sp = parseSearchUrl(searchExpr, baseUrl);
+  if (sp.disabled) {
+    stage.search = { status: 'not_applicable', error_kind: null, latency_ms: 0, reason: '搜索入口已禁用（searchUrl 为空或 -），将尝试发现入口' };
+    addLog('SEARCH', 'searchUrl 为空或 -，跳过搜索分支', { status: 'skipped' });
+  } else if (sp.script) {
+    if (!scriptProbe) {
+      stage.search = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: 'searchUrl 为 @js: 脚本，需客户端实测（开启脚本实测可代跑）' };
+      addLog('SEARCH', 'searchUrl 使用 @js: 脚本，未开启脚本实测', { status: 'needs_client_test' });
+      searchAborted = true;
+    } else {
+      const js = runJs(sp.script, probeCtx({ outputHints: ['result', 'searchUrl', 'url'] }));
+      (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
+      if (!js.ok || !js.value.trim()) {
+        stage.search = { status: 'needs_client_test', error_kind: js.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: `searchUrl 脚本实测未得到地址（${js.errorKind || '空结果'}）` };
+        addLog('SEARCH', `searchUrl 脚本实测失败: ${js.errorKind || '空结果'}`, { status: 'needs_client_test' });
+        searchAborted = true;
+      } else {
+        searchExpr = js.value.trim();
+        addLog('SEARCH', `searchUrl 脚本实测得到 ${redactUrl(searchExpr)}`, { status: 'passed' });
+      }
+    }
+  } else if (sp.error) {
     stage.search = { status: 'not_applicable', error_kind: null, latency_ms: 0, reason: sp.error };
     kuyueGroups.add('搜索链接规则为空');
     addLog('SEARCH', sp.error, { status: 'skipped' });
-  } else if (sp.script) {
-    stage.search = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: 'searchUrl 为 @js: 脚本，需客户端实测' };
-    addLog('SEARCH', 'searchUrl 使用 @js: 脚本，工具不代跑', { status: 'needs_client_test' });
-  } else {
-    const t0 = Date.now();
-    try {
-      const resp = await httpGet(sp.url, { timeoutMs: opts.timeoutMs || 10000, headers: (sp.options && sp.options.headers) || undefined, signal: opts.signal });
-      stage.search.latency_ms = Date.now() - t0;
+  }
+  if (!sp.disabled && !sp.error && !searchAborted) {
+    for (let ki = 0; ki < PROBE_KEYS.length; ki++) {
+      const key = PROBE_KEYS[ki];
+      const parsed = parseSearchUrl(searchExpr, baseUrl, key);
+      if (parsed.error) {
+        stage.search = { status: 'not_applicable', error_kind: null, latency_ms: 0, reason: parsed.error };
+        kuyueGroups.add('搜索链接规则为空');
+        addLog('SEARCH', parsed.error, { status: 'skipped' });
+        break;
+      }
+      if (parsed.inlineScript && scriptProbe) {
+        const js = runJs(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
+        (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
+        if (js.ok && /^https?:\/\//i.test(js.value.trim())) parsed.url = js.value.trim();
+      }
+      const t0 = Date.now();
+      try {
+        const options = parsed.options || {};
+        const body = options.body ? fillTemplate(String(options.body), { key, page: '1', 'page-1': '0' }) : undefined;
+        const resp = await httpRequest(parsed.url, {
+          timeoutMs: opts.timeoutMs || 10000,
+          method: options.method || 'GET',
+          body,
+          headers: options.headers || undefined,
+          signal: opts.signal,
+        });
+        stage.search.latency_ms += Date.now() - t0;
         searchHtml = resp.body;
         searchBase = resp.finalUrl;
         evidence.push({ phase: 'SEARCH', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
         addLog('SEARCH', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 ${resp.elapsedMs}ms · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
         const isJsonResponse = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
-        const isJsonPathRule = String((source.ruleSearch || {}).bookList || '').trim().startsWith('$');
-        const searchBlock = detectAntiCrawl(resp);
+        const isJsonPathRule = looksLikeJsonPathRule((source.ruleSearch || {}).bookList)
+          || /<js>|@js:/i.test(String((source.ruleSearch || {}).bookList || '').split('||')[0]);
+        const searchBlock = detectAntiCrawl(resp, { isSearch: true });
+        if (searchBlock && searchBlock.kind === 'EMPTY_SEARCH_RESULT') {
+          stage.search = { status: 'failed', error_kind: 'EMPTY_SEARCH_RESULT', latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
+          addLog('SEARCH', `探测词「${key}」${searchBlock.reason}`, { status: 'failed' });
+          if (ki + 1 < PROBE_KEYS.length) continue;
+          break;
+        }
         if (searchBlock) {
           stage.search = { status: 'failed', error_kind: searchBlock.kind, latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
-          kuyueGroups.add('网站失效');
+          kuyueGroups.add(/403|429|RATE_LIMITED|ANTI_CRAWL/i.test(searchBlock.kind) ? '反爬拦截' : '网站失效');
           addLog('SEARCH', `HTTP ${resp.status} · ${searchBlock.reason}`, { status: 'failed', http_status: resp.status });
-        } else if (!resp.ok) {
+          break;
+        }
+        if (!resp.ok) {
           stage.search = { status: 'failed', error_kind: 'HTTP_' + resp.status, latency_ms: stage.search.latency_ms, reason: '搜索端点 HTTP ' + resp.status };
-          kuyueGroups.add('网站失效');
-        } else if (isJsonResponse && isJsonPathRule) {
-          stage.search = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: stage.search.latency_ms, reason: 'JSON 接口草稿：当前 MVP 规则引擎仅支持 HTML，JSONPath 需客户端实测' };
-          addLog('SEARCH', '检测到 JSON 接口响应与 JSONPath 规则，按软失败处理（不自动禁用）', { status: 'needs_client_test' });
+          kuyueGroups.add(resp.status === 403 || resp.status === 429 ? '反爬拦截' : '网站失效');
+          break;
+        }
+        let br;
+        if (isJsonResponse && isJsonPathRule) {
+          br = extractFirstBookFromJson(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
+            probeCtx({ key, json: null, outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
+          (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
+          if (br.status === 'needs_client_test') {
+            stage.search = { status: 'needs_client_test', error_kind: br.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: stage.search.latency_ms, reason: 'JSON 响应规则含脚本，需客户端实测（开启脚本实测可代跑）' };
+            addLog('SEARCH', 'JSON 响应规则含 @js: 脚本，按软失败处理（不自动禁用）', { status: 'needs_client_test' });
+            break;
+          }
         } else {
-          const br = extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps);
-        (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
+          br = extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
+            probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
+          (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
+        }
         if (br.status === 'needs_client_test') {
           stage.search = { status: 'needs_client_test', error_kind: br.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: stage.search.latency_ms, reason: '搜索列表规则含脚本，需客户端实测' };
-        } else if (br.status === 'failed' || !br.book) {
+          break;
+        }
+        if (br.status === 'failed' || !br.book) {
           stage.search = { status: 'failed', error_kind: 'CSS_TOKEN_MISS', latency_ms: stage.search.latency_ms, reason: 'ruleSearch.bookList 未命中' };
+          // 空结果页/空 JSON 换词复核，避免把「无搜索结果」误判为「搜索失效」
+          if (looksLikeEmptySearch(resp) && ki + 1 < PROBE_KEYS.length) {
+            addLog('SEARCH', `探测词「${key}」未命中且响应为空结果，换词复核`, { status: 'failed' });
+            continue;
+          }
+          if (looksLikeEmptySearch(resp)) {
+            stage.search = { status: 'failed', error_kind: 'EMPTY_SEARCH_RESULT', latency_ms: stage.search.latency_ms, reason: '所有探测词均无匹配结果（不代表规则失效）' };
+            addLog('SEARCH', '所有探测词均无匹配结果，按软失败处理（不写「搜索失效」）', { status: 'failed' });
+            break;
+          }
           kuyueGroups.add('搜索失效');
           addLog('SEARCH', 'ruleSearch.bookList 未命中 → 酷阅分组「搜索失效」', { status: 'failed' });
-        } else {
-          stage.search = { status: 'passed', error_kind: null, latency_ms: stage.search.latency_ms, reason: `命中首条书「${redact(br.book.name)}」` };
-          entryBook = br.book; entryBranch = '搜索';
-          addLog('SEARCH', `命中首条书「${redact(br.book.name)}」 bookUrl=${redact(br.book.bookUrl)}`, { status: 'passed' });
+          break;
         }
+        stage.search = { status: 'passed', error_kind: null, latency_ms: stage.search.latency_ms, reason: `命中首条书「${redact(br.book.name)}」` };
+        entryBook = br.book; entryBranch = '搜索';
+        addLog('SEARCH', `命中首条书「${redact(br.book.name)}」 bookUrl=${redact(br.book.bookUrl)}`, { status: 'passed' });
+        break;
+      } catch (e) {
+        if (opts.signal && opts.signal.aborted) throw e;
+        stage.search = { status: 'failed', error_kind: /timeout|abort/i.test(e.message) ? 'READ_TIMEOUT' : 'UNREACHABLE', latency_ms: stage.search.latency_ms + Date.now() - t0, reason: String(e.message).slice(0, 160) };
+        kuyueGroups.add(/timeout|abort/i.test(e.message) ? '校验超时' : '网站失效');
+        addLog('SEARCH', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
+        break;
       }
-    } catch (e) {
-      if (opts.signal && opts.signal.aborted) throw e;
-      stage.search = { status: 'failed', error_kind: /timeout|abort/i.test(e.message) ? 'READ_TIMEOUT' : 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
-      kuyueGroups.add(/timeout|abort/i.test(e.message) ? '校验超时' : '网站失效');
-      addLog('SEARCH', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
     }
   }
 
   // ---- Discovery branch ----
-  // 尊重书源自身的 enabledExplore 开关：关闭时跳过发现分支（不是软失败，也不是自动禁用）
-  const exploreDisabled = source.enabledExplore === false;
-  const eps = exploreDisabled ? [] : parseExploreUrls(source.exploreUrl);
-  if (!eps.length) {
+  // 尊重书源自身的 enabledExplore 开关；但搜索入口被禁用（searchUrl 为空/-）时，发现入口是唯一入口，必须尝试
+  const exploreDisabled = source.enabledExplore === false && !sp.disabled;
+  let eps = exploreDisabled ? [] : parseExploreUrls(source.exploreUrl);
+  const exploreHasScript = eps.some((x) => x.script || x.error);
+  let exploreScriptFailed = false;
+  if (exploreHasScript && scriptProbe) {
+    const resolved = [];
+    for (const ep of eps) {
+      if (ep.script) {
+        const js = runJs(ep.script, probeCtx({ outputHints: ['result', 'exploreUrl', 'url'] }));
+        (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
+        if (js.ok && js.value.trim()) {
+          addLog('DISCOVERY', `exploreUrl 脚本实测得到 ${redactUrl(js.value.trim())}`, { status: 'passed' });
+          resolved.push(...parseExploreUrls(js.value.trim()));
+        } else {
+          exploreScriptFailed = true;
+          addLog('DISCOVERY', `exploreUrl 脚本实测失败: ${js.errorKind || '空结果'}`, { status: 'needs_client_test' });
+        }
+      } else if (ep.url) resolved.push(ep);
+    }
+    eps = resolved;
+  }
+  if (exploreHasScript && !scriptProbe) {
+    stage.discovery = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: '发现地址含 <js>/@js: 脚本或非标准形态，需客户端实测（开启脚本实测可代跑）' };
+    addLog('DISCOVERY', 'exploreUrl 含脚本/非标准形态，未开启脚本实测', { status: 'needs_client_test' });
+  } else if (exploreScriptFailed && !eps.length) {
+    stage.discovery = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: 'exploreUrl 脚本实测未得到地址' };
+    addLog('DISCOVERY', 'exploreUrl 脚本实测未得到地址，按软失败处理', { status: 'needs_client_test' });
+  } else if (!eps.length) {
     stage.discovery = {
       status: 'not_applicable', error_kind: null, latency_ms: 0,
       reason: exploreDisabled ? '发现页已关闭（enabledExplore=false），跳过发现分支' : '无发现地址',
     };
     addLog('DISCOVERY', exploreDisabled ? 'enabledExplore=false，按书源设置跳过发现分支' : '无发现地址，跳过发现分支', { status: 'skipped' });
-  } else if (eps.some((x) => x.script || x.error)) {
-    stage.discovery = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: '发现地址含 <js>/@js: 脚本或非标准形态，需客户端实测' };
-    addLog('DISCOVERY', 'exploreUrl 含脚本/非标准形态，工具不代跑', { status: 'needs_client_test' });
   } else {
-    const t0 = Date.now();
-    const ep = eps.find((x) => x.url) || eps[0];
-    const epUrl = fillTemplate(ep.url, { key: 'abc123', page: '1', 'page-1': '0' });
-    try {
-      const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
-      stage.discovery.latency_ms = Date.now() - t0;
-      discoveryHtml = resp.body;
-      discoveryBase = resp.finalUrl;
-      evidence.push({ phase: 'DISCOVERY', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
-      addLog('DISCOVERY', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
-      if (resp.ok) {
-        const br = extractFirstBook(resp.body, resp.finalUrl, source.ruleExplore || {}, '发现', steps);
+    const candidates = eps.filter((x) => x.url).slice(0, 3);
+    for (const ep of candidates) {
+      const t0 = Date.now();
+      const rawEpUrl = fillTemplate(expandPageBrackets(String(ep.url).trim(), 1), { key: PROBE_KEYS[0], page: '1', 'page-1': '0' });
+      let epUrl = rawEpUrl;
+      if (scriptProbe) {
+        const inline = extractInlineJs(rawEpUrl);
+        if (inline !== null) {
+          const js = runJs(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
+          (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
+          if (js.ok && js.value.trim()) epUrl = js.value.trim();
+        }
+      }
+      try { if (!/^https?:\/\//i.test(epUrl)) epUrl = new URL(epUrl, baseUrl).toString(); }
+      catch (_) { /* 交由 httpGet 报错 */ }
+      try {
+        const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
+        stage.discovery.latency_ms += Date.now() - t0;
+        discoveryHtml = resp.body;
+        discoveryBase = resp.finalUrl;
+        evidence.push({ phase: 'DISCOVERY', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
+        addLog('DISCOVERY', `HTTP ${resp.status} ${resp.charset} ${resp.bytes}字节 · ${redactUrl(resp.url)}`, { status: resp.ok ? 'passed' : 'failed', http_status: resp.status });
+        if (!resp.ok) {
+          stage.discovery = { status: 'failed', error_kind: 'HTTP_' + resp.status, latency_ms: stage.discovery.latency_ms, reason: `发现端点 HTTP ${resp.status}` };
+          kuyueGroups.add('网站失效');
+          continue;
+        }
+        const isJsonResponse = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
+        // ruleExplore 未填字段回退到 ruleSearch（Legado 常见写法，避免为空导致整条发现链路误判）
+        const exploreRule = {
+          ...(source.ruleSearch || {}),
+          ...Object.fromEntries(Object.entries(source.ruleExplore || {}).filter(([, v]) => String(v || '').trim())),
+        };
+        const isJsonPathRule = looksLikeJsonPathRule(exploreRule.bookList)
+          || /<js>|@js:/i.test(String(exploreRule.bookList || '').split('||')[0]);
+        const br = (isJsonResponse && isJsonPathRule)
+          ? extractFirstBookFromJson(resp.body, resp.finalUrl, exploreRule, '发现', steps,
+            probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }))
+          : extractFirstBook(resp.body, resp.finalUrl, exploreRule, '发现', steps,
+            probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
         (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
         if (br.status === 'needs_client_test') {
           stage.discovery = { status: 'needs_client_test', error_kind: br.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: stage.discovery.latency_ms, reason: '发现列表规则含 @js: 脚本' };
-        } else if (br.status === 'failed' || !br.book) {
+          break;
+        }
+        if (br.status === 'failed' || !br.book) {
           stage.discovery = { status: 'failed', error_kind: 'CSS_TOKEN_MISS', latency_ms: stage.discovery.latency_ms, reason: 'ruleExplore.bookList 未命中' };
           kuyueGroups.add('发现失效');
           addLog('DISCOVERY', 'ruleExplore.bookList 未命中 → 酷阅分组「发现失效」', { status: 'failed' });
-        } else {
-          stage.discovery = { status: 'passed', error_kind: null, latency_ms: stage.discovery.latency_ms, reason: `命中首条书「${redact(br.book.name)}」` };
-          if (!entryBook) { entryBook = br.book; entryBranch = '发现'; }
-          addLog('DISCOVERY', `命中首条书「${redact(br.book.name)}」`, { status: 'passed' });
+          continue;
         }
+        stage.discovery = { status: 'passed', error_kind: null, latency_ms: stage.discovery.latency_ms, reason: `命中首条书「${redact(br.book.name)}」` };
+        if (!entryBook) { entryBook = br.book; entryBranch = '发现'; }
+        addLog('DISCOVERY', `命中首条书「${redact(br.book.name)}」`, { status: 'passed' });
+        break;
+      } catch (e) {
+        if (opts.signal && opts.signal.aborted) throw e;
+        stage.discovery = { status: 'failed', error_kind: /timeout|abort/i.test(e.message) ? 'READ_TIMEOUT' : 'UNREACHABLE', latency_ms: stage.discovery.latency_ms + Date.now() - t0, reason: String(e.message).slice(0, 160) };
+        kuyueGroups.add('网站失效');
+        addLog('DISCOVERY', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
       }
-    } catch (e) {
-      if (opts.signal && opts.signal.aborted) throw e;
-      stage.discovery = { status: 'failed', error_kind: 'UNREACHABLE', latency_ms: Date.now() - t0, reason: String(e.message).slice(0, 160) };
-      kuyueGroups.add('网站失效');
-      addLog('DISCOVERY', '请求失败: ' + String(e.message).slice(0, 160), { status: 'failed' });
     }
   }
 
@@ -332,6 +615,7 @@ async function checkSource(source, opts = {}) {
     let book = entryBook;
     const bookUrl = entryBook.bookUrl ? new URL(entryBook.bookUrl, entryBranch === '搜索' ? searchBase : discoveryBase).toString() : '';
     let detailHtml = '';
+    let tocNeedsClientTest = false;
     // 1) info (only when tocUrl blank, matching 酷阅)
     if (!book.tocUrl && bookUrl) {
       const t0 = Date.now();
@@ -347,16 +631,33 @@ async function checkSource(source, opts = {}) {
           addLog('INFO', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
         } else {
         const nameExpr = pickRule(source.ruleBookInfo || {}, ['name']);
-        const info = evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body });
-        stage.info.status = info.status;
-        stage.info.error_kind = info.errorKind || null;
-        stage.info.reason = `ruleBookInfo.name=${info.status}${info.errorKind ? ' (' + info.errorKind + ')' : ''}`;
+        const info = evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body },
+          probeCtx({ outputHints: ['result', 'name'] }));
+        // 未提供 ruleBookInfo.name 是可选字段缺失，不是详情链路失败（酷阅仅在有规则时校验）
+        stage.info.status = info.status === 'skipped' ? 'passed' : info.status;
+        stage.info.error_kind = info.status === 'skipped' ? null : (info.errorKind || null);
+        stage.info.reason = info.status === 'skipped'
+          ? '未提供 ruleBookInfo.name，按酷阅逻辑跳过详情字段校验'
+          : `ruleBookInfo.name=${info.status}${info.errorKind ? ' (' + info.errorKind + ')' : ''}`;
         (info.events || []).forEach((e) => sandboxEvents.push({ phase: 'INFO', ...e }));
         if (info.status === 'passed' && info.errorKind === 'JS_SANDBOX_NETWORK_BLOCKED') kuyueGroups.add('js失效');
         const tocExpr = pickRule(source.ruleBookInfo || {}, ['tocUrl']);
         if (tocExpr) {
           const tr = evaluateRule(tocExpr, resp.body, resp.finalUrl);
-          if (tr.value) book.tocUrl = new URL(tr.value.trim().split('\n')[0], resp.finalUrl).toString();
+          if (tr.value) {
+            book.tocUrl = new URL(tr.value.trim().split('\n')[0], resp.finalUrl).toString();
+          } else if (tr.needsJs) {
+            // Legado 允许 ruleBookInfo.tocUrl 用 <js>/@js: 动态拼接目录地址（如按 novelId 调接口）；
+            // 无联网调用时在沙箱中求值，含联网调用则记 needs_client_test 而非误判「目录失效」。
+            const code = String(tr.jsCode || '').replace(/\b(tocurl|tocUrl|toc_url)\s*=/g, 'result =');
+            const js = runJs(code, probeCtx({ html: resp.body, baseUrl: resp.finalUrl, outputHints: ['result', 'tocurl', 'tocUrl'] }));
+            (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'INFO', ...e }));
+            if (js.ok && js.value.trim()) {
+              try { book.tocUrl = new URL(js.value.trim().split('\n')[0], resp.finalUrl).toString(); } catch (_) {}
+            } else if (js.errorKind === 'JS_SANDBOX_NETWORK_BLOCKED' || js.errorKind === 'JS_SANDBOX_ERROR') {
+              tocNeedsClientTest = true;
+            }
+          }
         }
         addLog('INFO', `HTTP ${resp.status} · ruleBookInfo.name=${info.status} ${redact(info.value).slice(0, 60)}`, { status: info.status });
         }
@@ -370,7 +671,10 @@ async function checkSource(source, opts = {}) {
     }
     // 2) toc
     const tocUrl = book.tocUrl || bookUrl;
-    if (tocUrl && (source.bookSourceType === undefined || source.bookSourceType !== 3)) {
+    if (tocNeedsClientTest) {
+      stage.toc = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: 'ruleBookInfo.tocUrl 含脚本联网/动态逻辑，需客户端实测' };
+      addLog('TOC', 'tocUrl 脚本无法在离线沙箱求值，按软失败处理（不写目录失效）', { status: 'needs_client_test' });
+    } else if (tocUrl && (source.bookSourceType === undefined || source.bookSourceType !== 3)) {
       const t0 = Date.now();
       try {
         const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
@@ -383,12 +687,45 @@ async function checkSource(source, opts = {}) {
           addLog('TOC', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
         } else {
         const expr = pickRule(source.ruleToc || {}, ['chapterList']);
-        const tr = evaluateRule(expr, resp.body, resp.finalUrl);
-        const chapters = tr.value ? tr.value.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+        const isJsonToc = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
+        const jsonPathExpr = expr.split('||')[0].trim().startsWith('$');
+        let chapters = [];
+        let tocNeedsJs = false;
+        if (isJsonToc && jsonPathExpr) {
+          // JSON 目录接口（如晋江 chapterList API）：离线 JSONPath 解析章节数组
+          try {
+            const doc = JSON.parse(resp.body);
+            const r = evalSimpleJsonPath(doc, expr.split('||')[0]);
+            const arr = Array.isArray(r.value) ? r.value : (r.value ? [r.value] : []);
+            const nameKey = String((source.ruleToc || {}).chapterName || '').replace(/^[$@.]+/, '').split(/[|<@]/)[0].trim();
+            chapters = arr.map((x) => {
+              if (x && typeof x === 'object') return String(x[nameKey] ?? x.chaptername ?? x.title ?? x.name ?? '');
+              return String(x ?? '');
+            }).filter(Boolean);
+          } catch (_) {}
+        } else {
+          const tr = evaluateRule(expr, resp.body, resp.finalUrl);
+          const tocJs = expr.match(/<js>([\s\S]*?)<\/js>/i) || expr.match(/@js:([\s\S]*)$/i);
+          if (tr.needsJs || tocJs) {
+            // 脚本型 chapterList（如 `ol li a\n<js>...</js>`）：声明式结果作为 result 交给沙箱
+            const prefix = String(expr).split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
+            const base = prefix ? evaluateRule(prefix, resp.body, resp.finalUrl).value : '';
+            const js = runJs(tr.needsJs ? tr.jsCode : tocJs[1],
+              probeCtx({ html: resp.body, baseUrl: resp.finalUrl, result: base, vars: { src: resp.body }, outputHints: ['result', 'chapters', 'Json'] }));
+            (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'TOC', ...e }));
+            if (js.ok) chapters = String(js.value || '').split('\n').map((x) => x.trim()).filter(Boolean);
+            else tocNeedsJs = true;
+          } else {
+            chapters = tr.value ? tr.value.split('\n').map((x) => x.trim()).filter(Boolean) : [];
+          }
+        }
         // volume filtering: title starts with url (酷阅 isVolume && url.startsWith(title))
         const filtered = chapters.filter((c) => !(c.includes('http') && c.indexOf('http') === 0));
         const picked = filtered.slice(0, 2);
-        if (picked.length) {
+        if (tocNeedsJs) {
+          stage.toc = { status: 'needs_client_test', error_kind: 'JS_RUNTIME_REQUIRED', latency_ms: stage.toc.latency_ms, reason: 'ruleToc.chapterList 含脚本，需客户端实测' };
+          addLog('TOC', 'chapterList 脚本无法在离线沙箱求值，按软失败处理（不写目录失效）', { status: 'needs_client_test' });
+        } else if (picked.length) {
           stage.toc = { status: 'passed', error_kind: null, latency_ms: stage.toc.latency_ms, reason: `解析出 ${filtered.length} 章，取前 ${picked.length} 章` };
           steps.push({ field: 'toc.chapterList', status: 'passed', hits: filtered.length, value: picked.map((x) => redact(x).slice(0, 60)).join(' | ') });
           addLog('TOC', `HTTP ${resp.status} · chapterList 命中 ${filtered.length} 章 → ${picked.map((x) => redact(x).slice(0, 40)).join(' | ')}`, { status: 'passed' });
@@ -406,10 +743,14 @@ async function checkSource(source, opts = {}) {
             if (declarative && !isScriptRule(chapterExpr)) {
               const listSel = selectElements(expr, resp.body, resp.finalUrl, { $: $toc });
               if (listSel.elements && listSel.elements.length) {
-                const firstEl = listSel.elements.eq(0);
-                const valIn = evaluateRule(declarative, $toc.html(firstEl), resp.finalUrl).value;
-                firstHref = String(valIn || '').split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
-                if (firstHref) firstTitle = firstEl.text().trim();
+                // 章节列表可能混有分组标题（如 <h2>专题</h2>），逐个尝试直到取到首章链接
+                for (const el of listSel.elements.toArray()) {
+                  const $el = $toc(el);
+                  const valIn = evaluateRule(declarative, $toc.html($el), resp.finalUrl).value;
+                  const href = String(valIn || '').split('\n').map((x) => x.trim())
+                    .find((x) => x && !/^(javascript:|#)/i.test(x)) || '';
+                  if (href) { firstHref = href; firstTitle = $el.text().trim(); break; }
+                }
               }
               if (!firstHref) {
                 const val = evaluateRule(declarative, resp.body, resp.finalUrl).value;
@@ -417,21 +758,26 @@ async function checkSource(source, opts = {}) {
               }
             }
             if (!firstHref) {
-              const css = String(expr).replace(/^@css:/i, '').replace(/:(lt|eq|gt|first|last)\([^)]*\)/g, '').trim();
-              const $first = css ? $toc(css).first() : $toc();
+              // chapterList 可能是 `A||B` 多候选，不能把 `||` 原样当作 CSS 列组合器交给 css-select
+              const css = String(expr).split('||')[0].replace(/^@css:/i, '').replace(/:(lt|eq|gt|first|last)\([^)]*\)/g, '').trim();
+              let $first = $toc();
+              if (css) { try { $first = $toc(css).first(); } catch (_) { $first = $toc(); } }
               firstLink = $first.find('a[href]').first();
               if (!firstLink.length) firstLink = $first.is('a[href]') ? $first : $toc('a[href*="chapter"]').first();
               firstHref = firstLink.attr('href') || '';
               firstTitle = firstLink.text().trim();
             }
           }
+          // 部分站点把目录 href 里的 & 写成双重转义 &amp;，解码后再拼正文地址
+          if (firstHref) firstHref = firstHref.replace(/&amp;/g, '&');
           let chapterUrl = '';
           const jsSuffix = chapterExpr.match(/<js>([\s\S]*?)<\/js>/i) || chapterExpr.match(/@js:([\s\S]*)$/i);
           if (jsSuffix && firstHref) {
-            const js = runJs(jsSuffix[1], {
+            const js = runJs(jsSuffix[1], probeCtx({
               html: resp.body, baseUrl: resp.finalUrl, result: firstHref,
               vars: { chapter: { title: firstTitle, name: firstTitle } },
-            });
+              outputHints: ['result', 'chapterUrl', 'chapterurl'],
+            }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'TOC', ...e }));
             if (js.ok && /^https?:\/\//i.test(js.value)) chapterUrl = js.value.trim();
           }
@@ -451,7 +797,7 @@ async function checkSource(source, opts = {}) {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
             const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl);
             if (crr.needsJs) {
-              const js = runJs(crr.jsCode, { html: cr.body, baseUrl: cr.finalUrl });
+              const js = runJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
               stage.content.status = js.ok ? (js.value ? 'passed' : 'failed') : 'needs_client_test';
               stage.content.error_kind = js.errorKind;
               (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'CONTENT', ...e }));
@@ -502,6 +848,8 @@ async function checkSource(source, opts = {}) {
     verdict = 'valid'; disposition = 'ENABLE';
   } else if (stage.search.status === 'failed' && stage.discovery.status === 'failed') {
     verdict = 'rule_mismatch'; disposition = 'QUARANTINE'; errorKind = 'CSS_TOKEN_MISS';
+  } else if (stage.search.error_kind === 'EMPTY_SEARCH_RESULT') {
+    verdict = 'unknown'; disposition = 'REVIEW'; errorKind = 'EMPTY_SEARCH_RESULT';
   } else {
     verdict = 'unknown'; disposition = 'REVIEW'; errorKind = 'PARTIAL_CHAIN';
   }
@@ -526,4 +874,4 @@ async function checkSource(source, opts = {}) {
   };
 }
 
-module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, redact, redactUrl, failedStages, STAGE_LABELS };
+module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, expandPageBrackets, extractFirstBookFromJson, redact, redactUrl, failedStages, STAGE_LABELS };

@@ -37,22 +37,23 @@ function brief(row) {
   return {
     id: row.id, name: row.name, url: row.url, type: row.type,
     disposition: row.disposition, verdict: row.verdict,
+    successful: row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid',
     last_checked_at: row.last_checked_at, last_validated_at: row.last_validated_at,
     notes: row.notes, template: row.template,
   };
 }
 
-async function validateOne(store, row, timeoutMs) {
+async function validateOne(store, row, timeoutMs, preserveSuccess = true, scriptProbe = false) {
   const s0 = validateS0(row.source);
   const result = s0.length
     ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
         stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
         evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-    : await checkSource(row.source, { timeoutMs });
+    : await checkSource(row.source, { timeoutMs, scriptProbe });
   const logMd = makeLogMd(row.source, result, row.notes ? [row.notes] : []);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: row.notes ? [row.notes] : [] });
   const failGroup = (Array.isArray(result.kuyue_groups) && result.kuyue_groups.find(Boolean)) || result.error_kind || result.verdict || '';
-  const updated = store.recordValidation(row.id, result, { logMd, promptMd, failGroup });
+  const updated = store.recordValidation(row.id, result, { logMd, promptMd, failGroup, preserveSuccess });
   return { id: row.id, name: row.name, verdict: updated.verdict, disposition: updated.disposition,
     all_four_pass: updated.all_four_pass, last_validated_at: updated.last_validated_at };
 }
@@ -102,8 +103,9 @@ async function main() {
       if (!rows.length) { console.log(JSON.stringify({ scope, total: 0, results: [] }, null, 2)); return 0; }
       const timeoutMs = Number(arg('timeout', 10000));
       const workers = Math.max(1, Math.min(8, Number(arg('workers', 4))));
+      const scriptProbe = process.argv.includes('--script-probe');
       const results = await mapWithConcurrency(rows, workers, async (row) => {
-        try { return await validateOne(store, row, timeoutMs); }
+        try { return await validateOne(store, row, timeoutMs, true, scriptProbe); }
         catch (e) { return { id: row.id, name: row.name, error: String(e.message || e) }; }
       });
       console.log(JSON.stringify({ scope, total: rows.length, workers,
@@ -146,9 +148,9 @@ async function main() {
       if (s0.length) throw new Error('合并书源契约校验未通过：' + s0.join('；') + '，源库未改动');
       const rep = store.replaceGroupWithMerged({ ids: idsArg(), source, origin: 'merge' });
       const out = { action: 'applied-merge', replaced_ids: rep.replaced_ids, deleted_ids: rep.deleted_ids,
-        kept_id: rep.kept_id, ...brief(store.get(rep.item.id)) };
+        kept_id: rep.kept_id, baseline_protected: rep.baseline_protected, ...brief(store.get(rep.item.id)) };
       if (!process.argv.includes('--no-validate')) {
-        out.validation = await validateOne(store, store.get(rep.item.id), Number(arg('timeout', 10000)));
+        out.validation = await validateOne(store, store.get(rep.item.id), Number(arg('timeout', 10000)), rep.baseline_protected);
       }
       console.log(JSON.stringify(out, null, 2));
       return 0;

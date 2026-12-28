@@ -144,3 +144,62 @@ test('回填升级：笼统的「未通过:部分链路失败」升级为具体�
     assert.equal(store.get(a.id).group_name, '综合书源,未通过:部分链路失败（目录）');
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('基线成功保护：合并补齐空字段且低准确率校验失败时，已校验成功状态不被降级', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-baseline-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const base = sample('base', '成功基线');
+    const a = store.upsert({ source: base, origin: 'test' });
+    const dup = store.upsert({ source: { ...sample('dup', '重复源'), bookSourceUrl: base.bookSourceUrl + '#dup',
+      ruleContent: { content: 'id.content@text', title: 'h1@text' } }, origin: 'test' });
+    store.recordValidation(a.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    const before = store.get(a.id);
+    assert.ok(before.last_validated_at_ms);
+
+    // 合并结果：规则字段与原成功基线等价，仅补了空字段 title
+    const merged = { ...base, bookSourceGroup: '综合书源',
+      ruleContent: { content: 'id.content@text', title: 'h1@text' } };
+    const rep = store.replaceGroupWithMerged({ ids: [a.id, dup.id], source: merged });
+    assert.equal(rep.baseline_protected, true);
+    assert.equal(rep.deleted_ids.length, 1);
+    const after = store.get(a.id);
+    assert.equal(after.last_validated_at_ms, before.last_validated_at_ms);
+    assert.equal(after.verdict, 'valid');
+    assert.equal(after.disposition, 'ENABLE');
+
+    // 低准确率校验器误判失败：仅记录诊断报告，不清除成功时间点、不写失败分组标签
+    const checked = store.recordValidation(a.id,
+      { verdict: 'unknown', disposition: 'REVIEW', error_kind: 'EMPTY_SEARCH_RESULT', all_four_pass: false },
+      { failGroup: '搜索词无匹配结果', preserveSuccess: rep.baseline_protected });
+    assert.equal(checked.last_validated_at_ms, before.last_validated_at_ms);
+    assert.equal(checked.verdict, 'valid');
+    assert.equal(checked.disposition, 'ENABLE');
+    assert.equal(checked.result.baseline_protected, true);
+    assert.equal(checked.group_name, '综合书源');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('普通校验失败也不得降级已确定成功的书源（仅记录诊断报告）', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-validate-protect-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('ok', '成功源'), origin: 'test' });
+    store.recordValidation(a.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    const before = store.get(a.id);
+    const after = store.recordValidation(a.id,
+      { verdict: 'rule_mismatch', disposition: 'QUARANTINE', error_kind: 'TOC_EMPTY', all_four_pass: false, kuyue_groups: ['搜索目录失效'] },
+      { failGroup: '搜索目录失效' });
+    assert.equal(after.last_validated_at_ms, before.last_validated_at_ms);
+    assert.equal(after.verdict, 'valid');
+    assert.equal(after.disposition, 'ENABLE');
+    assert.equal(after.group_name, a.group_name);
+    assert.equal(after.result.baseline_protected, true);
+    // 显式允许降级时（例如人工确认规则已失效）仍可写入失败状态
+    const forced = store.recordValidation(a.id,
+      { verdict: 'rule_mismatch', disposition: 'QUARANTINE', all_four_pass: false },
+      { failGroup: '搜索目录失效', preserveSuccess: false });
+    assert.equal(forced.last_validated_at_ms, null);
+    assert.equal(forced.disposition, 'QUARANTINE');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

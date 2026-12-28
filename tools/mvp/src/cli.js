@@ -43,7 +43,7 @@ async function main() {
   const s0 = validateS0(source);
   const result = s0.length
     ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true, stage_matrix: {}, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], sandbox_events: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }], evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-    : await checkSource(source, { timeoutMs: Number(arg('timeout', 10000)) });
+    : await checkSource(source, { timeoutMs: Number(arg('timeout', 10000)), scriptProbe: process.argv.includes('--script-probe') });
   result.source_url = source.source_url || source.bookSourceUrl;
 
   const prompt = buildPrompt({ source, result, extractNotes: extractInfo ? extractInfo.notes : [], scope: arg('scope', 'full'), goal: arg('goal', '') });

@@ -401,7 +401,7 @@ async function runValidate(scope) {
     }
   }, 700);
   try {
-    const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays(), workers: Number($('lib-workers').value) || 4 });
+    const data = await api('/api/library/validate', { scope, ids: [...selected], days: activeDays(), workers: Number($('lib-workers').value) || 4, scriptProbe: $('lib-script-probe')?.checked === true });
     $('progress-fill').style.width = '100%';
     $('progress-num').textContent = data.total + ' / ' + data.total;
     await refreshLib();
@@ -857,7 +857,7 @@ async function submitValidate() {
   try { source = currentSource(); } catch (e) { return toast(e.message, 'err'); }
   $('s2-submit').disabled = true;
   try {
-    const payload = { source, extractNotes, scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() };
+    const payload = { source, extractNotes, scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim(), scriptProbe: $('lib-script-probe')?.checked === true };
     if (editingId) payload.libraryId = editingId;
     const data = await api('/api/validate', payload);
     step3 = { source, result: data.result, logMd: data.logMd, prompt: data.prompt };

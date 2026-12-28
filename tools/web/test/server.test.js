@@ -449,3 +449,29 @@ test('部分链路失败给出具体环节：失败类型带（目录）且分�
   const two = { ...result, stage_matrix: { ...result.stage_matrix, toc: { status: 'failed' }, content: { status: 'failed' } } };
   assert.equal(failGroupLabel(two), '部分链路失败（目录、正文）');
 });
+
+test('删除 API 保护已确定成功源，仅删除非成功源', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-delete-protect-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const web = createServer(store);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const ok = store.upsert({ source: {
+    bookSourceName: '成功源', bookSourceUrl: 'https://ok.test/', bookSourceType: 0,
+    searchUrl: 'https://ok.test/s?q={{key}}', ruleSearch: { bookList: 'li' }, ruleToc: { chapterList: 'li' }, ruleContent: { content: 'div' },
+  }, origin: 'test' });
+  const dead = store.upsert({ source: {
+    bookSourceName: '失效源', bookSourceUrl: 'https://dead.test/', bookSourceType: 0,
+    searchUrl: 'https://dead.test/s?q={{key}}', ruleSearch: { bookList: 'li' }, ruleToc: { chapterList: 'li' }, ruleContent: { content: 'div' },
+  }, origin: 'test' });
+  store.recordValidation(ok.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+  const res = await fetch(`http://127.0.0.1:${webPort}/api/library/delete`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: [ok.id, dead.id] }),
+  }).then((r) => r.json());
+  assert.equal(res.deleted, 1);
+  assert.deepEqual(res.protected_ids, [ok.id]);
+  assert.ok(store.get(ok.id));
+  assert.equal(store.get(dead.id), null);
+});

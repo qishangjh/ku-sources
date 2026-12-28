@@ -143,7 +143,7 @@ test('enabledExplore=false 时跳过发现分支，不误报脚本待实测', as
   assert.ok(result.log.some((x) => x.phase === 'DISCOVERY' && x.message.includes('enabledExplore=false')));
 });
 
-test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自动禁用）', async (t) => {
+test('简单 JSONPath 接口可离线解析；含 @js: 的 JSON 规则返回 REVIEW 而非 QUARANTINE（软失败不自动禁用）', async (t) => {
   const http = require('node:http');
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -158,8 +158,15 @@ test('JSON 接口草稿校验返回 REVIEW 而非 QUARANTINE（软失败不自�
     ruleSearch: { bookList: '$.data[*]', name: '$.name', bookUrl: '$.url' },
   });
   const result = await checkSource(src, { timeoutMs: 3000 });
-  assert.equal(result.stage_matrix.search.status, 'needs_client_test');
-  assert.equal(result.disposition, 'REVIEW');
+  assert.equal(result.stage_matrix.search.status, 'passed');
+  assert.equal(result.stage_matrix.search.reason, '命中首条书「书一」');
+  const scriptSrc = {
+    ...src,
+    ruleSearch: { ...src.ruleSearch, bookUrl: '$.url<js>result + "?x=1"</js>' },
+  };
+  const scriptResult = await checkSource(scriptSrc, { timeoutMs: 3000 });
+  assert.equal(scriptResult.stage_matrix.search.status, 'needs_client_test');
+  assert.equal(scriptResult.disposition, 'REVIEW');
 });
 
 test('内联 @js: 规则（tag.a.0@data-bid@js:...）与 data-* 属性可求值', () => {
@@ -226,4 +233,215 @@ test('部分链路失败定位具体环节：failedStages 列出 failed 环节�
   // 边界：详情规则缺失（info skipped）但目录/正文通过 → 归到详情
   assert.deepEqual(failedStages(st('passed', 'not_applicable', 'skipped', 'passed', 'passed')), ['info']);
   assert.deepEqual(STAGE_LABELS, { search: '搜索', discovery: '发现', info: '详情', toc: '目录', content: '正文' });
+});
+
+test('抓取器排除 password 表单字段与静态资源误识别为 JSON API', () => {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>测试</title></head><body>
+    <form action="/search" method="get"><input name="password"><input name="keyword"></form>
+    <script>var img = "https://cdn.example.com/api/imageV2/t/1/thumb.webp"; var js = "https://cdn.example.com/api/jquery.cookie.js";</script>
+    <ul class="book-list"><li><a href="/b/1">书一</a></li><li><a href="/b/2">书二</a></li><li><a href="/b/3">书三</a></li></ul>
+  </body></html>`;
+  const { draft, notes } = extractFromHtml(html, 'https://example.com/', { charset: 'utf-8' });
+  assert.match(draft.searchUrl, /keyword=\{\{key\}\}/);
+  assert.doesNotMatch(draft.searchUrl, /password/);
+  assert.ok(!notes.some((n) => n.includes('thumb.webp') || n.includes('jquery.cookie.js')));
+});
+
+test('校验器支持 POST 搜索与相对路径 searchUrl/exploreUrl', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/search')) {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => {
+        if (!body.includes('searchkey=')) { res.writeHead(400); return res.end('bad'); }
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<tbody><tr><td><a href="/book/1">书一</a></td></tr></tbody>');
+      });
+    } else if (req.url === '/book/1') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><body><a href="/catalog/1">目录</a></body></html>');
+    } else if (req.url === '/catalog/1') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<tr itemprop="chapter"><td><a href="/c/1">第一章</a></td></tr>');
+    } else {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<div id="content">正文</div>');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const src = baseDraft({
+    bookSourceUrl: base,
+    searchUrl: 'search.php,{\n"method": "POST",\n"body": "searchkey={{key}}"\n}',
+    ruleSearch: { bookList: '@css:tbody tr', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { tocUrl: '@css:a[href*="catalog"]@href' },
+    ruleToc: { chapterList: '@css:tr[itemprop~=chapter]', chapterUrl: 'tag.a@href' },
+    ruleContent: { content: 'id.content@text' },
+  });
+  const result = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(result.stage_matrix.search.status, 'passed');
+  assert.equal(result.disposition, 'ENABLE');
+});
+
+test('规则引擎支持 text.关键词@href、裸属性与内嵌 <js> 声明式前缀', () => {
+  const html = '<li><a href="/catalog/1">章节目录</a></li><a href="articles/a.html?x=1&amp;y=2">正文</a>';
+  assert.equal(evaluateRule('text.章节目录@href', html, 'https://example.com/').value, '/catalog/1');
+  assert.equal(evaluateRule('href', '<a href="articles/a.html">正文</a>', 'https://example.com/').value, 'articles/a.html');
+  assert.equal(evaluateRule('text', '<a href="/catalog/1">正文</a>', 'https://example.com/').value, '正文');
+  assert.equal(evaluateRule('ul li a\n<js>result</js>', '<ul><li><a href="/c1">第一章</a></li><li><a href="/c2">第二章</a></li></ul>', 'https://example.com/').value,
+    '第一章\n第二章');
+});
+
+test('目录链路修复：text. 目录入口、分组标题跳过、&amp; 解码与 <js> tocUrl 求值', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => {
+    const send = (body, ct = 'text/html; charset=utf-8') => { res.writeHead(200, { 'Content-Type': ct }); res.end(body); };
+    if (req.url.startsWith('/search')) {
+      send('<ul><li><a href="/book/1">书一</a></li></ul>');
+    } else if (req.url === '/book/1') {
+      send('<h1>书一</h1><a href="/catalog/1">章节目录</a>');
+    } else if (req.url === '/catalog/1') {
+      send('<h2 class="section-title">专题</h2><a class="article-title" href="/read/1?a=1&amp;b=2">第一章</a>');
+    } else if (req.url.startsWith('/read/1?')) {
+      send('<div id="content">正文内容</div>');
+    } else {
+      res.writeHead(404); res.end('not found');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const makeSrc = (tocUrl, chapterList, chapterUrl) => baseDraft({
+    bookSourceUrl: base,
+    searchUrl: `${base}/search?q={{key}}`,
+    ruleSearch: { bookList: '@css:ul li', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'h1@text', tocUrl },
+    ruleToc: { chapterList, chapterName: 'text', chapterUrl },
+    ruleContent: { content: 'id.content@text' },
+  });
+  const r1 = await checkSource(makeSrc('text.章节目录@href', '.section-title,.article-title', 'href'), { timeoutMs: 3000 });
+  assert.equal(r1.stage_matrix.toc.status, 'passed');
+  assert.equal(r1.stage_matrix.content.status, 'passed');
+  assert.equal(r1.disposition, 'ENABLE');
+  assert.ok(r1.evidence.some((e) => e.phase === 'CONTENT' && e.url.includes('a=1&b=2')));
+
+  const r2 = await checkSource(makeSrc('<js>\nresult = baseUrl.split("/book/")[0] + "/catalog/1"\n</js>', '.article-title', 'href'), { timeoutMs: 3000 });
+  assert.equal(r2.stage_matrix.toc.status, 'passed');
+  assert.equal(r2.disposition, 'ENABLE');
+});
+
+test('目录链路支持 JSONPath 目录与脚本型 chapterList', async (t) => {
+  const http = require('node:http');
+  const server = http.createServer((req, res) => {
+    const send = (body, ct = 'text/html; charset=utf-8') => { res.writeHead(200, { 'Content-Type': ct }); res.end(body); };
+    if (req.url.startsWith('/search')) send('<ul><li><a href="/book/1">书一</a></li></ul>');
+    else if (req.url === '/book/1') send('<h1>书一</h1><a href="/api/toc">目录</a>');
+    else if (req.url === '/api/toc') send(JSON.stringify({ chapterlist: [{ chaptername: '第一章' }, { chaptername: '第二章' }] }), 'application/json; charset=utf-8');
+    else if (req.url === '/html-toc') send('<ol><li><a href="/c1">第一章</a></li><li><a href="/c2">第二章</a></li></ol>');
+    else send('<div id="content">正文</div>');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const src = baseDraft({
+    bookSourceUrl: base,
+    searchUrl: `${base}/search?q={{key}}`,
+    ruleSearch: { bookList: '@css:ul li', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'h1@text', tocUrl: 'tag.a@href' },
+    ruleToc: { chapterList: '$.chapterlist', chapterName: '$.chaptername' },
+    ruleContent: { content: 'id.content@text' },
+  });
+  const r = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(r.stage_matrix.toc.status, 'passed');
+
+  // 脚本型 chapterList（声明式前缀 + <js> 排序/过滤），离线沙箱以声明式结果为 result 求值
+  const srcScript = baseDraft({
+    bookSourceUrl: base,
+    searchUrl: `${base}/search?q={{key}}`,
+    ruleSearch: { bookList: '@css:ul li', name: 'tag.a@text', bookUrl: 'tag.a@href' },
+    ruleBookInfo: { name: 'h1@text', tocUrl: '<js>\nresult = baseUrl.split("/book/")[0] + "/html-toc"\n</js>' },
+    ruleToc: { chapterList: 'ol li a\n<js>\nlist = []\nfor (i = 0; i < result.split("\\n").length; i++) list.push(result.split("\\n")[i])\nlist.join("\\n")\n</js>', chapterName: 'text', chapterUrl: 'href' },
+    ruleContent: { content: 'id.content@text' },
+  });
+  const rScript = await checkSource(srcScript, { timeoutMs: 3000 });
+  assert.equal(rScript.stage_matrix.toc.status, 'passed');
+});
+
+test('站点存活判定：只判证据确凿的失效，不误删反爬/API/超时源', () => {
+  const { classifySiteAlive } = require('../src/siteAlive');
+  const p502 = { ok: true, status: 502, code: '', title: '' };
+  const p404 = { ok: true, status: 404, code: '', title: '' };
+  const p403 = { ok: true, status: 403, code: '', title: 'Just a moment...' };
+  const p200 = { ok: true, status: 200, code: '', title: '正常小说站', text: '首页 搜索 分类' };
+  const pTimeout = { ok: false, status: 0, code: '20', message: 'This operation was aborted' };
+  assert.equal(classifySiteAlive({ url: 'https://a.test/', probes: [p502, p502, p502], searchProbe: p502 }).category, 'DEAD');
+  assert.equal(classifySiteAlive({ url: 'http://api.17k.com', probes: [p404, p404], searchProbe: p200 }).category, 'ALIVE');
+  assert.equal(classifySiteAlive({ url: 'https://b.test/', probes: [p403], searchProbe: p403 }).category, 'ALIVE_BLOCKED');
+  assert.equal(classifySiteAlive({ url: 'https://c.test/', probes: [pTimeout, pTimeout], searchProbe: null }).category, 'UNKNOWN');
+  assert.equal(classifySiteAlive({ url: 'https://d.test/', probes: [{ ...p200, text: '本站已暂停运营 Site Offline' }] }).category, 'DEAD');
+  assert.equal(classifySiteAlive({ url: 'https://e.test/', probes: [p200], success: true }).category, 'PROTECTED_SUCCESS');
+});
+
+test('探测词空结果换词复核：空 JSON / 空数组不判「搜索失效」', async (t) => {
+  const http = require('node:http');
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    const kw = decodeURIComponent(new URL(req.url, 'http://x').searchParams.get('q') || '');
+    seen.push(kw);
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(kw === '我的' ? '{"code":0,"data":[]}' : '{"data":[{"name":"书一","url":"/b/1"}]}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const src = baseDraft({
+    bookSourceUrl: base, searchUrl: `${base}/api?q={{key}}`,
+    ruleSearch: { bookList: 'data', name: 'name', bookUrl: 'url' },
+    ruleBookInfo: { name: 'h1@text' }, ruleToc: { chapterList: 'a' }, ruleContent: { content: 'div' },
+  });
+  const r = await checkSource(src, { timeoutMs: 3000 });
+  assert.equal(r.stage_matrix.search.status, 'passed');
+  assert.equal(seen[0], '我的');
+  assert.ok(seen.includes('小说'));
+  assert.ok(!r.kuyue_groups.includes('搜索失效'));
+});
+
+test('JSONPath 支持无 $ 前缀、多索引、递归下降与 {{$.}} 模板', () => {
+  const { evaluateRule } = require('../src/rules');
+  const http = require('node:http');
+  // 直接测 check.js 内的 JSONPath 解析行为
+  const doc = { data: { datas: { list: [{ name: '书一', id: 7 }] } }, Novels: [{ NovelName: 'A' }, { NovelName: 'B' }], meta: { book: { title: 'T' } } };
+  const { checkSource } = require('../src/check');
+  return new Promise(async (resolve) => {
+    const server = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      if (req.url.startsWith('/list')) res.end(JSON.stringify(doc.data.datas.list.map((x) => ({ name: x.name, url: `/b/${x.id}` }))));
+      else res.end(JSON.stringify(doc));
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const src = baseDraft({
+      bookSourceUrl: base, searchUrl: `${base}/search?q={{key}}`,
+      ruleSearch: { bookList: 'data.datas.list', name: 'name', bookUrl: 'https://x.test/b/{{$.id}}' },
+    });
+    const r = await checkSource(src, { timeoutMs: 3000 });
+    server.close(() => { assert.equal(r.stage_matrix.search.status, 'passed'); resolve(); });
+  });
+});
+
+test('网页提取自动生成发现入口与 ruleExplore 草稿', () => {
+  const html = `<!doctype html><html><body>
+    <nav><a href="/fenlei/xuanhuan/1.html">玄幻</a><a href="/fenlei/dushi/2.html">都市</a><a href="/rank/1.html">排行榜</a></nav>
+    <div class="book-list"><ul>
+      <li><a href="/b/1">书一</a></li><li><a href="/b/2">书二</a></li><li><a href="/b/3">书三</a></li>
+    </ul></div>
+  </body></html>`;
+  const { draft, notes } = extractFromHtml(html, 'https://site.test/', { charset: 'utf-8' }, { useTemplate: false });
+  assert.equal(draft.enabledExplore, true);
+  assert.match(draft.exploreUrl, /玄幻::https:\/\/site\.test\/fenlei\/xuanhuan\/1\.html/);
+  assert.match(draft.exploreUrl, /都市::https:\/\/site\.test\/fenlei\/dushi\/2\.html/);
+  assert.ok(draft.ruleExplore.bookList);
+  assert.ok(notes.some((n) => n.includes('分类/榜单入口')));
 });

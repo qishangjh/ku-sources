@@ -47,6 +47,27 @@ function sourceHash(source) {
   return crypto.createHash('sha256').update(JSON.stringify(source)).digest('hex').slice(0, 16);
 }
 
+function isEmptyRuleValue(v) {
+  return v === undefined || v === null || v === '' || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+}
+/** 合并后是否完整保留了成功基线的关键规则（允许补齐空字段，不允许覆盖或删除已有非空规则）。 */
+const BASELINE_RULE_KEYS = ['searchUrl', 'ruleSearch', 'ruleBookInfo', 'ruleToc', 'ruleContent', 'ruleExplore', 'exploreUrl', 'enabledExplore'];
+function rulesCompatible(base, merged) {
+  return BASELINE_RULE_KEYS.every((k) => {
+    const a = base && base[k];
+    const b = merged && merged[k];
+    if (isEmptyRuleValue(a)) return true;
+    if (typeof a === 'object' && !Array.isArray(a)) {
+      // 逐子字段比对：基线中每个非空子字段必须原样保留，允许补齐原本为空的子字段
+      return Object.entries(a).every(([sub, av]) => isEmptyRuleValue(av) || (b && JSON.stringify(b[sub]) === JSON.stringify(av)));
+    }
+    return JSON.stringify(a) === JSON.stringify(b);
+  });
+}
+function isRowSuccessItem(row) {
+  return Boolean(row && row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid');
+}
+
 function isSuccess(result) {
   return Boolean(result && result.verdict === 'valid' && result.disposition === 'ENABLE');
 }
@@ -177,24 +198,33 @@ class LibraryStore {
     return this.list().filter((r) => set.has(r.id));
   }
 
-  recordValidation(id, result, { logMd = '', promptMd = '', failGroup = '' } = {}) {
+  recordValidation(id, result, { logMd = '', promptMd = '', failGroup = '', preserveSuccess = true } = {}) {
     const now = new Date().toISOString();
     const ok = isSuccess(result);
     assertSafeText(JSON.stringify(result));
     const row = this.get(Number(id));
     if (!row) return null;
+    // 基线成功保护：已校验成功的书源是确定成功的；低准确率校验器的失败结果只作诊断记录，
+    // 不得清空成功时间点、降级状态或写入「未通过:」标签（合并重复时尤其重要）。
+    const wasSuccess = row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid';
+    const protectedBaseline = Boolean(preserveSuccess && wasSuccess && !ok);
+    const effectiveOk = ok || protectedBaseline;
+    const report = protectedBaseline ? { ...result, baseline_protected: true, baseline_note: '已有成功基线受保护，本次失败仅作诊断' } : result;
     // 校验不通过的原因计入分组（group_name 列自动标签 `未通过:原因`）；不污染 source_json 里的 bookSourceGroup，
     // 导出到 KUreader 的 JSON 保持干净；下次校验通过会自动移除该标签。
-    const group = mergeFailGroup(row.group_name, failGroup, ok);
+    const group = protectedBaseline ? stripAutoFailTags(splitGroups(row.group_name)).join(',')
+      : mergeFailGroup(row.group_name, failGroup, ok);
     this.db.prepare(`
       UPDATE book_sources SET last_checked_at=?,
         last_validated_at=?, last_validated_at_ms=?,
         verdict=?, disposition=?, all_four_pass=?, report_json=?, log_md=?, prompt_md=?, updated_at=?,
         group_name=?
       WHERE id=?
-    `).run(now, ok ? now : null, ok ? Date.now() : null,
-      String(result.verdict || 'unknown'), String(result.disposition || 'REVIEW'),
-      result.all_four_pass ? 1 : 0, JSON.stringify(result), String(logMd || ''), String(promptMd || ''), now,
+    `).run(now, effectiveOk ? (protectedBaseline ? row.last_validated_at : now) : null,
+      effectiveOk ? (protectedBaseline ? row.last_validated_at_ms : Date.now()) : null,
+      effectiveOk ? 'valid' : String(result.verdict || 'unknown'),
+      effectiveOk ? 'ENABLE' : String(result.disposition || 'REVIEW'),
+      effectiveOk ? 1 : 0, JSON.stringify(report), String(logMd || ''), String(promptMd || ''), now,
       group, Number(id));
     return this.get(Number(id));
   }
@@ -237,21 +267,37 @@ class LibraryStore {
    * - 组内没有相同身份键时先删除旧记录，再按新身份入库；
    * - 只改本机源库，不触碰 sources/*.json；校验状态由调用方随后刷新。
    */
-  replaceGroupWithMerged({ ids = [], source, origin = 'merge' } = {}) {
+  replaceGroupWithMerged({ ids = [], source, origin = 'merge', preserveSuccess = true } = {}) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
     if (!source.bookSourceUrl) throw new Error('source.bookSourceUrl 缺失，无法计算 identity_key');
     const oldRows = (ids || []).map(Number).filter(Number.isInteger).map((id) => this.get(id)).filter(Boolean);
     const key = identityKey(source);
     const keep = oldRows.find((r) => r.identity_key === key) || null;
+    // 基线保护优先看即将原地保留的那条记录自身是否成功，避免误用组内其他身份的成功源
+    const baseline = (keep && isRowSuccessItem(keep)) ? keep : oldRows.find(isRowSuccessItem) || null;
     const deletedIds = oldRows.filter((r) => !keep || r.id !== keep.id).map((r) => r.id);
     const deleted = deletedIds.length ? this.delete(deletedIds) : 0;
     const saved = keep ? this.updateSource(keep.id, source) : this.upsert({ source, origin });
+    // 基线成功保护：组内已有确定成功的书源且合并未改动其关键规则时，保留成功时间点与状态，
+    // 不因规则外字段补齐或低准确率校验器误判而降级。
+    let baselineProtected = false;
+    if (preserveSuccess && baseline && baseline.identity_key === key && rulesCompatible(baseline.source, source)) {
+      const baseGroup = stripAutoFailTags(splitGroups(String(source.bookSourceGroup || ''))).join(',');
+      this.db.prepare(`
+        UPDATE book_sources SET last_validated_at=?, last_validated_at_ms=?,
+          verdict='valid', disposition='ENABLE', all_four_pass=1, group_name=? WHERE id=?
+      `).run(baseline.last_validated_at, baseline.last_validated_at_ms,
+        mergeFailGroup(baseGroup, '', true), saved.id);
+      baselineProtected = true;
+    }
     return {
-      item: saved,
+      item: this.get(saved.id),
       replaced_ids: oldRows.map((r) => r.id),
       deleted_ids: deletedIds,
       deleted_count: deleted,
       kept_id: keep ? keep.id : null,
+      baseline_protected: baselineProtected,
+      baseline_id: baseline ? baseline.id : null,
     };
   }
 
