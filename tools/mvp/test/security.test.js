@@ -219,7 +219,7 @@ test('P0 解压后大小限制：gzip 炸弹按解压后字节截止', async (t)
 
 // ===== 三、独立低权限沙箱 =====
 
-test('P0 沙箱隔离：以 nobody 降权运行且未降级', { skip: process.platform === 'win32' ? 'Windows 无 nobody 降权（改用独立进程 + 权限模型 + 最小环境变量，元数据标记 degraded=windows_no_setuid）' : false }, () => {
+test('P0 沙箱隔离：以 nobody 降权运行且未降级', { skip: process.platform === 'win32' ? 'Windows 无 nobody 降权（改用独立进程 + 权限模型 + 最小环境变量，元数据 reasons 保留 windows_no_setuid）' : false }, () => {
   const r = runJs('result = "isolated";', {});
   assert.equal(r.ok, true);
   assert.equal(r.value, 'isolated');

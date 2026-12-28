@@ -146,10 +146,13 @@ function runInIsolatedProcess(payload, timeoutMs = 8000) {
 }
 
 function interpretResult(r, canDropPrivileges, diagnostics) {
+  // Windows 无 setuid 降权能力，属于平台固有差异（独立进程 + 权限模型 + 最小环境变量隔离），
+  // 不是运行时隔离降级；reasons 仍如实保留 windows_no_setuid 供审计。
+  const degradationReasons = diagnostics.filter((d) => d !== 'windows_no_setuid');
   const isolation = {
     isolated: true,
     uid: canDropPrivileges ? SANDBOX_UID : process.getuid?.() ?? null,
-    degraded: diagnostics.length > 0,
+    degraded: degradationReasons.length > 0,
     reasons: diagnostics,
     timedOut: r.error?.code === 'ETIMEDOUT' || r.signal === 'SIGTERM' || r.signal === 'SIGKILL',
     killedByResourceLimit: r.signal === 'SIGXCPU' || r.status === 137,
