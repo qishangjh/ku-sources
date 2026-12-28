@@ -1,0 +1,23 @@
+/** 前端入口：装配各模块、关闭弹窗与初始化渲染 */
+import { $, VIEW_TITLES, toast } from './utils.js';
+import { actions } from './bridge.js';
+import './library.js';
+import './groups.js';
+import './dedupe.js';
+import './detail.js';
+import './similar.js';
+import './editor.js';
+
+export function closeModals() {
+  $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open');
+  $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open');
+  $('dedupe-modal').classList.remove('open'); $('group-modal').classList.remove('open');
+}
+actions.closeModals = closeModals;
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { actions.closePopover(); closeModals(); } });
+
+actions.renderFormFields();
+actions.refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));
+const initialView = location.hash.replace('#', '');
+if (VIEW_TITLES[initialView]) actions.showView(initialView);

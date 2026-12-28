@@ -1,0 +1,97 @@
+/** 通用工具、图标与静态常量（不依赖任何业务状态） */
+
+export const ICONS = {
+  filter: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>',
+  check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  db: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>',
+  shield: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+  clock: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  empty: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>'
+};
+
+export const COLS = [
+  { key: 'check', label: '', w: 40, min: 40, fixed: true },
+  { key: 'order', label: '顺序', w: 72, min: 72, fixed: true },
+  { key: 'id', label: 'ID', w: 56, min: 56 },
+  { key: 'name', label: '名称', w: 160, min: 60 },
+  { key: 'group_name', label: '分组（可改）', w: 180, min: 70, filter: 'group' },
+  { key: 'type_label', label: '源类型', w: 80, min: 60, filter: 'type' },
+  { key: 'error_label', label: '失败类型', w: 140, min: 60 },
+  { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
+  { key: 'last_checked_at', label: '最近校验', w: 140, min: 60 },
+  { key: 'last_validated_at', label: '成功时间', w: 150, min: 60, filter: 'status' },
+  { key: 'action', label: '操作', w: 84, min: 60 }
+];
+
+export const WIDTH_KEY = 'ku-sources.lib.colWidths.v3';
+export const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'success', label: '已成功' },
+  { key: 'fail', label: '未成功（含未校验）' },
+  { key: 'null', label: '未校验成功（成功时间为空）' },
+  { key: 'due3', label: '3 天前未成功' },
+  { key: 'due7', label: '7 天前未成功' },
+  { key: 'due30', label: '30 天前未成功' },
+  { key: 'audit', label: '审核中（含审核标签）' },
+  { key: 'ungrouped', label: '未分组' }
+];
+export const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助' };
+export const REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似' };
+export const SIMILAR_REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似', same_host: '同域名' };
+
+export const $ = (id) => document.getElementById(id);
+
+export function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+export function toast(msg, kind = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + kind;
+  el.innerHTML = (kind === 'ok' ? ICONS.check : '') + '<span>' + esc(msg) + '</span>';
+  $('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+export function fmt(s) { return s ? String(s).replace('T', ' ').slice(0, 19) : '—'; }
+export function fmtShort(s) { return s ? String(s).replace('T', ' ').slice(5, 16) : '—'; }
+
+export async function api(path, body) {
+  const resp = await fetch(path, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const data = await resp.json();
+  if (!resp.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || ('HTTP ' + resp.status));
+  return data;
+}
+
+export function download(name, text) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function copyText(text, msg) {
+  navigator.clipboard.writeText(text).then(() => toast(msg, 'ok')).catch(() => toast('复制权限受限，请手动全选复制', 'err'));
+}
+
+export function splitTags(s) { return String(s || '').split(/[,，]/).map((x) => x.trim()).filter(Boolean); }
+export function dueCutoff(d) { return Date.now() - d * 86400000; }
+export function isDue(item, d) { return item.last_validated_at === null || Date.parse(item.last_validated_at) < dueCutoff(d); }
+export function toBookSource(x) {
+  return x.source ? x.source : { bookSourceName: x.name, bookSourceUrl: x.url, bookSourceType: x.type, bookSourceGroup: x.group_name };
+}
+
+export function parseMergeJson(text) {
+  const parsed = JSON.parse(text);
+  const arr = Array.isArray(parsed) ? parsed : [parsed];
+  if (!arr.length || arr.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) {
+    throw new Error('合并结果必须是书源 JSON 对象，或由书源对象组成的数组');
+  }
+  return arr;
+}
+
+export function applyResultSummary(lib) {
+  return lib.successful ? '校验通过（valid / ENABLE）' : '校验未通过：' + (lib.error_label || lib.verdict || '未知原因') + '（原因已计入分组）';
+}

@@ -72,9 +72,14 @@ function runEvidenceCli(args) {
   });
 }
 
+const STATIC_FILES = new Set([
+  'index.html', 'style.css',
+  'js/utils.js', 'js/state.js', 'js/bridge.js', 'js/library.js', 'js/groups.js',
+  'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js', 'js/main.js',
+]);
+
 function serveStatic(res, name) {
-  const allowed = new Set(['index.html', 'app.js', 'style.css']);
-  if (!allowed.has(name)) return sendJson(res, 404, { code: 404, message: 'Not found' });
+  if (!STATIC_FILES.has(name)) return sendJson(res, 404, { code: 404, message: 'Not found' });
   const file = path.join(PUBLIC_DIR, name);
   const mime = name.endsWith('.html') ? 'text/html; charset=utf-8' : name.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
   fs.readFile(file, (err, buf) => {

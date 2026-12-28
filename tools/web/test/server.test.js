@@ -534,3 +534,26 @@ test('源库分组与顺序 API：分组管理、批量打标签、手工排序�
   const byName = await getWeb(webPort, '/api/library?sort=name');
   assert.deepEqual(byName.data.items.map((x) => x.name), ['丙', '乙', '甲']);
 });
+
+test('前端模块化静态资源：index.html 使用 ES module 入口，全部模块可访问且非白名单 404', async (t) => {
+  const store = new (require('../../db/store').LibraryStore)(path.join(tmp, 'static-library.sqlite'));
+  const web = createServer(store);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); store.close(); });
+  const html = await fetch(`http://127.0.0.1:${webPort}/`).then((r) => r.text());
+  assert.match(html, /<script type="module" src="\/js\/main\.js"><\/script>/);
+
+  const publicDir = path.join(__dirname, '..', 'public');
+  const modules = fs.readdirSync(path.join(publicDir, 'js')).filter((f) => f.endsWith('.js')).sort();
+  assert.ok(modules.length >= 10, '前端应已拆分为多个模块');
+  for (const name of modules) {
+    const resp = await fetch(`http://127.0.0.1:${webPort}/js/${name}`);
+    assert.equal(resp.status, 200, `/js/${name} 应可访问`);
+    assert.match(resp.headers.get('content-type') || '', /javascript/);
+    assert.ok((await resp.text()).length > 0);
+  }
+  for (const denied of ['/app.js', '/js/../server.js', '/js/nonexistent.js']) {
+    const resp = await fetch(`http://127.0.0.1:${webPort}${denied}`);
+    assert.equal(resp.status, 404, `${denied} 应被白名单拒绝`);
+  }
+});

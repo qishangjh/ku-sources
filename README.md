@@ -107,7 +107,7 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 34 + DB 15 + Web 8 = 57）
+npm test          # 全部离线回归（MVP 34 + DB 17 + Web 10 = 61）
 ```
 
 源库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用；`.runtime/` 是本机备份/临时目录，不进仓库。
@@ -125,6 +125,7 @@ npm start
 - **分组与顺序管理**：点侧栏「管理分组」或工具栏「管理分组 / 批量分组」，可新建、重命名、删除（可选迁移组内书源到目标分组）、↑↓ 调整分组顺序，并对勾选书源一键「追加 / 设为唯一 / 移除」用户分组；自动标签 `未通过:` / `审核:` 原样保留，改分组不清除成功时间。表格首列 `⋮⋮` 可拖拽或用 ↑↓ 调整书源顺序，支持按名称 / 成功时间 / 最近校验 / ID / 更新时间查看；**手工顺序即导出顺序**，仅重排当前筛选出的行在全局序列中的相对位置，不扰动其他行。
 - **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次，返回 `baseline_protected` 说明；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
 - **合并手机客户端校验结果**：`merge-client --file bookSource.json` 读入酷阅/Legado 导出的书源数组，按 `identity_key` 对齐源库：`bookSourceGroup` 未带失效类标签（`失效` / `校验超时`）即记为校验成功（`valid/ENABLE`、写成功时间、清除旧 `未通过:` 标签）；带失效标签（如 `网站失效`、`搜索目录失效`、`js失效`、`校验超时`）或注释首行 `// Error: xxx`（如 `下载链接为空`）记为未通过，原因写入失败类型与分组 `未通过:<原因>`；同时剔除旧分组里客户端历史残留的失效标签（书源 JSON 的 `bookSourceGroup` 同步清理，规则字段不动）。导出中未命中的书源以 `unmatched` 列出并给出同站点候选。
+- **前端模块化**：`public/index.html` 通过 `<script type="module" src="/js/main.js">` 加载 11 个原生 ES Modules（无需构建工具），按职责拆为工具常量、共享状态、源库视图、分组管理、查重合并、详情/导入、相似对比、契约表单与向导；共享状态集中在 `state.js`，跨模块动作通过 `bridge.js` 注册表注入，**模块依赖为单向树、零循环引用**；服务端静态白名单仅放行 `index.html`、`style.css` 与 `js/` 下已登记模块，路径穿越与旧 `/app.js` 均返回 404。
 
 ### 方式二：源库命令行
 
@@ -201,6 +202,16 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 tools/
   web/                  3 步向导 + 源库管理 Web 服务与前端（server.js / public/ / test/）
+    public/js/          原生 ES Modules 前端（零构建，入口 main.js）
+      main.js           装配各模块、全局 Escape 与初始化渲染
+      utils.js / state.js / bridge.js  通用工具与常量 / 单一共享状态 / 跨模块动作注册表
+      library.js        源库表格、侧栏筛选、手工排序、列宽、批量校验与导出
+      groups.js         分组管理弹窗（新建/改名/删除迁移/排序/批量打标签）
+      dedupe.js         查重与合并工作流、删除确认弹窗
+      detail.js         详情抽屉与导入弹窗
+      similar.js        相似书源并排对比与合并应用
+      formSchema.js     BookSource 8 分区 / 86 字段契约定义
+      editor.js         视图导航、步骤 1/2/3 向导与字段表单
   db/                   本地 SQLite 源库（store.js / cli.js / client-merge.js / data/library.sqlite 随仓库提交）
   mvp/                  单条执行引擎（CLI、提取、规则求值、沙箱、日志、prompt）
     src/
