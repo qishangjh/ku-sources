@@ -7,7 +7,7 @@
  */
 const { httpGet, httpRequest } = require('./fetch');
 const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs, extractInlineJs } = require('./rules');
-const { runJs, makeSyncHttp } = require('./jsSandbox');
+const { runJsAsync, makeSyncHttp } = require('./jsSandbox');
 const { looksLikeJsonPathRule, evalSimpleJsonPath } = require('./jsonPath');
 
 /** 搜索探测词：首选「我的」（常见字，站点命中率高），无结果时按候选顺序复核，避免把「空搜索结果」误判为「规则失效」。 */
@@ -125,7 +125,7 @@ function parseExploreUrls(expr) {
 }
 
 /** 从 JSON 请求响应中提取首条书（不执行脚本，纯离线 JSONPath）。 */
-function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = {}) {
+async function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = {}) {
   const events = [];
   const probe = jsCtx.scriptProbe === true;
   let doc;
@@ -142,7 +142,7 @@ function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = 
     }
     const code = extractJs(head);
     if (code) {
-      const js = runJs(code, { ...jsCtx, html: body, baseUrl, result: body, json: doc, outputHints: ['result', 'Json', 'json'] });
+      const js = await runJsAsync(code, { ...jsCtx, html: body, baseUrl, result: body, json: doc, outputHints: ['result', 'Json', 'json'] });
       events.push(...(js.events || []));
       if (!js.ok) {
         stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: js.errorKind });
@@ -160,7 +160,7 @@ function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = 
     return { book: null, status: 'failed', errorKind: 'CSS_TOKEN_MISS', events };
   }
   const first = arr[0] && typeof arr[0] === 'object' ? arr[0] : { value: arr[0] };
-  const getField = (expr) => {
+  const getField = async (expr) => {
     const s = String(expr || '').trim();
     if (!s) return '';
     for (const part of s.split('||')) {
@@ -170,7 +170,7 @@ function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = 
         if (!code) return null;
         const prefix = part.split(/<js>|@js:/i)[0].trim();
         const prior = prefix ? evalSimpleJsonPath(first, prefix.startsWith('$') ? prefix : `$.${prefix.replace(/^\./, '')}`).value : '';
-        const js = runJs(code, { ...jsCtx, html: body, baseUrl, result: prior === undefined ? '' : String(prior), json: first, outputHints: ['result'] });
+        const js = await runJsAsync(code, { ...jsCtx, html: body, baseUrl, result: prior === undefined ? '' : String(prior), json: first, outputHints: ['result'] });
         events.push(...(js.events || []));
         if (!js.ok) return null;
         return js.value.trim();
@@ -189,9 +189,9 @@ function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, jsCtx = 
     }
     return '';
   };
-  const name = getField(rule.name);
-  const bookUrl = getField(rule.bookUrl);
-  const tocUrl = getField(rule.tocUrl);
+  const name = await getField(rule.name);
+  const bookUrl = await getField(rule.bookUrl);
+  const tocUrl = await getField(rule.tocUrl);
   if (name === null || bookUrl === null) {
     stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED' });
     return { book: null, status: 'needs_client_test', errorKind: 'JS_RUNTIME_REQUIRED', events };
@@ -237,12 +237,12 @@ function pickRule(ruleObj, keys) {
   return '';
 }
 
-function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCtx = {}) {
+async function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCtx = {}) {
   if (!expr) return { value: '', status: 'skipped', events: [] };
   const start = Date.now();
   const r = evaluateRule(expr, html, baseUrl);
   if (r.needsJs) {
-    const js = runJs(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
+    const js = await runJsAsync(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
     stepLog.push({
       field: fieldName, status: js.ok ? 'passed' : 'needs_client_test',
       errorKind: js.errorKind || 'JS_RUNTIME_REQUIRED', elapsedMs: Date.now() - start,
@@ -258,11 +258,11 @@ function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCtx = {}
   return { value: r.value, status, events: [] };
 }
 
-function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}) {
+async function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}) {
   const listExpr = pickRule(rule, ['bookList']);
   const sel = selectElements(listExpr, html, baseUrl);
   if (sel.needsJs) {
-    const js = runJs(sel.jsCode, { html, baseUrl, ...jsCtx });
+    const js = await runJsAsync(sel.jsCode, { html, baseUrl, ...jsCtx });
     stepLog.push({ field: `${branch}.bookList`, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, elapsedMs: 0, events: js.events });
     return { book: null, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, events: js.events };
   }
@@ -280,7 +280,7 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}) {
   for (let i = 0; i < sel.elements.length; i++) {
     const rootHtml = $.html(sel.elements.eq(i));
     const $d = loadDoc(rootHtml);
-    const evalRel = (expr) => {
+    const evalRel = async (expr) => {
       if (!expr) return { value: '', needsJs: false };
       const r = evaluateRule(expr, rootHtml, baseUrl, { $: $d, root: $d.root() });
       if (!r.needsJs) return { value: r.value.trim(), needsJs: false };
@@ -288,15 +288,15 @@ function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}) {
       // 支持内联形式 tag.a.0@data-bid@js:...（r.jsPrefix 为前段选择器结果）与 @js: 前缀形式
       const prefix = r.jsPrefix !== undefined ? r.jsPrefix : String(expr).split(/@js:/i)[0].trim();
       const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root() }).value : '';
-      const js = runJs(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
+      const js = await runJsAsync(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
       for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
       if (!js.ok) fieldNeedsJs = true;
       return { value: (js.ok ? js.value : '').trim(), needsJs: !js.ok };
     };
-    const name = evalRel(nameExpr).value.split('\n')[0] || '';
-    const bookUrl = evalRel(urlExpr).value.split('\n')[0] || '';
+    const name = (await evalRel(nameExpr)).value.split('\n')[0] || '';
+    const bookUrl = (await evalRel(urlExpr)).value.split('\n')[0] || '';
     if (!name && !bookUrl) continue; // skip header/empty rows, like KUreader
-    book = { name, bookUrl, tocUrl: tocExpr ? evalRel(tocExpr).value : '' };
+    book = { name, bookUrl, tocUrl: tocExpr ? (await evalRel(tocExpr)).value : '' };
     break;
   }
   stepLog.push({ field: `${branch}.bookList`, status: 'passed', hits: sel.hits, value: book ? redact(book.name).slice(0, 120) : (fieldNeedsJs ? '字段规则含 @js:，需客户端实测' : '无有效首条') });
@@ -392,7 +392,7 @@ async function checkSource(source, opts = {}) {
       addLog('SEARCH', 'searchUrl 使用 @js: 脚本，未开启脚本实测', { status: 'needs_client_test' });
       searchAborted = true;
     } else {
-      const js = runJs(sp.script, probeCtx({ outputHints: ['result', 'searchUrl', 'url'] }));
+      const js = await runJsAsync(sp.script, probeCtx({ outputHints: ['result', 'searchUrl', 'url'] }));
       (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
       if (!js.ok || !js.value.trim()) {
         stage.search = { status: 'needs_client_test', error_kind: js.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: `searchUrl 脚本实测未得到地址（${js.errorKind || '空结果'}）` };
@@ -419,7 +419,7 @@ async function checkSource(source, opts = {}) {
         break;
       }
       if (parsed.inlineScript && scriptProbe) {
-        const js = runJs(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
+        const js = await runJsAsync(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
         if (js.ok && /^https?:\/\//i.test(js.value.trim())) parsed.url = js.value.trim();
       }
@@ -462,7 +462,7 @@ async function checkSource(source, opts = {}) {
         }
         let br;
         if (isJsonResponse && isJsonPathRule) {
-          br = extractFirstBookFromJson(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
+          br = await extractFirstBookFromJson(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
             probeCtx({ key, json: null, outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
           (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
           if (br.status === 'needs_client_test') {
@@ -471,7 +471,7 @@ async function checkSource(source, opts = {}) {
             break;
           }
         } else {
-          br = extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
+          br = await extractFirstBook(resp.body, resp.finalUrl, source.ruleSearch || {}, '搜索', steps,
             probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
           (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
         }
@@ -519,7 +519,7 @@ async function checkSource(source, opts = {}) {
     const resolved = [];
     for (const ep of eps) {
       if (ep.script) {
-        const js = runJs(ep.script, probeCtx({ outputHints: ['result', 'exploreUrl', 'url'] }));
+        const js = await runJsAsync(ep.script, probeCtx({ outputHints: ['result', 'exploreUrl', 'url'] }));
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
         if (js.ok && js.value.trim()) {
           addLog('DISCOVERY', `exploreUrl 脚本实测得到 ${redactUrl(js.value.trim())}`, { status: 'passed' });
@@ -553,7 +553,7 @@ async function checkSource(source, opts = {}) {
       if (scriptProbe) {
         const inline = extractInlineJs(rawEpUrl);
         if (inline !== null) {
-          const js = runJs(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
+          const js = await runJsAsync(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
           (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
           if (js.ok && js.value.trim()) epUrl = js.value.trim();
         }
@@ -581,9 +581,9 @@ async function checkSource(source, opts = {}) {
         const isJsonPathRule = looksLikeJsonPathRule(exploreRule.bookList)
           || /<js>|@js:/i.test(String(exploreRule.bookList || '').split('||')[0]);
         const br = (isJsonResponse && isJsonPathRule)
-          ? extractFirstBookFromJson(resp.body, resp.finalUrl, exploreRule, '发现', steps,
+          ? await extractFirstBookFromJson(resp.body, resp.finalUrl, exploreRule, '发现', steps,
             probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }))
-          : extractFirstBook(resp.body, resp.finalUrl, exploreRule, '发现', steps,
+          : await extractFirstBook(resp.body, resp.finalUrl, exploreRule, '发现', steps,
             probeCtx({ outputHints: ['result', 'Json', 'json', 'name', 'bookUrl'] }));
         (br.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
         if (br.status === 'needs_client_test') {
@@ -631,7 +631,7 @@ async function checkSource(source, opts = {}) {
           addLog('INFO', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
         } else {
         const nameExpr = pickRule(source.ruleBookInfo || {}, ['name']);
-        const info = evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body },
+        const info = await evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body },
           probeCtx({ outputHints: ['result', 'name'] }));
         // 未提供 ruleBookInfo.name 是可选字段缺失，不是详情链路失败（酷阅仅在有规则时校验）
         stage.info.status = info.status === 'skipped' ? 'passed' : info.status;
@@ -650,7 +650,7 @@ async function checkSource(source, opts = {}) {
             // Legado 允许 ruleBookInfo.tocUrl 用 <js>/@js: 动态拼接目录地址（如按 novelId 调接口）；
             // 无联网调用时在沙箱中求值，含联网调用则记 needs_client_test 而非误判「目录失效」。
             const code = String(tr.jsCode || '').replace(/\b(tocurl|tocUrl|toc_url)\s*=/g, 'result =');
-            const js = runJs(code, probeCtx({ html: resp.body, baseUrl: resp.finalUrl, outputHints: ['result', 'tocurl', 'tocUrl'] }));
+            const js = await runJsAsync(code, probeCtx({ html: resp.body, baseUrl: resp.finalUrl, outputHints: ['result', 'tocurl', 'tocUrl'] }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'INFO', ...e }));
             if (js.ok && js.value.trim()) {
               try { book.tocUrl = new URL(js.value.trim().split('\n')[0], resp.finalUrl).toString(); } catch (_) {}
@@ -710,7 +710,7 @@ async function checkSource(source, opts = {}) {
             // 脚本型 chapterList（如 `ol li a\n<js>...</js>`）：声明式结果作为 result 交给沙箱
             const prefix = String(expr).split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
             const base = prefix ? evaluateRule(prefix, resp.body, resp.finalUrl).value : '';
-            const js = runJs(tr.needsJs ? tr.jsCode : tocJs[1],
+            const js = await runJsAsync(tr.needsJs ? tr.jsCode : tocJs[1],
               probeCtx({ html: resp.body, baseUrl: resp.finalUrl, result: base, vars: { src: resp.body }, outputHints: ['result', 'chapters', 'Json'] }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'TOC', ...e }));
             if (js.ok) chapters = String(js.value || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -773,7 +773,7 @@ async function checkSource(source, opts = {}) {
           let chapterUrl = '';
           const jsSuffix = chapterExpr.match(/<js>([\s\S]*?)<\/js>/i) || chapterExpr.match(/@js:([\s\S]*)$/i);
           if (jsSuffix && firstHref) {
-            const js = runJs(jsSuffix[1], probeCtx({
+            const js = await runJsAsync(jsSuffix[1], probeCtx({
               html: resp.body, baseUrl: resp.finalUrl, result: firstHref,
               vars: { chapter: { title: firstTitle, name: firstTitle } },
               outputHints: ['result', 'chapterUrl', 'chapterurl'],
@@ -797,7 +797,7 @@ async function checkSource(source, opts = {}) {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
             const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl);
             if (crr.needsJs) {
-              const js = runJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
+              const js = await runJsAsync(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
               stage.content.status = js.ok ? (js.value ? 'passed' : 'failed') : 'needs_client_test';
               stage.content.error_kind = js.errorKind;
               (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'CONTENT', ...e }));
