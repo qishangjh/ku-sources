@@ -377,7 +377,7 @@ function makeSyncHttp(workerPath = path.join(__dirname, 'scriptHttpWorker.js')) 
         // 权限模型父进程启动的子进程需显式声明 --permission，否则 NODE_OPTIONS 继承会报 ERR_MISSING_OPTION
         env: {
           PATH: '/usr/bin:/bin',
-          NODE_OPTIONS: `--permission --allow-fs-read=${path.dirname(process.execPath)} --allow-fs-read=${path.resolve(__dirname, '..', '..', '..')}`,
+          NODE_OPTIONS: `--permission --allow-fs-read=${path.dirname(process.execPath)} --allow-fs-read=${path.resolve(__dirname, '..')}`,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
       });

@@ -1,7 +1,7 @@
 # KU Sources — P0 安全审计与修复报告
 
 - **基准分支 / 版本**：`main` @ `b47af5c`（2026-12-28）
-- **修复分支**：`security/p0-ssrf-sandbox`（独立分支，未合并 main，等待集成审核）
+- **修复分支**：`security/p0-ssrf-sandbox`（验收通过后经 Pull Request 合并至 `main`）
 - **审计角色**：高级应用安全工程师（实际审计 + 代码修复 + 自动化测试 + 验证）
 - **审计范围**：`tools/mvp/src/fetch.js`、`jsSandbox.js`、`scriptHttpWorker.js`、`check.js`、`tools/web/server.js` 及相关测试；以当前 main 源码为准。
 
@@ -60,9 +60,9 @@
 - **进程隔离**（`sandboxProcess.js`）：
   - 以 `nobody`（uid/gid 65534）降权运行；宿主 node 位于 `/root` 等 world 不可执行路径时，自动复制一份到 `/tmp/ku-sandbox-runtime/` 以 0755 复用。非 root 环境无法降权时**明确标记 `isolation.degraded=true` 并写出诊断事件**，不静默声称安全完成。
   - 最小环境变量：仅 `PATH=/usr/bin:/bin`，不继承宿主凭据与 `KU_ALLOW_PRIVATE`。
-  - 独立空 cwd `/tmp/ku-sandbox-cwd`；Node 权限模型 `--experimental-permission --allow-fs-read=<runtime>,<repo>`，默认禁止文件系统写入与越权读取。
+  - 独立空 cwd `/tmp/ku-sandbox-cwd`；Node 权限模型 `--experimental-permission --allow-fs-read=<runtime>,<tools/mvp>`（仅放行沙箱运行时与 mvp 依赖目录，不含 `.git`、`tools/db` 源库与其他目录），默认禁止文件系统写入与越权读取。
   - `ulimit -t <CPU秒> -f 1024 -n 128 -s 4096` + `--max-old-space-size=64` + 墙钟超时 + stdout `maxBuffer=256KB` + payload 256KB 上限。
-  - `--no-experimental-fetch` + `--frozen-intrinsics`；VM 上下文仅暴露 Legado 白名单 API，不暴露 `process`/`require`/`fetch`/`Buffer` 宿主对象；`codeGeneration: { strings:false, wasm:false }`。
+  - `--no-experimental-fetch` + `--frozen-intrinsics` + `--disallow-code-generation-from-strings`；VM 上下文仅暴露 Legado 白名单 API，不暴露 `process`/`require`/`fetch`；`codeGeneration: { strings:false, wasm:false }`。**自查加固**：发现宿主注入的函数/构造器（如 `java.log.constructor`、`String.constructor`，以及实测模式的 `Buffer.constructor`、`java.ajax.constructor`、`source.getString.constructor`、`cache.get.constructor`）可绕过上下文拿到宿主 `process`，已通过进程级禁用字符串生成代码彻底阻断，并补充 3 项回归测试；`Buffer` 仅在脚本实测模式作为受控 API 注入，构造器逃逸同样被阻断。
   - 网络仅经受控 `java.ajax` → `makeSyncHttp` → `scriptHttpWorker` → `urlGuard` 白名单策略；worker 子进程同样在 `--permission` 下运行。
 - **非阻塞适配**：新增 `runJsAsync` 与 `check.js` 异步路径（仅加 `async`/`await`，不改规则业务），避免同步进程启动阻塞 Web 事件循环、停止校验与进度轮询；`runJs` 同步签名保留兼容。
 - **兼容降级透明化**：仅当调用方显式注入自定义 `syncHttp`（受信宿主/本地测试 mock，无法跨进程传递）时走同进程受控 VM，并写入 `sandbox_compat` 诊断事件；绝不静默标记隔离完成。
@@ -109,7 +109,7 @@
 
 ## 五、自动化测试与全量结果
 
-新增 `tools/mvp/test/security.test.js`，**16 项**安全测试覆盖全部要求：
+新增 `tools/mvp/test/security.test.js`，**19 项**安全测试覆盖全部要求（含自查补充的默认策略与宿主构造器逃逸回归）：
 
 | 要求 | 测试 |
 |---|---|
@@ -126,15 +126,16 @@
 | 环境变量泄漏 | `P0 环境变量泄漏` + 探针模式逃逸用例 |
 | 网络访问越权 | `P0 网络访问越权：默认禁网；脚本实测仅允许受控白名单 HTTP` |
 | 隔离有效性与非阻塞 | `P0 沙箱隔离：以 nobody 降权运行且未降级`、`P0 异步隔离路径不阻塞宿主事件循环` |
+| 自查加固回归 | `P0 默认安全策略：未设置开关时拒绝私网，环境开关也只放行 IPv4 回环且仍拒绝元数据`、`P0 宿主注入的函数/构造器不可逃逸到 process（默认模式）`、`P0 脚本实测模式宿主对象（Buffer/java/source/cache）构造器逃逸同样被阻断` |
 
 **全量测试结果**（`npm test`，最终提交前执行）：
 
 | 子包 | 测试数 | 通过 | 失败 |
 |---|---|---|---|
-| `tools/mvp` | 50（原 34 + 新 16） | 50 | 0 |
+| `tools/mvp` | 53（原 34 + 安全 19） | 53 | 0 |
 | `tools/db` | 17 | 17 | 0 |
 | `tools/web` | 10 | 10 | 0 |
-| **合计** | **77** | **77** | **0** |
+| **合计** | **80** | **80** | **0** |
 
 ---
 
@@ -151,7 +152,7 @@
 ## 七、剩余风险（诚实披露，未标记为已解决）
 
 1. **无内核级沙箱**：当前隔离依赖 `nobody` 降权 + Node 权限模型 + `ulimit` + `node:vm`，**未使用 seccomp / chroot / 网络 namespace / cgroup v2**。为兼容脚本实测的同步 `java.ajax`，沙箱进程携带 `--allow-child-process`；若攻击者成功逃逸 `node:vm` 并拿到宿主 `process`，在 `nobody` 权限与只读文件系统下仍可能启动子进程尝试直连公网或消耗资源。建议在生产部署层叠加容器网络策略（默认拒绝出网，仅允许受控代理）与 cgroup 限额。**本项不得视为已完成内核级隔离。**
-2. **共享库与ULD**：`--allow-fs-read` 需放行项目目录以加载 `cheerio` 等依赖；逃逸后理论上可读取项目内世界可读文件（不含其他用户私有文件，且源库 SQLite 由 root 拥有）。
+2. **只读文件系统白名单**：`--allow-fs-read` 需放行 `tools/mvp` 目录以加载 `cheerio` 等依赖；逃逸后理论上可读取该目录内世界可读文件（已不再放行仓库根、`.git` 与 `tools/db` 源库）。
 3. **DNS Rebinding 残余窗口**：锁定 IP 杜绝了连接阶段重解析，但 `resolvePinnedUrl` 到 `http(s).request` 之间仍存在理论 DNS 变化窗口（所解析地址已校验，无法变成私网；仅影响合法目标可用性）。
 4. **压缩流边界**：gzip/deflate/br 解压错误时退回原始字节以兼容非标准服务器；若攻击者构造特殊压缩流，仍受压缩输入 2MB 与解压输出 2MB 双重上限约束。
 5. **Web `/api/evidence` 本地 Python CLI**：不在本次 JS 沙箱范围内，仍由 `server.js` 以宿主权限 spawn，建议纳入后续审计（其他角色模块，本次未改动）。
@@ -163,4 +164,4 @@
 
 - 审核分支 `security/p0-ssrf-sandbox`，重点复核 `urlGuard.js` 的 IPv6 展开与 `allowPrivate` 收敛、`fetch.js` 的流控与 resource cleanup、`sandboxProcess.js` 的权限模型与 `--allow-child-process` 权衡。
 - 建议在合并前于目标生产环境验证 `nobody` 降权、Node 权限模型与容器网络策略叠加效果；如需内核级隔离，应另立 P1 任务引入 seccomp / 网络 namespace。
-- 本分支未合并 `main`，等待集成审核后由集成负责人决定合入。
+- 验收通过后由 PR 合并至 `main`，后续后端升级从更新后的 `main` 重新拉分支。

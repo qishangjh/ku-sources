@@ -307,3 +307,51 @@ test('P0 异步隔离路径不阻塞宿主事件循环', async () => {
   const r = await task;
   assert.equal(r.ok, false);
 });
+
+test('P0 默认安全策略：未设置开关时拒绝私网，环境开关也只放行 IPv4 回环且仍拒绝元数据', () => {
+  const prev = process.env.KU_ALLOW_PRIVATE;
+  try {
+    delete process.env.KU_ALLOW_PRIVATE;
+    assert.throws(() => assertSafeUrl('http://127.0.0.1/', {}), /拒绝|私网/);
+    assert.throws(() => assertSafeUrl('http://10.0.0.1/', {}), /拒绝|私网/);
+    process.env.KU_ALLOW_PRIVATE = '1';
+    assert.equal(assertSafeUrl('http://127.0.0.1/', {}).hostname, '127.0.0.1');
+    assert.throws(() => assertSafeUrl('http://10.0.0.1/', {}), /仅允许/);
+    assert.throws(() => assertSafeUrl('http://169.254.169.254/', {}), /元数据/);
+  } finally {
+    if (prev === undefined) delete process.env.KU_ALLOW_PRIVATE;
+    else process.env.KU_ALLOW_PRIVATE = prev;
+  }
+});
+
+test('P0 宿主注入的函数/构造器不可逃逸到 process（默认模式）', () => {
+  const cases = [
+    'String(java.log.constructor("return process")())',
+    'String(String.constructor("return process")())',
+    'String(Object.constructor("return process")())',
+    'String(({}).constructor.constructor("return process")())',
+  ];
+  for (const expr of cases) {
+    const r = runJs(`result = (function(){ try { return ${expr}; } catch(e) { return "BLOCKED:" + e.name; } })()`, {});
+    assert.equal(r.ok, true, expr);
+    assert.match(r.value, /^BLOCKED:EvalError/, expr + ' => ' + r.value);
+    assert.doesNotMatch(r.value, /\[object process\]/);
+    assert.doesNotMatch(JSON.stringify(r.events), /\[object process\]/);
+  }
+});
+
+test('P0 脚本实测模式宿主对象（Buffer/java/source/cache）构造器逃逸同样被阻断', () => {
+  const cases = [
+    'String(Buffer.constructor("return process")())',
+    'String(java.ajax.constructor("return process")())',
+    'String(source.getString.constructor("return process")())',
+    'String(cache.get.constructor("return process")())',
+  ];
+  for (const expr of cases) {
+    const r = runJs(`(function(){ try { return ${expr}; } catch(e) { return "BLOCKED:" + e.name + ":" + e.message; } })()`,
+      { scriptProbe: true, baseUrl: 'https://site.test/' });
+    assert.equal(r.ok, true, expr);
+    assert.match(r.value, /^BLOCKED:EvalError:Code generation from strings disallowed/, expr + ' => ' + r.value);
+    assert.doesNotMatch(JSON.stringify(r.events), /\[object process\]/);
+  }
+});

@@ -17,7 +17,7 @@ const crypto = require('node:crypto');
 const { spawnSync, spawn } = require('node:child_process');
 
 const WORKER = path.join(__dirname, 'sandboxWorker.js');
-const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
+const MVP_ROOT = path.resolve(__dirname, '..');
 const SANDBOX_UID = 65534;
 const SANDBOX_GID = 65534;
 const MAX_PAYLOAD_BYTES = 256 * 1024;
@@ -78,13 +78,14 @@ function buildCommand(payload, timeoutMs) {
     '--no-warnings=ExperimentalWarning',
     '--no-experimental-fetch',
     '--frozen-intrinsics',
+    '--disallow-code-generation-from-strings',
     '--max-old-space-size=' + MEMORY_MB,
     // sandboxWorker 的受控 java.ajax 需同步调用 scriptHttpWorker（统一 urlGuard 策略）；
     // 该标志允许启动子进程，逃逸残余风险见安全报告，配合 nobody/最小 env/只读 fs/ulimit 收敛
     '--allow-child-process',
     '--experimental-permission',
     '--allow-fs-read=' + path.dirname(nodeBin),
-    '--allow-fs-read=' + REPO_ROOT,
+    '--allow-fs-read=' + MVP_ROOT,
   ];
   // 通过 /bin/sh 设置 POSIX ulimit，再 exec 真正的 node 进程；参数经 "$@" 传递，无 shell 注入
   const shellArgs = [
