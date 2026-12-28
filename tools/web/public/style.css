@@ -363,6 +363,10 @@ table.lib tbody tr.drag-over td { border-top: 2px solid var(--primary); }
 .gm-row input { height: 26px; flex: 1; min-width: 0; }
 .gm-empty { padding: 24px; text-align: center; color: var(--faint); font-size: 12px; }
 
+.fresh-tag { margin-top: 2px; font-size: 10px; line-height: 1.3; color: var(--muted); }
+.fresh-tag.warn { color: var(--warn, #b45309); font-weight: 600; }
+.recheck-btn { margin-left: 6px; }
+
 /* 任务与备份运维面板 */
 .ops-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .ops-card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }

@@ -80,6 +80,12 @@ export function copyText(text, msg) {
 export function splitTags(s) { return String(s || '').split(/[,，]/).map((x) => x.trim()).filter(Boolean); }
 export function dueCutoff(d) { return Date.now() - d * 86400000; }
 export function isDue(item, d) { return item.last_validated_at === null || Date.parse(item.last_validated_at) < dueCutoff(d); }
+/** 校验新鲜度：规则已变更 / 已过期（默认 3 天）/ 新鲜；仅 UI 提示，不参与启停判定 */
+export function freshnessOf(item, d = 3) {
+  if (item?.error_type === 'RULES_CHANGED' || item?.verdict === 'stale') return 'rules_changed';
+  if (isDue(item, d)) return 'overdue';
+  return 'fresh';
+}
 export function toBookSource(x) {
   return x.source ? x.source : { bookSourceName: x.name, bookSourceUrl: x.url, bookSourceType: x.type, bookSourceGroup: x.group_name };
 }

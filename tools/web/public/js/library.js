@@ -1,5 +1,5 @@
 /** 源库主视图：表格、侧栏筛选、排序、列宽、批量校验与导出 */
-import { COLS, FILTERS, ICONS, $, api, download, esc, fmt, fmtShort, isDue, splitTags, toast } from './utils.js';
+import { COLS, FILTERS, ICONS, $, api, download, esc, fmt, fmtShort, freshnessOf, isDue, splitTags, toast } from './utils.js';
 import { state, resetWidths, saveWidths } from './state.js';
 import { actions } from './bridge.js';
 
@@ -192,6 +192,12 @@ export function renderBody() {
   $('lib-tbody').innerHTML = rows.map((r, i) => {
     const errCls = r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : '');
     const errText = r.successful ? '—' : esc(r.error_label || '—');
+    const freshness = freshnessOf(r, 3);
+    const freshTag = freshness === 'rules_changed'
+      ? '<div class="fresh-tag warn" title="规则已变更，需重新校验">规则已变更</div>'
+      : freshness === 'overdue'
+        ? '<div class="fresh-tag warn" title="超过 3 天未成功校验，或从未成功">校验过期</div>'
+        : '';
     return '<tr class="' + (state.selected.has(r.id) ? 'selected' : '') + '" data-id="' + r.id + '">' +
       '<td style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" ' + (state.selected.has(r.id) ? 'checked' : '') + '></td>' +
       '<td><div class="order-cell"><span class="drag-handle" title="按住拖动调整顺序（导出顺序同步）">⋮⋮</span>' +
@@ -203,11 +209,11 @@ export function renderBody() {
       '<td><span class="tag">' + esc(r.type_label) + '</span></td>' +
       '<td><span class="tag ' + errCls + '" title="' + esc(r.error_type || '') + '">' + errText + '</span></td>' +
       '<td><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
-      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + '</td>' +
+      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + freshTag + '</td>' +
       '<td>' + (r.last_validated_at
         ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
         : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
-      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button></td>' +
+      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button><button class="link-btn recheck-btn" data-id="' + r.id + '" title="单条重新校验">刷新校验</button></td>' +
     '</tr>';
   }).join('');
   document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
@@ -224,6 +230,10 @@ export function renderBody() {
   });
   document.querySelectorAll('.detail-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); actions.openDetail(Number(btn.dataset.id)); }));
   document.querySelectorAll('.edit-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); actions.openEditor(Number(btn.dataset.id)); }));
+  document.querySelectorAll('.recheck-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    recheckOne(Number(btn.dataset.id), btn);
+  }));
   // 点击整行（非勾选框 / 分组输入 / 按钮）即可跳转到编辑书源界面
   document.querySelectorAll('#lib-tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', (e) => {
     if (e.target.closest('input,button,a,select,textarea,label,.drag-handle')) return;
@@ -413,6 +423,22 @@ $('btn-export-selected').addEventListener('click', async () => {
     toast('✓ 已导出选中的 ' + data.count + ' 条书源', 'ok');
   } catch (e) { toast('导出失败：' + e.message, 'err'); }
 });
+
+/** 单条重新校验：复用已测试的 /api/library/validate 契约，完成后刷新该行新鲜度 */
+async function recheckOne(id, btn) {
+  if (state.validating) return toast('批量校验进行中，请稍候', 'err');
+  btn.disabled = true;
+  btn.textContent = '校验中…';
+  try {
+    await api('/api/library/validate', { scope: 'selected', ids: [id], workers: 1 });
+    await refreshLib();
+    toast(`已重新校验 #${id}`, 'ok');
+  } catch (e) {
+    toast('重新校验失败：' + e.message, 'err');
+    btn.disabled = false;
+    btn.textContent = '刷新校验';
+  }
+}
 
 export async function runValidate(scope) {
   if (state.validating) return;
