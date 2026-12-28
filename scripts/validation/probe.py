@@ -25,7 +25,7 @@ from .models import (
     redact_url,
     safe_headers,
 )
-from .templates import is_script_rule, validate_request_url
+from .templates import is_script_rule, parse_search_url, validate_request_url
 
 
 class BudgetExhausted(Exception):
@@ -360,6 +360,20 @@ def check_rule_match(body: str, content_type: str, rule_expr: str, rule_kinds: d
         if matched:
             return True, "valid", matched, ""
         return False, "rule_mismatch", {}, "JSON_PATH_MISS"
+    branches = [b.strip() for b in re.split(r"\|\|", rule_expr) if b.strip()]
+    if len(branches) > 1:
+        # Legado `||` 为「任一分支命中即可」，不能把各分支的 class/id token 求交集
+        for branch in branches:
+            branch_tokens = css_tokens_typed(branch)
+            if not branch_tokens:
+                tag = re.match(r"^(?:tag\.)?([a-z][\w-]*)", branch, re.IGNORECASE)
+                if tag and re.search(rf"<{tag.group(1)}\b", body, re.IGNORECASE):
+                    return True, "valid", {f"tag.{tag.group(1)}": 1}, ""
+                continue
+            matched = css_tokens_count_typed(body, branch)
+            if matched:
+                return True, "valid", matched, ""
+        return False, "rule_mismatch", {}, "CSS_TOKEN_MISS"
     tokens = css_tokens_typed(rule_expr)
     if not tokens:
         # 非 CSS/JSONPath 且非脚本的未知语法：保守标待客户端实测，不误判失效
@@ -376,9 +390,12 @@ def run_s3(
     policy: ProbePolicy,
     budget: RequestBudget,
     throttle: RootThrottle,
+    keyword: str = "abc123",
 ) -> tuple[StageResult, ProbeResponse | None]:
-    """S3 在线连通性：根域 + 搜索端点。"""
-    template = analysis["template"]
+    """S3 在线连通性：根域 + 搜索端点；keyword 支持换词复核以对齐 Node 双分支口径。"""
+    template = analysis["template"] if keyword == "abc123" else parse_search_url(
+        str(source.get("searchUrl") or ""), str(source.get("bookSourceUrl") or ""), keyword, 1
+    )
     interval_ms = max(analysis["interval_ms"], policy.min_host_interval_ms)
     if template["blocking_reason"]:
         if analysis["needs_client_test"]:
@@ -413,23 +430,154 @@ def run_s4(
     source: dict[str, Any],
     analysis: dict[str, Any],
     response: ProbeResponse,
+    branch: str = "ruleSearch",
 ) -> StageResult:
-    """S4 规则命中验证。"""
-    rule_expr = str(((source.get("ruleSearch") or {}).get("bookList")) or "")
-    ok, verdict, matched, error_kind = check_rule_match(response.body, response.content_type, rule_expr, analysis["rule_kinds"], "ruleSearch")
+    """S4 规则命中验证；branch 支持 ruleSearch / ruleExplore（发现分支兜底）。"""
+    rule_expr = str(((source.get(branch) or {}).get("bookList")) or "")
+    ok, verdict, matched, error_kind = check_rule_match(response.body, response.content_type, rule_expr, analysis["rule_kinds"], branch)
     evidence = make_evidence("S4", response, matched)
     return StageResult("S4", ok, verdict, error_kind or None, evidence, 0)
 
 
+def run_explore_fallback(
+    source: dict[str, Any],
+    analysis: dict[str, Any],
+    policy: ProbePolicy,
+    budget: RequestBudget,
+    throttle: RootThrottle,
+) -> tuple[StageResult | None, ProbeResponse | None]:
+    """搜索分支 S4 未命中时，用发现分支（exploreUrl + ruleExplore.bookList）兜底。
+
+    仅在发现 URL 与 bookList 均可离线声明式求值时执行；不执行脚本、不绕过真实失败。
+    返回 (S4 结果, 命中的发现响应)；不适用或发现分支同样失败时返回 (None, None)。
+    """
+    explore_rule = str(((source.get("ruleExplore") or {}).get("bookList")) or "")
+    if not explore_rule.strip() or is_script_rule(explore_rule):
+        return None, None
+    from .kuyue import parse_explore_urls  # 延迟导入，避免模块级循环依赖
+    urls, err = parse_explore_urls(str(source.get("exploreUrl") or ""), str(source.get("bookSourceUrl") or ""))
+    if err or not urls:
+        return None, None
+    interval_ms = max(analysis["interval_ms"], policy.min_host_interval_ms)
+    response = http_get(
+        urls[0], policy, budget, throttle, interval_ms,
+        source_headers=safe_headers(source), stage="S4",
+    )
+    if response.budget_exhausted:
+        return StageResult("S4", False, "unknown", "BUDGET_EXHAUSTED", make_evidence("S4", response), 0), None
+    if not response.ok:
+        return None, None
+    s4 = run_s4(source, analysis, response, branch="ruleExplore")
+    if s4.passed:
+        s4.skip_reason = "搜索分支未命中，已由发现分支兜底验证通过"
+    return s4, response
+
+
 def _extract_href(html: str, selector: str, fallback_first: bool = True) -> str:
-    """按 CSS token 提取首个匹配链接，不执行 JS。"""
-    for kind, name in css_tokens_typed(selector):
+    """按 CSS token 提取首个匹配链接；支持纯标签链（如 `dl dt a@href`），不执行 JS。"""
+    sel = str(selector or "").strip()
+    for kind, name in css_tokens_typed(sel):
         href = extract_anchor_href_by_token(html, kind, name)
         if href:
             return href
+    chain = re.match(r"^([A-Za-z][\w-]*(?:\s+[A-Za-z][\w-]*)*)\s+a\s*@?href\s*$", sel, re.IGNORECASE)
+    if chain:
+        blocks = [html]
+        for tag in chain.group(1).split():
+            pattern = re.compile(rf"<{tag}\b[^>]*>(.*?)</{tag}>", re.IGNORECASE | re.DOTALL)
+            blocks = [m.group(1) for block in blocks for m in pattern.finditer(block)]
+        for block in blocks:
+            found = _HREF_RE.search(block)
+            if found and found.group(2).strip():
+                return found.group(2).strip()
     if fallback_first:
         found = re.search(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']""", html, re.IGNORECASE)
         return found.group(1) if found else ""
+    return ""
+
+
+_TAG_OPEN_RE = re.compile(r"<([A-Za-z][\w-]*)\b([^>]*)>", re.IGNORECASE | re.DOTALL)
+
+
+def _balanced_element_blocks(html: str, kind: str, name: str) -> list[str]:
+    """按 id/class token 提取嵌套安全的元素块（解决简单正则在嵌套 div 上截断）。"""
+    blocks: list[str] = []
+    for match in _TAG_OPEN_RE.finditer(html or ""):
+        if attr_token_count(match.group(2), kind, name) <= 0:
+            continue
+        tag = match.group(1).lower()
+        depth = 1
+        pos = match.end()
+        token_re = re.compile(rf"</{tag}\s*>|<{tag}\b[^>]*>", re.IGNORECASE)
+        while pos < len(html) and depth > 0:
+            close = token_re.search(html, pos)
+            if not close:
+                break
+            depth += -1 if close.group(0).startswith("</") else 1
+            pos = close.end()
+        if depth == 0:
+            blocks.append(html[match.start():pos])
+    return blocks
+
+
+def _tag_chain_blocks(html: str, expr: str) -> list[str]:
+    """按 Legado `tag.dl@tag.dd` 标签链逐层定位内容块。"""
+    tags: list[str] = []
+    for part in re.split(r"@|\s+", str(expr or "")):
+        m = re.match(r"^(?:tag\.)?([a-z][\w-]*)", part.strip(), re.IGNORECASE)
+        if m and m.group(1).lower() not in ("href", "text", "textnodes", "html"):
+            tags.append(m.group(1).lower())
+    blocks = [html]
+    for tag in tags:
+        pattern = re.compile(rf"<{tag}\b[^>]*>(.*?)</{tag}>", re.IGNORECASE | re.DOTALL)
+        blocks = [m.group(1) for block in blocks for m in pattern.finditer(block)]
+        if not blocks:
+            break
+    return blocks
+
+
+def _first_anchor_href(blocks: list[str]) -> str:
+    for block in blocks:
+        for anchor in _ANCHOR_RE.finditer(block):
+            href = _HREF_RE.search(anchor.group(1))
+            if href and href.group(2).strip():
+                return href.group(2).strip()
+    return ""
+
+
+def _extract_chapter_href(html: str, chapter_list_expr: str) -> str:
+    """按 chapterList 容器 token / 标签链定位首个章节 <a href>，不执行 JS。"""
+    for kind, name in css_tokens_typed(chapter_list_expr):
+        href = _first_anchor_href(_balanced_element_blocks(html, kind, name))
+        if href:
+            return href
+    return _first_anchor_href(_tag_chain_blocks(html, chapter_list_expr))
+
+
+def _extract_list_first_href(html: str, list_expr: str) -> str:
+    """按 bookList 分支定位首条书元素块，再提取其中首个 <a href>（用于 a.0@href 等无 token 规则）。"""
+    for branch in [b.strip() for b in re.split(r"\|\|", list_expr or "") if b.strip()]:
+        clean = re.sub(r"\.(?:-?\d+)\b", "", branch)
+        tokens = css_tokens_typed(clean)
+        blocks: list[str] = []
+        if tokens:
+            for kind, name in tokens:
+                blocks = _balanced_element_blocks(html, kind, name)
+                if blocks:
+                    break
+        else:
+            tag = re.match(r"^(?:tag\.)?([a-z][\w-]*)", clean, re.IGNORECASE)
+            if tag:
+                name = tag.group(1)
+                pattern = re.compile(rf"<{name}\b[^>]*>(.*?)</{name}>", re.IGNORECASE | re.DOTALL)
+                blocks = [m.group(0) for m in pattern.finditer(html)]
+                if "!0" in clean and blocks:
+                    blocks = blocks[1:]
+        for block in blocks:
+            for anchor in _ANCHOR_RE.finditer(block):
+                href = _HREF_RE.search(anchor.group(1))
+                if href and href.group(2).strip():
+                    return href.group(2).strip()
     return ""
 
 
@@ -440,13 +588,14 @@ def run_s5(
     policy: ProbePolicy,
     budget: RequestBudget,
     throttle: RootThrottle,
+    branch: str = "ruleSearch",
 ) -> StageResult:
-    """S5 三段式抽检：搜索→详情→目录→正文，仅 URL 提取与可达/非空检查。"""
+    """S5 三段式抽检：入口→详情→目录→正文，仅 URL 提取与可达/非空检查。"""
     interval_ms = max(analysis["interval_ms"], policy.min_host_interval_ms)
     headers = safe_headers(source)
     rules = {
-        "search": str((source.get("ruleSearch") or {}).get("bookUrl") or ""),
-        "toc": str((source.get("ruleBookInfo") or {}).get("tocUrl") or (source.get("ruleSearch") or {}).get("bookUrl") or ""),
+        "search": str((source.get(branch) or {}).get("bookUrl") or ""),
+        "toc": str((source.get("ruleBookInfo") or {}).get("tocUrl") or ""),
         "chapter": str((source.get("ruleToc") or {}).get("chapterUrl") or ""),
         "content": str((source.get("ruleContent") or {}).get("content") or ""),
     }
@@ -454,15 +603,24 @@ def run_s5(
         return StageResult("S5", False, "needs_client_test", "JS_RUNTIME_REQUIRED", None, 0, False, "链路规则依赖脚本，不执行")
     current_url = search_response.final_url or search_response.url
     current_body = search_response.body
-    hops = [
-        ("搜索→详情", rules["search"], "ruleSearch"),
-        ("详情→目录", rules["toc"], "ruleBookInfo"),
-        ("目录→正文", rules["chapter"], "ruleToc"),
-    ]
+    # 与 Node/KUreader 对齐：无 ruleBookInfo.tocUrl 时详情页即目录页，不重复套用入口 bookUrl
+    hops = [(f"{'发现' if branch == 'ruleExplore' else '搜索'}→详情", rules["search"], branch)]
+    if rules["toc"]:
+        hops.append(("详情→目录", rules["toc"], "ruleBookInfo"))
+    hops.append(("目录→正文", rules["chapter"], "ruleToc"))
     start = time.monotonic()
     last_response: ProbeResponse | None = search_response
+    chapter_list_expr = str((source.get("ruleToc") or {}).get("chapterList") or "")
     for label, selector, group in hops:
-        href = _extract_href(current_body, selector)
+        clean_selector = re.sub(r"\btag\.", "", re.sub(r"\.(?:-?\d+)\b", "", str(selector or "")))
+        if label.endswith("→详情"):
+            # 先按 bookList 容器定位首条书，避免行内相对规则（如 td.odd.0@tag.a@href）误取导航链接
+            href = _extract_list_first_href(current_body, str((source.get(branch) or {}).get("bookList") or "")) or _extract_href(current_body, selector)
+        # 裸 href/text 章节链接需先按 chapterList 容器定位，避免误取页面顶部导航链接
+        elif label == "目录→正文" and not css_tokens_typed(clean_selector):
+            href = _extract_chapter_href(current_body, chapter_list_expr)
+        else:
+            href = _extract_href(current_body, selector)
         if not href or href.startswith(("javascript:", "javascript:;", "#")):
             return StageResult("S5", False, "rule_mismatch", "CHAIN_BREAK", make_evidence("S5", last_response or search_response, {label: 0}), int((time.monotonic() - start) * 1000), False, f"{label} 未提取到链接")
         next_url = urljoin(current_url, href)
@@ -477,5 +635,5 @@ def run_s5(
         current_url, current_body = resp.final_url or next_url, resp.body
     content_expr = rules["content"]
     ok, verdict, matched, error_kind = check_rule_match(current_body, last_response.content_type, content_expr, analysis["rule_kinds"], "ruleContent")
-    evidence = make_evidence("S5", last_response or search_response, {**matched, "chain_hops": 3})
+    evidence = make_evidence("S5", last_response or search_response, {**matched, "chain_hops": len(hops)})
     return StageResult("S5", ok, verdict, error_kind or None, evidence, int((time.monotonic() - start) * 1000), False, None if ok else "正文规则未命中")

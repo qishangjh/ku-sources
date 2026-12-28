@@ -183,3 +183,13 @@ test('P0-4 checkSource 生产路径不向 httpGet/httpRequest 传入脏 URL，�
   assert.ok(r.log.some((x) => x.error_kind === 'TEMPLATE_UNRESOLVABLE' || /选项块/.test(x.message)));
   assert.ok(httpCalls.every((c) => !DIRTY_RE.test(c.url)), JSON.stringify(httpCalls.map((c) => c.url)));
 });
+
+test('GBK/GB2312 searchUrl 选项按 charset 编码 {{key}}（GET 与 POST body）', () => {
+  const get = parseSearchUrl('http://www.111bz.cc/modules/article/search.php?searchkey={{key}},{"charset":"gbk"}', 'http://www.111bz.cc', '我的');
+  assert.equal(get.url, 'http://www.111bz.cc/modules/article/search.php?searchkey=%CE%D2%B5%C4');
+  const post = parseSearchUrl('https://www.52shuku123.org/modules/article/search.php,{"body":"searchkey={{key}}&action=login","charset":"GBK","method":"POST"}', 'https://www.52shuku123.org', '我的');
+  assert.equal(post.options.method, 'POST');
+  assert.equal(post.options.body, 'searchkey=%CE%D2%B5%C4&action=login');
+  const utf8 = parseSearchUrl('https://example.com/s?q={{key}}', 'https://example.com', '我的');
+  assert.equal(utf8.url, 'https://example.com/s?q=%E6%88%91%E7%9A%84');
+});

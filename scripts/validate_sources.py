@@ -37,7 +37,7 @@ from validation.models import (  # noqa: E402
     iso_z,
     source_id,
 )
-from validation.probe import BudgetExhausted, RequestBudget, RootThrottle, run_s3, run_s4, run_s5  # noqa: E402
+from validation.probe import BudgetExhausted, RequestBudget, RootThrottle, run_explore_fallback, run_s3, run_s4, run_s5  # noqa: E402
 from validation.report import build_report, write_report  # noqa: E402
 from validation.templates import analyze_s2, evaluate_matrix, validate_s0  # noqa: E402
 
@@ -313,13 +313,32 @@ def main(argv: list[str] | None = None) -> int:
                 retry_count += search_resp.retries
             if s3.passed and search_resp is not None:
                 s4 = run_s4(source, analysis, search_resp)
+                chain_branch = "ruleSearch"
+                chain_response = search_resp
+                if not s4.passed:
+                    # 与 Node PROBE_KEYS 对齐：abc123 无结果时换常用中文词复核，避免把空结果误判为规则失效
+                    for alt_keyword in ("我的", "小说"):
+                        s3_alt, resp_alt = run_s3(source, analysis, policy, budget, throttle, keyword=alt_keyword)
+                        if s3_alt.passed and resp_alt is not None:
+                            if s3_alt.evidence:
+                                latency_ms += s3_alt.evidence.latency_ms
+                            s4_alt = run_s4(source, analysis, resp_alt)
+                            if s4_alt.passed:
+                                s3, search_resp, s4, chain_response = s3_alt, resp_alt, s4_alt, resp_alt
+                                http_status = s3_alt.evidence.http_status if s3_alt.evidence else http_status
+                                break
+                if not s4.passed:
+                    # 搜索端点返回空结果但发现分支有效时，与 Node 双分支口径对齐
+                    s4_explore, explore_resp = run_explore_fallback(source, analysis, policy, budget, throttle)
+                    if s4_explore is not None and s4_explore.passed:
+                        s4, chain_branch, chain_response = s4_explore, "ruleExplore", explore_resp
                 stages.append(s4)
                 if s4.evidence:
                     latency_ms += s4.evidence.latency_ms
                 if s4.passed and policy.mode == "full":
                     sid = source_id(key)
                     if (int(sid, 16) % 10000) / 10000.0 < sample_for(sid):
-                        s5 = run_s5(source, analysis, search_resp, policy, budget, throttle)
+                        s5 = run_s5(source, analysis, chain_response, policy, budget, throttle, branch=chain_branch)
                         stages.append(s5)
                     else:
                         stages.append(StageResult("S5", False, "unknown", None, None, 0, True, "未命中 --sample 抽检比例"))

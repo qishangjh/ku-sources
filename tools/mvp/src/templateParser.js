@@ -69,15 +69,29 @@ function expandPageBrackets(expr, page = 1) {
   });
 }
 
+let iconvLite = null;
+try { iconvLite = require('iconv-lite'); } catch (_) { /* 可选依赖，缺失时回退 UTF-8 */ }
+
+/** 按书源 searchUrl 尾部选项的 charset 对 {{key}} 做百分号编码（GBK/GB2312/GB18030/Big5 等）。 */
+function encodeKeywordForCharset(keyword, charset = '') {
+  const cs = String(charset || '').trim().toLowerCase();
+  if (!cs || cs.replace(/[-_]/g, '') === 'utf8' || !iconvLite) return encodeURIComponent(keyword);
+  try {
+    return [...iconvLite.encode(String(keyword), cs)]
+      .map((b) => '%' + b.toString(16).toUpperCase().padStart(2, '0')).join('');
+  } catch (_) { return encodeURIComponent(keyword); }
+}
+
 /** 替换 {{key}}/{{encodeURIComponent(key)}}/{{encodeURI(key)}}/{{page}}/{{page-1}} 与 page 四则算术；无 eval。 */
-function substituteTemplates(text, keyword = 'abc123', page = 1) {
+function substituteTemplates(text, keyword = 'abc123', page = 1, charset = '') {
   const unresolved = [];
+  const encodedKey = encodeKeywordForCharset(keyword, charset);
   const out = String(text ?? '').replace(/\{\{([^}]+)\}\}/g, (_, rawExpr) => {
     const expr = rawExpr.trim();
     const low = expr.toLowerCase();
-    if (low === 'key') return encodeURIComponent(keyword);
-    if (low === 'encodeuricomponent(key)') return encodeURIComponent(keyword);
-    if (low === 'encodeuri(key)') return encodeURI(keyword);
+    if (low === 'key') return encodedKey;
+    if (low === 'encodeuricomponent(key)') return encodedKey;
+    if (low === 'encodeuri(key)') return charset ? encodedKey : encodeURI(keyword);
     if (low === 'page') return String(page);
     if (low === 'page-1') return String(page - 1);
     const value = evalPageExpression(expr, page);
@@ -248,6 +262,7 @@ function parseSearchUrl(expr, baseUrl, key = 'abc123', helpers = {}) {
       method: typeof parsed.method === 'string' ? parsed.method.toUpperCase() : 'GET',
       body: typeof parsed.body === 'string' ? parsed.body : '',
       headers: pickHeaders(parsed.headers),
+      charset: typeof parsed.charset === 'string' ? parsed.charset.trim() : '',
     };
   }
 
@@ -260,8 +275,8 @@ function parseSearchUrl(expr, baseUrl, key = 'abc123', helpers = {}) {
     return blockingTemplate(urlPart, '搜索地址缺少 {{key}} 占位符，客户端无法把书名填进网址', { raw, inlineScript, placeholders, options });
   }
 
-  const urlSub = substituteTemplates(expandPageBrackets(urlPart, 1), key, 1);
-  const bodySub = substituteTemplates(options.body, key, 1);
+  const urlSub = substituteTemplates(expandPageBrackets(urlPart, 1), key, 1, options.charset);
+  const bodySub = substituteTemplates(options.body, key, 1, options.charset);
   const headerSub = {};
   for (const [hk, hv] of Object.entries(options.headers)) headerSub[hk] = substituteTemplates(hv, key, 1).text;
   const unresolved = [...urlSub.unresolved, ...bodySub.unresolved];

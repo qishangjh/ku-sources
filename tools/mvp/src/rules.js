@@ -107,6 +107,12 @@ function toCssSelector(token) {
     const parts = s.slice(4).trim().split('.').filter(Boolean);
     return parts.join('.');
   }
+  // Legado `[attr~=a|b|c]`：竖线表示「任一匹配」，展开为 CSS 逗号选择器
+  const tilde = s.match(/^\[([A-Za-z_:][\w:.-]*)\s*~=\s*([^\]]+)\]$/);
+  if (tilde) {
+    // Legado `~=` 表示包含（CSS `*=`），竖线展开为「任一包含」逗号选择器
+    return tilde[2].split('|').map((v) => `[${tilde[1]}*="${v.trim()}"]`).join(',');
+  }
   if (/^[.#]/.test(s)) return s;
   return s;
 }
@@ -223,6 +229,131 @@ function applyChain($, root, chainExpr) {
   return cur;
 }
 
+
+/** 找到顶层 `@put:{...}`（跳过 `<js>...</js>` 与 `@js:` 脚本体），返回 { main, putBody }。 */
+function splitPutRule(expr) {
+  const s = String(expr || '');
+  let inJsBlock = false;
+  for (let i = 0; i < s.length; i++) {
+    if (!inJsBlock && /^<js>/i.test(s.slice(i))) { inJsBlock = true; i += 3; continue; }
+    if (inJsBlock && /^<\/js>/i.test(s.slice(i))) { inJsBlock = false; i += 4; continue; }
+    if (inJsBlock) continue;
+    if (/^@js:/i.test(s.slice(i))) return { main: s, putBody: null };
+    if (/^@put:\s*\{/i.test(s.slice(i))) {
+      const braceStart = s.indexOf('{', i);
+      let depth = 0, quote = null, end = -1;
+      for (let j = braceStart; j < s.length; j++) {
+        const ch = s[j];
+        if (quote) {
+          if (ch === '\\' && j + 1 < s.length) { j++; continue; }
+          if (ch === quote) quote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (depth === 0) { end = j; break; } }
+      }
+      if (end < 0) return { main: s, putBody: null };
+      return { main: s.slice(0, i).trim(), putBody: s.slice(braceStart + 1, end) };
+    }
+  }
+  return { main: s, putBody: null };
+}
+
+function unquotePutToken(s) {
+  const v = String(s || '').trim();
+  const m = v.match(/^(["'])([\s\S]*)\1$/);
+  return m ? m[2].replace(/\\(["'\\])/g, '$1') : v;
+}
+
+/** 解析 `@put:{k1:"rule1", k2:rule2}` 中的顶层键值对；按首个引号外的 `:` 切分。 */
+function parsePutMap(body) {
+  const out = [];
+  let buf = '', quote = null, depth = 0;
+  const flush = () => {
+    const item = buf.trim();
+    buf = '';
+    if (!item) return;
+    let q = null, d = 0, colon = -1;
+    for (let i = 0; i < item.length; i++) {
+      const ch = item[i];
+      if (q) {
+        if (ch === '\\' && i + 1 < item.length) { i++; continue; }
+        if (ch === q) q = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
+      if (ch === '{' || ch === '[' || ch === '(') d++;
+      else if (ch === '}' || ch === ']' || ch === ')') d--;
+      else if (ch === ':' && d === 0) { colon = i; break; }
+    }
+    if (colon < 0) return;
+    const key = unquotePutToken(item.slice(0, colon));
+    const rule = unquotePutToken(item.slice(colon + 1));
+    if (key) out.push({ key, rule });
+  };
+  for (let i = 0; i < String(body || '').length; i++) {
+    const ch = String(body)[i];
+    if (quote) {
+      buf += ch;
+      if (ch === '\\' && i + 1 < String(body).length) { buf += String(body)[++i]; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; buf += ch; continue; }
+    if (ch === '{' || ch === '[' || ch === '(') depth++;
+    else if (ch === '}' || ch === ']' || ch === ')') depth--;
+    if (ch === ',' && depth === 0) { flush(); continue; }
+    buf += ch;
+  }
+  flush();
+  return out;
+}
+
+/** 将 `@get:{key}` 替换为当前书源共享变量值（不改写 `<js>` 脚本体）。 */
+function resolveGetVars(expr, vars) {
+  const s = String(expr || '');
+  if (!vars || !s.includes('@get:')) return s;
+  let inJsBlock = false, out = '';
+  for (let i = 0; i < s.length; ) {
+    if (!inJsBlock && /^<js>/i.test(s.slice(i))) { inJsBlock = true; out += s.slice(i, i + 4); i += 4; continue; }
+    if (inJsBlock && /^<\/js>/i.test(s.slice(i))) { inJsBlock = false; out += s.slice(i, i + 5); i += 5; continue; }
+    if (!inJsBlock && /^@get:\s*\{/i.test(s.slice(i))) {
+      const m = s.slice(i).match(/^@get:\s*\{([^}]*)\}/i);
+      if (m) {
+        const key = unquotePutToken(m[1]);
+        out += String(vars[key] ?? '');
+        i += m[0].length;
+        continue;
+      }
+    }
+    out += s[i++];
+  }
+  return out;
+}
+
+const { looksLikeJsonPathRule, evalSimpleJsonPath } = require('./jsonPath');
+
+/** 执行 `@put:{...}` 并将结果写入共享 vars；供声明式与 JSON 规则共用。 */
+function applyPutMap(body, { $, root, html, baseUrl, vars, json }) {
+  const entries = parsePutMap(body);
+  for (const { key, rule } of entries) {
+    let value = '';
+    try {
+      if (json !== undefined && json !== null && looksLikeJsonPathRule(rule)) {
+        const r = evalSimpleJsonPath(json, rule);
+        value = r.ok ? (r.value && typeof r.value === 'object' ? JSON.stringify(r.value) : String(r.value)) : '';
+      } else {
+        const expr = rule.startsWith('@@') ? rule.slice(2) : rule;
+        const r = evaluateRule(resolveGetVars(expr, vars), html, baseUrl, { $, root, vars });
+        value = r.value;
+      }
+    } catch (_) { value = ''; }
+    vars[key] = String(value ?? '').trim();
+  }
+  return entries;
+}
+
 function applyStep($, selection, step) {
   return applyChain($, selection, step);
 }
@@ -257,7 +388,12 @@ function selectElements(expr, html, baseUrl, opts = {}) {
   if (!raw) return { $: loadDoc(html), elements: null, needsJs: false, jsCode: null, hits: 0 };
   if (isScriptRule(raw)) return { $: loadDoc(html), elements: null, needsJs: true, jsCode: extractJs(raw), hits: 0 };
   const $ = opts.$ || loadDoc(html);
-  for (const part of splitTop(stripReplace(raw), '||')) {
+  const vars = opts.vars || null;
+  const put = splitPutRule(raw);
+  if (put.putBody && vars) applyPutMap(put.putBody, { $, root: opts.root || $.root(), html, baseUrl, vars, json: opts.json });
+  const effective = resolveGetVars(put.main, vars);
+  if (!effective.trim()) return { $, elements: null, needsJs: false, jsCode: null, hits: 0 };
+  for (const part of splitTop(stripReplace(effective), '||')) {
     if (!part) continue;
     if (isScriptRule(part)) return { $, elements: null, needsJs: true, jsCode: extractJs(part), hits: 0 };
     // Legado 允许「声明式规则\n<js>脚本</js>」连写；解析选择器时只取声明式前缀
@@ -274,10 +410,26 @@ function selectElements(expr, html, baseUrl, opts = {}) {
 }
 
 function evaluateRule(expr, html, baseUrl, opts = {}) {
-  const raw = String(expr || '').trim();
+  let raw = String(expr || '').trim();
   if (!raw) return { value: '', hits: 0, needsJs: false, jsCode: null, error: null };
+  const vars = opts.vars || null;
+  const put = splitPutRule(raw);
+  const putEntries = put.putBody && vars ? applyPutMap(put.putBody, { $: opts.$ || loadDoc(html), root: opts.root, html, baseUrl, vars, json: opts.json }) : [];
+  if (put.putBody) raw = put.main;
+  if (!raw) return { value: '', hits: putEntries.length ? 1 : 0, needsJs: false, jsCode: null, error: null };
   if (isScriptRule(raw)) {
     return { value: '', hits: 0, needsJs: true, jsCode: extractJs(raw), error: null };
+  }
+  // JSON 响应对象的声明式 JSONPath 求值（与 check.js 的 JSON 分支同源）
+  if (opts.json !== undefined && opts.json !== null && looksLikeJsonPathRule(raw)) {
+    for (const part of splitTop(stripReplace(raw), '||')) {
+      const r = evalSimpleJsonPath(opts.json, part.replace(/^@json:/i, ''));
+      if (r.ok && r.value !== undefined && r.value !== null) {
+        const val = typeof r.value === 'object' ? JSON.stringify(r.value) : String(r.value);
+        return { value: applyReplace(val, raw), hits: 1, needsJs: false, jsCode: null, error: null };
+      }
+    }
+    return { value: '', hits: 0, needsJs: false, jsCode: null, error: null };
   }
   const $ = opts.$ || loadDoc(html);
   const root = opts.root || $.root();
@@ -285,10 +437,22 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
   let lastErr = null;
   for (const part of fallbackParts) {
     if (!part) continue;
-    if (isScriptRule(part)) {
-      return { value: '', hits: 0, needsJs: true, jsCode: extractJs(part), error: null };
+    // `@get:{key}` 独立使用时是字面量变量值（可带 ##正则##替换），不得当作 CSS 选择器
+    const getLit = vars ? part.match(/^@get:\s*\{([^}]*)\}/i) : null;
+    if (getLit) {
+      const val = applyReplace(String(vars[unquotePutToken(getLit[1])] ?? ''), raw);
+      if (String(val).trim()) return { value: val, hits: 1, needsJs: false, jsCode: null, error: null };
+      continue;
     }
-    const andParts = splitTop(part, '&&');
+    const resolvedPart = resolveGetVars(part, vars);
+    // 内嵌 @get 的绝对 URL 模板是字面量地址，不作为 CSS 选择器
+    if (part.includes('@get:') && /^https?:\/\//i.test(resolvedPart.trim())) {
+      return { value: applyReplace(resolvedPart.trim(), raw), hits: 1, needsJs: false, jsCode: null, error: null };
+    }
+    if (isScriptRule(resolvedPart)) {
+      return { value: '', hits: 0, needsJs: true, jsCode: extractJs(resolvedPart), error: null };
+    }
+    const andParts = splitTop(resolvedPart, '&&');
     const values = [];
     let ok = true;
     for (const sub of andParts) {
@@ -323,4 +487,5 @@ const { fillTemplate } = require('./templateParser');
 module.exports = {
   cheerio, evaluateRule, selectElements, loadDoc, isScriptRule, extractJs, extractInlineJs, fillTemplate,
   splitTop, applyReplace, stripReplace, applyChain, applyOp,
+  splitPutRule, parsePutMap, resolveGetVars, applyPutMap,
 };
