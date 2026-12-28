@@ -46,8 +46,8 @@ Legado 允许在搜索地址尾部附加 `,{...}` JSON 选项块，例如「三�
 
 `INTERNAL_ERROR` 仅保留给真正未预期的内部异常；解析类软失败进入既有 `TEMPLATE_UNRESOLVABLE` / `JS_RUNTIME_REQUIRED` / `INVALID_URL` 分类与 `REVIEW` / `QUARANTINE` 判定，不放宽判定矩阵。
 
-## 4. 已知限制与跨引擎差异（P1-7 记录，本阶段不改 Node）
+## 4. 已知限制与跨引擎差异（状态更新：TASK-2026-12-28-03 已完成 Node 对齐）
 
-- 不执行书源 JS；`@js:`、`<js>`、`@webjs:`、`{{java.` 与复杂 JS 表达式仍归类 `JS_RUNTIME_REQUIRED` / `JS_UNOBSERVABLE`，需客户端实测。
-- 受限选项解析仅覆盖扁平键值；嵌套对象且含单引号/无引号键的非法 JSON 会返回 `blocking_reason`，不静默回退 GET。
-- Node `tools/mvp/src/check.js` 的 `parseSearchUrl` 对非法 JSON 选项是 `try JSON.parse catch {}` 静默回退空对象并按 GET 继续；Python 侧改为显式 `blocking_reason`（更保守）。Node `fillTemplate` 仅替换 `{{key}}/{{page}}/{{page-1}}`，不支持 `encodeURIComponent(key)` 与 page 算术表达式；Python 侧作为安全字符串替换扩展支持。上述差异仅记录，留待下一阶段评估是否统一。
+- **已对齐**：Node `tools/mvp/src/templateParser.js` 已实现等价 `splitTrailingOptions` / `parseLooseOptions` / `expandPageBrackets` / `substituteTemplates` / `validateRequestUrl` / `safeUrlField`；非法选项块不再静默回退 GET，改为 `TEMPLATE_UNRESOLVABLE` 结构化诊断；`fillTemplate` 已支持 `encodeURIComponent(key)`、`encodeURI(key)` 与 page 算术表达式；`parseExploreUrls` 三种格式与请求前预检已对齐。详见 `docs/rules-engine/NODE-TEMPLATE-ALIGNMENT.md`。
+- **仍存差异（不改 Python）**：Node `scriptProbe` 对 `@js:` 提供独立低权限进程实测分支，Python 直接返回脚本类 `blocking_reason`；Node `new URL()` 对非 ASCII 路径/查询值做百分号编码并保留空查询串 `?`，请求语义等价；Python 对含 JS 表达式字符串的发现项可能保留字面量 URL，Node 统一跳过或归类 `JS_UNOBSERVABLE`（更保守）。
+- **共同限制**：不执行书源 JS；`@js:`、`<js>`、`@webjs:`、`{{java.` 与复杂 JS 表达式仍归类 `JS_RUNTIME_REQUIRED` / `JS_UNOBSERVABLE`，需客户端实测；受限选项解析仅覆盖扁平键值，嵌套对象且含单引号/无引号键的非法 JSON 返回 `blocking_reason`。
