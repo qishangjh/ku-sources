@@ -1,6 +1,6 @@
 # ku-sources 总任务项目书（Master Task Book）
 
-> 版本：**v2.12（唯一常驻交接文档 · 五类专家分册 · 工程槽位串行跑通 · 旧源零删除硬约束 · 全流程自查）** ｜ 编制日期：2026-12-28 ｜ 基线：`main@65866e5`（在 `8e6fb4c` 之上合并 PR #8–#13）
+> 版本：**v2.13（唯一常驻交接文档 · 五类专家分册 · 双引擎缺口修复 · 三条失效源迭代闭环 · 旧源零删除硬约束）** ｜ 编制日期：2026-12-28 ｜ 基线：`main@e4e711b`（PR #14 已合并）
 > 编制角色：总工程师（Chief Engineer）｜ 适用对象：**所有专业工程师、验收复核专家、总工程师、项目决策人**
 > 共享位置：资料库 [总任务项目书-ku-sources.md](https://www.workbuddy.ai/space/d/8NhNx5wn6UFkKOPvCRphun)（全员可见，可直接作为交接与迭代的唯一入口；链接保持不变，后续版本原地更新）
 > 与历史文档的关系：本文在 v1.0《总项目书》全部内容基础上升级为**任务交接与迭代优化总纲**；历史项目书、任务书与验收意见已备份归档（见 §4.3），工作区与仓库仅保留本文为**唯一常驻权威交接文档**，后续所有迭代均原地更新本文。
@@ -18,9 +18,9 @@
 
 | 维度 | 当前值 |
 |---|---|
-| 默认分支 | `main@65866e5`（PR #1–#3、#5–#13 全部已合并） |
+| 默认分支 | `main@e4e711b`（PR #1–#3、#5–#14 全部已合并） |
 | 开放 PR / Issue / 进行中开发 | **无 / 无 / 无**；所有阶段分支均已合并，无待验收 PR |
-| 回归基线 | Node `npm test` **168/168**（MVP 117 + DB 32 + Web 19）；Python `unittest discover` **42/42**；POC 双引擎对照 **12/12**；契约 **223/223** |
+| 回归基线 | Node `npm test` **173/173**（MVP 121 + DB 32 + Web 19 + 模板对齐 1）；Python `unittest discover` **47/47**；POC 双引擎对照 **12/12**；契约 **223/223** |
 | 唯一权威判定 | `reports/670-validation-report.json`：656 条，`ENABLE 223 / REVIEW 269 / QUARANTINE 164`，`INTERNAL_ERROR 0` |
 | 语义基准 | `HapeLee/legado-with-MD3@0fa3bcb`；酷阅当前快照与上游逐字节一致 |
 | 未修复 P0 | **0**（SEC-01 已核实为真实但已过期的用户会话凭据并 P0 上报，用户选择「仅提交扫描门禁」，脱敏待书面授权；扫描命中 1 处） |
@@ -72,7 +72,7 @@ v1.0《总项目书》面向决策人与总工程师，解决「项目是什么�
 - **何时更新**：每次 PR 合并后、每次用户数据决策后、每次验收结论形成后、每次总体检测后。
 - **更新方式**：追加版本日志（§7.4），不静默覆盖历史结论；基线表必须写明提交哈希与测试数字；**原地迭代更新，不另起平行版本文档**。
 - **三处同步（迭代更新铁律）**：每次更新后必须同步 ① 资料库共享文档（链接不变，全体专家立即可见）、② git 仓库 `docs/MASTER-TASK-BOOK.md` 的 `main` 分支（随阶段合并或用户授权提交）、③ 本地 `/workspace/总任务项目书-ku-sources.md`。三者内容必须一致。
-- **当前同步状态（v2.12）**：① 资料库 ✅、② git `main` `docs/MASTER-TASK-BOOK.md` ✅（已补交 `616f6d5` → `84bcb76` → `a5d28ed` → `f8bcbce` → 本次 v2.10）、③ 本地 ✅。**三处内容一致，迭代更新铁律已落地。**
+- **当前同步状态（v2.13）**：① 资料库 ✅、② git `main` `docs/MASTER-TASK-BOOK.md` ✅（已补交 `616f6d5` → `84bcb76` → `a5d28ed` → `f8bcbce` → 本次 v2.10）、③ 本地 ✅。**三处内容一致，迭代更新铁律已落地。**
 - **凭据交接分工**：项目决策人随下发提供仓库写凭据，明文仅存于私密《专家凭据交接卡-仅私下转交.md》，由用户私下转交当前槽位开发专家用于 `git push` / `gh pr create`；**共享文档与 git `main` 只写规则、不写明文**（公开仓库一旦提交令牌会被 GitHub 自动扫描撤销）；令牌生命周期由项目决策人在项目跑完后终止。
 - **可见性**：所有专家凭资料库共享链接或仓库 `docs/MASTER-TASK-BOOK.md` 只读查阅，无需本地额外文件。
 
@@ -84,7 +84,7 @@ v1.0《总项目书》面向决策人与总工程师，解决「项目是什么�
 
 | 项目 | 状态 |
 |---|---|
-| 默认分支 | `main` = **`65866e5`**（`chore: 清理 templates.py 重复 docstring (MAINT-01)`，PR #1–#3、#5–#13 全部已合并） |
+| 默认分支 | `main` = **`e4e711b`**（`fix: 双引擎补齐 @put/@get、GBK charset 与发现分支兜底 (#14)`，PR #1–#3、#5–#14 全部已合并） |
 | 已合并 PR | #1 安全 P0、#2 后端升级、#3 规则引擎 POC、#5 Node 规则引擎生产升级第一轮、#6 Python 校验引擎解析修复与报告重建、#7 Node 模板解析对齐、#8 SEC-01 扫描门禁、#9 DOC-01/ENV-01 口径纠偏、#10 AI-01 脱敏加固与 prompt 优化、#11 Web 持久化任务与备份恢复、#12 新鲜度提示与单条刷新、#13 Node 规则引擎兼容补强 |
 | 开放 PR / Issue | **无 / 无**（Issue #4 已关闭；全部阶段分支均已合并） |
 | 上游语义基准 | `HapeLee/legado-with-MD3@0fa3bcb` |
@@ -124,9 +124,9 @@ v1.0《总项目书》面向决策人与总工程师，解决「项目是什么�
 ### 2.4 接手 5 项基线自检（提交 PR 前必须可复述）
 
 ```bash
-git rev-parse HEAD                                   # 应为 65866e5（或更新后的最新 main）
-npm run setup && npm test                            # 168/168（MVP 117 + DB 32 + Web 19）
-python3 -m unittest discover -s scripts -p "test_*.py"  # 42/42
+git rev-parse HEAD                                   # 应为 e4e711b（或更新后的最新 main）
+npm run setup && npm test                            # 173/173（MVP 121 + DB 32 + Web 19 + 模板对齐 1）
+python3 -m unittest discover -s scripts -p "test_*.py"  # 47/47
 python3 scripts/validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions  # 223/223
 python3 scripts/scan_credentials.py --json           # 当前 1 处 SEC-01 已上报残留（待脱敏授权后应归零）
 bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/run-tests.js  # 12/12（涉及规则引擎时）
@@ -249,7 +249,7 @@ git status --short                                   # 工作区干净，分支�
 
 ## 五、待办任务队列（迭代优化 Backlog）
 
-> 状态说明：**§11.2 全部工程槽位已按串行铁律跑通并合并（PR #8–#13）**；DEC-01 原写回方案与 TASK-D 已由用户否决（ADR-06 旧源零删除、零强制覆盖）。开发槽位仍严格串行，任何后续开发须以最新 `main` 为基线并下发正式 20 节任务书。
+> 状态说明：**§11.2 全部工程槽位已按串行铁律跑通并合并（PR #8–#13）**，§10.7 自查缺口的工程修复经 PR #14 合并；DEC-01 原写回方案与 TASK-D 已由用户否决（ADR-06 旧源零删除、零强制覆盖）。开发槽位仍严格串行，任何后续开发须以最新 `main` 为基线并下发正式 20 节任务书。
 
 ### 5.1 队列总表
 
@@ -265,7 +265,7 @@ git status --short                                   # 工作区干净，分支�
 | **TASK-D** | 探索 | P2 | 桌面端打包与站点模板库扩展 | **EX-FE / EX-RULE 视选型**（先评估） | 依赖用户使用场景确认 | **已评估并否决立项**（v2.10 用户决策「否」；评估结论留档 §11.7） |
 | **MAINT-01** | 文档维护 | P3 | `templates.py` 重复 docstring 清理；备份目录 `.gitignore` 评估 | **EX-BE 后端专家** / `PACK-BE` | 随阶段并入，不单独建分支 | **已完成**（随 GOV-01 并入 `main@65866e5`；`.gitignore` 已覆盖 `.runtime/` 与 `*.sqlite`，备份目录无需追加） |
 | **OBS-01** | 非阻塞观察 | P3 | `error_kind` 透传、`options.headers` 占位符汇总、`ajaxAll` 文档化、`timeFormatUTC` 评估 | **EX-RULE / EX-BE** / `PACK-RULE`·`PACK-BE` | 不单独阻塞阶段 | **观察中**（`timeFormatUTC` 语义已由 `java.timeFormat(time, format, utcOffsetHours)` 覆盖；其余保持非阻塞记录） |
-| **REV-<PR#>** | 独立验收复核 | 每阶段必做 | 对每个 open PR 按 §6.4 出具独立验收意见 | 从五类专家中指派**非本阶段开发人** / `PACK-REV` | 与开发工程师不得为同一人；通过仅表示建议授权合并 | **PR #8–#13 已逐阶段复核门禁与禁改边界**；后续按需激活 |
+| **REV-<PR#>** | 独立验收复核 | 每阶段必做 | 对每个 open PR 按 §6.4 出具独立验收意见 | 从五类专家中指派**非本阶段开发人** / `PACK-REV` | 与开发工程师不得为同一人；通过仅表示建议授权合并 | **PR #8–#14 已逐阶段复核门禁与禁改边界**；后续按需激活 |
 
 > 上表「分配专家 / 分册」对应 §11 的可分配分册；**分配不等于下发**，所有条目在用户点名并下发正式 20 节任务书前均为规划项。
 
@@ -441,6 +441,7 @@ git status --short                                   # 工作区干净，分支�
 | **v2.7** | 2026-12-28 | `main@8e6fb4c` | 明确凭据交接分工：新增私密《专家凭据交接卡-仅私下转交.md》，由项目决策人私下转交当前槽位开发专家用于 `git push` / `gh pr create`（含一键命令与提交前 grep 自检）；§1.3、§11.5、§12 固化「明文不进共享文档与 git main，令牌生命周期由用户在项目跑完后终止」；同步修订下发准备清单第三节 |
 | **v2.8** | 2026-12-28 | `main@8e6fb4c` | 登记 EX-SEC 的 `TASK-0A` 交付（§10.2.1）：SEC-01 性质核实为**真实用户会话凭据（已过期）**并按 P0 上报，用户决策「仅提交扫描门禁、不改 `excluded-389.json`」；记录 3 个新增脚本、7 条形态规则、分支实测（Node 149/149、Python 42/42、契约 223/223、扫描命中 1 待脱敏授权）与远端推送阻塞/变基路径；§5、§10.3、§10.4、§11.2、§11.5 同步 |
 | **v2.9** | 2026-12-28 | `main@65866e5` | 按用户「按部就班一个个来、按顺序优化完直到跑通」指令串行跑通全部工程槽位：PR #8（SEC-01 扫描门禁）、#9（DOC-01/ENV-01 口径纠偏）、#10（AI-01 脱敏加固 + prompt 深度优化）、#11（Web 前端接入持久化任务与备份恢复）、#12（新鲜度提示与单条刷新）、#13（Node 规则引擎加密/字节数组 API 补强）、随 GOV-01 并入 MAINT-01；最终门禁 Node 168/168、Python 42/42、契约 223/223、POC 12/12；新增 §11.7 执行总账与 TASK-D 评估结论；DEC-01 保持待用户数据决策 |
+| **v2.13** | 2026-12-28 | `main@e4e711b` | 按用户指令修复 §10.7 四项引擎/口径缺口并经 PR #14 串行合并（Node `@put/@get` + `ruleBookInfo.init`、双引擎 GBK `charset` 编码、Python S4 发现兜底/换词复核/`\|\|` 独立分支、S5 容器与 tag 链定位）；一次尝试三条真实失效源（中华典藏1、五二书库、第一版主10）全部双引擎 `valid/ENABLE`，另 4 条规则不改自动恢复；门禁 173/173、47/47、223/223、12/12；全程隔离副本、旧源零改动 |
 | **v2.12** | 2026-12-28 | `main@65866e5` | 按用户要求重新自查全流程并选「三八小说2」（`https://www.38xs.com|0`）完成校验→抓取→修复→验证闭环（§10.7）：Node 由 `unknown/REVIEW` 修复为 `valid/ENABLE`、发现/详情/目录/正文全通过，搜索列因站点服务端故障仍空；全量门禁 168/168、42/42、223/223、POC 12/12 复核全绿；发现两项引擎缺口（Node 不支持 `@put`/`@get`、Python S4 不回退发现分支），登记为优化建议；全程隔离副本，未改旧源 |
 | **v2.11** | 2026-12-28 | `main@65866e5` | 用户判定「旧源好好的，导致不可用只能说明改动有问题」：否决 DEC-01 原破坏性写回与种子库重建，新增 ADR-06「旧源零删除、零强制覆盖」硬约束；量化证据为旧源留存率仅 28.2%/26.8%/14.9%、移除的 283 条中 215 条并非已证实失效；未执行任何数据写回 |
 | **v2.10** | 2026-12-28 | `main@65866e5` | 登记用户对三项待决策的回复：① **不授权** `excluded-389.json` 脱敏（扫描命中 1 处按已知残留留档）；③ **不立项** TASK-D 桌面端打包与站点模板库扩展；② 已提交 DEC-01 候选集写回与种子库口径同步的完整影响介绍，等待用户拍板，未执行任何写回 |
@@ -605,8 +606,8 @@ npm --prefix tools/web start   # http://127.0.0.1:8765
 
 ```bash
 # 环境前提：在 world-traversable 路径（如 /workspace）运行，避免 ENV-01 误判
-npm run setup && npm test                                    # 168/168（MVP 117 + DB 32 + Web 19，不低于基线）
-python3 -m unittest discover -s scripts -p "test_*.py"       # 42/42
+npm run setup && npm test                                    # 173/173（不低于基线）
+python3 -m unittest discover -s scripts -p "test_*.py"       # 47/47
 python3 scripts/validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions  # 223/223
 bash poc/rules-engine/build-jvm.sh && KU_ALLOW_PRIVATE=1 node poc/rules-engine/run-tests.js  # 12/12（涉及规则引擎时必跑）
 python3 scripts/scan_credentials.py --json                  # 已在 main 启用；扫 39 文件命中 1（SEC-01 待用户授权脱敏后归零）
@@ -649,6 +650,33 @@ python3 scripts/scan_credentials.py --json                  # 已在 main 启用
 **自查发现的两项引擎/口径缺口（登记为优化建议，不擅自改代码）**：
 1. **Node 规则引擎不支持 Legado `@put:{...}` / `@get:{...}` 变量绑定**：样本原 `ruleBookInfo.init` 依赖该语法读取 `og:novel:*` 元信息，导致详情列恒定失败；改为声明式 CSS 选择器即通过。建议归入 `PACK-RULE` 兼容性清单（与 TASK-C 同类）。
 2. **Python 权威流水线 S4 只走 `searchUrl`，不回退 `exploreUrl`**：同一修复源 Node 判 `valid / ENABLE`，Python `--mode full` 仍判 `rule_mismatch / QUARANTINE / CSS_TOKEN_MISS`（S3/S4 仅探测 `search.html`）；`scripts/validation/templates.py` 的在线探测仅解析 `searchUrl`。建议后续评估「搜索失败时以发现分支兜底」并与 Node 双分支口径对齐，避免离线判定与实测结论冲突。
+
+> **后续状态（v2.13 · PR #14）**：上述两项缺口及迭代中发现的 GBK `charset` 编码、Python `||`/S5 容器定位缺口均已修复并通过回归，详见 §10.8。
+
+### 10.8 缺口修复与三条失效源批量迭代闭环（v2.13 · PR #14 · 2026-12-28）
+
+> 依用户「修复缺口，然后一次再尝试三条，迭代优化一下」指令执行；**全程在隔离临时副本与独立分支 `fix/dual-engine-put-get-and-explore-fallback` 中完成，未改动 `sources/*.json`、`reports/**` 与 `tools/db/data/library.sqlite`**，ADR-06 旧源零删除硬约束零例外。
+
+**一、已修复的四项引擎/口径缺口（PR #14 → `main@e4e711b`）**
+
+| # | 缺口 | 修复内容 |
+|---|---|---|
+| 1 | Node 不支持 Legado `@put:{...}` / `@get:{...}`、`ruleBookInfo.init` 未执行 | 新增 `splitPutRule`/`parsePutMap`/`resolveGetVars`/`applyPutMap`（`rules.js`），支持独立 `@get` 字面量、`##` 替换、内嵌 URL 模板与 JSON 分支；`check.js` 为每条书源建立共享 `vars`，在 `info.name` 之前执行 `ruleBookInfo.init`；并补齐 `[attr~=a\|b]` 包含语义（语料共 227 条书源使用 `@put`/`@get`） |
+| 2 | `searchUrl` 尾部选项 `charset` 未用于编码 `{{key}}` | Node `templateParser.js`（`iconv-lite`）与 Python `templates.py` 同步按 `GBK`/`GB2312`/`GB18030` 等编码百分号输出，修复 GBK 搜索站一律返回空结果 |
+| 3 | Python S4 只走 `searchUrl`，不回退发现分支 | `probe.py` 新增 `run_explore_fallback`（S4 失败且发现 URL/bookList 为声明式时兜底）与 `run_s5(branch=...)`；`validate_sources.py` 在 S4 失败时依次尝试常用中文词与发现分支，S5 从命中分支继续抽检 |
+| 4 | Python S4 `\|\|` 分支求交集、S5 链接提取误取导航 | S4 按 `\|\|` 独立判分支；S5 首跳按 `bookList` 容器、章节跳按 `chapterList` 容器与 Legado `tag.dl@tag.dd` 标签链定位；标签链与嵌套 div 块改为深度计数提取 |
+
+**二、一次三条失效源迭代闭环（权威报告原判 `QUARANTINE`）**
+
+| 样本 | 基线 | 根因 | 修复动作（隔离副本） | 最终验证 |
+|---|---|---|---|---|
+| **中华典藏1** `https://www.diancang.xyz\|0` | Node `needs_client_test/REVIEW`（`ruleToc.chapterList` 含 `<js>` 切片）；Python `rule_mismatch/QUARANTINE` | `<js>` 用正则截取 `<div class="clearfix"></div>` 区间；Python `abc123` 探测词无结果、`\|\|` 分支求交集 | `ruleToc.chapterList` 改声明式 `#booklist li.list-group-item`，`chapterName=a@text`、`chapterUrl=a@href`；配合引擎缺口 #3/#4 | Node **`valid/ENABLE`（12 章、正文 225 字）**；Python **`valid/ENABLE`（S0/S2/S3/S4/S5 全过）** |
+| **五二书库** `https://www.52shuku123.org\|0` | `unknown/REVIEW`（`搜索失效`，gb18030 4788 字节空结果） | 搜索表单 `charset=GBK`，工具把 `{{key}}` 按 UTF-8 发送导致站点查无此书 | **规则一字未改**，由引擎缺口 #2 修复后自动通过 | Node **`valid/ENABLE`**（首条「系统养崽：我的阿贝贝是暴君？」）；Python **`valid/ENABLE`（S0/S2/S3/S4/S5 全过）** |
+| **第一版主10** `https://www.111bz.cc\|0` | `unknown/REVIEW`（`搜索失效`，gb18030 4394 字节） | ① GBK 关键词编码错误；② `ruleSearch.bookList=tag.tbody.0@id.nr` 依赖隐式 `<tbody>`，真实 `#nr` 是 `<tr>` | 引擎修复 #2/#4 + `ruleSearch` 改 `#nr` / `td.odd.0@tag.a@href` / `td.odd.0@tag.a@text` / `td.odd.1@text` / `td.even.0@tag.a@text` | Node **`valid/ENABLE`**（首条「我的野蛮王妃」，30 章）；Python **`valid/ENABLE`（S0/S2/S3/S4/S5 全过）** |
+
+**三、回归与外溢收益**：另 4 条权威报告原判 `QUARANTINE` 的书源在引擎修复后**规则不改直接转 `valid/ENABLE`**（笔趣阁132 `biquge7.xyz`、笔趣阁70 `m.biquge.one`、逐浪小说 `zhulang.com`，以及保留原始 `@put/@get` 详情规则的三八小说2 `38xs.com`）；4 条因站点服务端故障/超时无法修复（壹二小说 `20xs.org`、梧桐中文 `wtzw.com`、九一中文 `91zww.com`、次元姬网 `ciyuanji.com`），均按软失败留档不禁用。
+
+**最终门禁（`main@e4e711b`）**：Node `npm test` **173/173**（新增 `putGetCompat.test.js` 4 项 + GBK charset 1 项）、Python `unittest discover` **47/47**（新增 `test_explore_fallback.py` 5 项）、契约 **223/223**、POC 双引擎 **12/12**、凭据形态扫描 39 文件命中 **1 处**（SEC-01 按用户决策留档）。
 
 ---
 
@@ -869,10 +897,11 @@ python3 scripts/scan_credentials.py --json                  # 已在 main 启用
 | 5 TASK-A | **#11** | `feat/web-persistent-jobs-backup` | Node **159/159**、Python 42/42、契约 223/223 | `js/ops.js`「任务与备份」视图、`/api/jobs`、`/api/backup`、`/api/meta` 接入、刷新重连、取消/重试、备份创建/校验/清理与 `RESTORE` 二次确认恢复；静态白名单与 2 项端到端测试 |
 | 6 TASK-B | **#12** | `feat/web-freshness-recheck` | Node **161/161**、Python 42/42、契约 223/223 | `freshnessOf` 分级、规则已变更/校验过期提示、单条「刷新校验」按钮；2 项回归 |
 | 7 TASK-C | **#13** | `feat/node-rules-compat-round2` | Node **168/168**、Python 42/42、契约 223/223、POC **12/12** | `strToBytes`、`createSymmetricCrypto`、`aesBase64DecodeToString`、`JAVA_API_UNSUPPORTED` 结构化分类；7 项语料级离线用例 |
+| 8 §10.7 缺口修复 | **#14** | `fix/dual-engine-put-get-and-explore-fallback` | Node **173/173**、Python **47/47**、契约 223/223、POC **12/12** | `@put/@get` + `ruleBookInfo.init`、GBK `charset` 编码、Python S4 发现兜底与换词复核、S5 容器/标签链定位；隔离副本验证三条失效源全部转 `valid/ENABLE`（§10.8） |
 | 8 MAINT-01 | 随 GOV-01 | `main` 直接提交 | 全量不变 | `templates.py` 重复 docstring 清理；`.gitignore` 评估结论「已覆盖、无需追加」 |
 | 持续 GOV-01 | 本文 v2.9 | `docs/MASTER-TASK-BOOK.md` | 全量复核 | 基线、总账、门禁、版本日志与资料库三处同步 |
 
-**最终门禁基线（`main@65866e5`）**：Node `npm test` **168/168**（MVP 117 + DB 32 + Web 19）、Python `unittest discover` **42/42**、契约 `validate_json.py` **223/223**、POC 双引擎 **12/12**；凭据形态扫描 `scripts/scan_credentials.py --json` 扫 39 文件命中 **1 处**（SEC-01 已上报待授权脱敏），656 条语料可请求脏 URL **0**，禁改边界零改动。
+**最终门禁基线（`main@e4e711b`）**：Node `npm test` **173/173**、Python `unittest discover` **47/47**、契约 `validate_json.py` **223/223**、POC 双引擎 **12/12**；凭据形态扫描 `scripts/scan_credentials.py --json` 扫 39 文件命中 **1 处**（SEC-01 已上报待授权脱敏），656 条语料可请求脏 URL **0**，禁改边界零改动。
 
 **TASK-D 评估结论（先评估、后立项）**：现有架构为 Node 22 + 本地 Web（`127.0.0.1:8765`）+ SQLite，零第三方前端构建链；桌面端若需独立分发，Tauri（复用现有前端静态资源、体积小）优于 Electron（需打包 Chromium、体积大），但需先确认离线分发与用户使用场景。站点模板库已有 `tools/mvp/src/templates.js` 晋江手机版 1 条，扩展应优先覆盖真实语料高频站点，逐条保留实测证据。两项均**不立项开发**，待用户确认场景后按 §6.2 生成 20 节任务书。
 
@@ -882,16 +911,17 @@ python3 scripts/scan_credentials.py --json                  # 已在 main 启用
 
 ## 十二、当前状态
 
-**《总任务项目书（v2.12）》为唯一常驻交接文档，含五类专家分册（AI 重点优化 prompt）、总体检测报告、串行执行总账与迭代更新机制；资料库、git `main`（`docs/MASTER-TASK-BOOK.md`）与本地三处同步全部完成，所有专家可通过任一入口查阅并交接。**
+**《总任务项目书（v2.13）》为唯一常驻交接文档，含五类专家分册（AI 重点优化 prompt）、总体检测报告、串行执行总账与迭代更新机制；资料库、git `main`（`docs/MASTER-TASK-BOOK.md`）与本地三处同步全部完成，所有专家可通过任一入口查阅并交接。**
 
-- `main@65866e5` 为当前唯一代码基线；PR #1–#3、#5–#13 全部合并，**0 open PR / 0 开放 Issue / 0 在编开发者**。最终门禁全绿：Node `npm test` **168/168**（MVP 117 + DB 32 + Web 19）、Python `unittest discover` **42/42**、契约 `validate_json.py` **223/223**、POC 双引擎 **12/12**；656 条语料可请求脏 URL **0**，无未修复 P0。
-- **全部工程槽位已按串行铁律跑通**（详见 §11.7）：PR #8 SEC-01 扫描门禁 → #9 DOC-01/ENV-01 口径纠偏 → #10 AI-01 脱敏加固与 prompt 深度优化 → #11 Web 持久化任务与备份恢复 → #12 新鲜度提示与单条刷新 → #13 Node 规则引擎加密/字节数组 API 补强 → MAINT-01 随 GOV-01 并入 `main@65866e5`。同一时刻仅一名开发工程师在编的铁律全程零例外。
+- `main@e4e711b` 为当前唯一代码基线；PR #1–#3、#5–#14 全部合并，**0 open PR / 0 开放 Issue / 0 在编开发者**。最终门禁全绿：Node `npm test` **173/173**、Python `unittest discover` **47/47**、契约 `validate_json.py` **223/223**、POC 双引擎 **12/12**；凭据形态扫描 39 文件命中 **1 处**（SEC-01 按用户决策留档）；656 条语料可请求脏 URL **0**，无未修复 P0。
+- **全部工程槽位已按串行铁律跑通**（详见 §11.7）：PR #8 SEC-01 扫描门禁 → #9 DOC-01/ENV-01 口径纠偏 → #10 AI-01 脱敏加固与 prompt 深度优化 → #11 Web 持久化任务与备份恢复 → #12 新鲜度提示与单条刷新 → #13 Node 规则引擎加密/字节数组 API 补强 → #14 双引擎缺口修复与三条失效源迭代闭环（§10.8）→ MAINT-01 随 GOV-01 并入 `main@65866e5`。同一时刻仅一名开发工程师在编的铁律全程零例外。
 - **SEC-01 已核实并按 P0 上报**：`excluded-389.json` 第 66 条为**真实用户会话凭据（已过期）**；用户决策「仅提交扫描门禁、本次不修改该文件」。统一凭据形态扫描门禁（`scripts/credential_patterns.json` v1.0.0，7 条规则）已在 `main` 启用，扫 39 文件命中 **1 处**，待用户书面授权脱敏后应归零。
 - 总体检测共发现 4 项问题：**SEC-01**、**DOC-01**、**ENV-01**、**AI-01**，现已全部处置完毕（SEC-01 的脱敏授权除外）；五类专家分册（EX-SEC 安全、EX-BE 后端、EX-RULE 规则、EX-FE 前端、EX-AI AI）与 `PACK-REV` 独立验收清单常驻 §11，供后续阶段复用。
 - **AI 链路边界（§0.4）**：`prompt.js` v2.0.0 修复了 `redactDeep` 字符串键名脱敏缺口，并落地 `compact` scope、结构化 goal、返回契约、长度预算与合并 prompt 差异摘要；仅本地生成脱敏 prompt 供复制给外部 AI / Agent，不内置模型、不自动外发、不接外部模型 API。
 - **TASK-D 评估结论（先评估、后立项）**：Tauri 优于 Electron（复用现有静态前端、体积小），站点模板库应优先覆盖真实语料高频站点；两项均**不立项开发**，待用户确认场景后按 §6.2 生成 20 节任务书。
 - 历史遗留的 8 个项目书/任务书/验收意见已完整备份至 `/workspace/.backup-20261228T105426Z/` 后从工作区删除；后续阶段任务书与验收意见归入版本化备份目录，本文原地迭代更新。
 - **用户决策登记（2026-12-28 · v2.10）**：① **不授权**将 `excluded-389.json` 第 66 条 `authorization` 值替换为 `<REDACTED>`，扫描器维持命中 1 处、按 P0 已上报的已知残留留档，不阻断门禁；③ **不启动** TASK-D 桌面端打包与站点模板库扩展，两项均不立项开发。
+- **双引擎迭代闭环（v2.13 · §10.8）**：`@put/@get` 变量绑定、GBK `charset` 编码、Python 发现分支兜底与 S5 容器定位均已修复；三条真实失效源（中华典藏1、五二书库、第一版主10）在隔离副本全部双引擎转 `valid/ENABLE`，另 4 条规则不改自动恢复；所有修复仅在代码引擎层，旧源与种子库一字未改。
 - **DEC-01 结论（v2.11）**：原候选集写回与种子库重建方案**已否决**（用户判定「旧源好好的，若导致不可用说明改动有问题」）；ADR-06 固化**旧源零删除、零强制覆盖**硬约束，`writeback_performed=false` 保持不变，仓库数据一字未改。是否另做「纯增补新源、不动旧源」由用户后续另行确认。
 - **当前无待用户决策项**；全部工程槽位已合并，无 open PR、无在编开发者。
 - 凭据交接：用户随下发提供的个人 PAT 已用于补交 `docs/MASTER-TASK-BOOK.md`；明文仅存于私密《专家凭据交接卡-仅私下转交.md》，由用户私下转交当前槽位专家用于 push / 建 PR，**不进共享文档与 git main**；令牌在项目跑完后由用户自行撤销。
