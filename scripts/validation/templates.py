@@ -221,18 +221,31 @@ def expand_page_brackets(expr: str, page: int = 1) -> str:
     )
 
 
-def substitute_templates(text: str, keyword: str = "abc123", page: int = 1) -> tuple[str, list[str]]:
-    """替换 {{key}}/{{page}}/{{page-1}}、受支持的编码函数与 page 算术表达式；无 eval。"""
+def substitute_templates(
+    text: str, keyword: str = "abc123", page: int = 1, charset: str = ""
+) -> tuple[str, list[str]]:
+    """替换 {{key}}/{{page}}/{{page-1}}、受支持的编码函数与 page 算术表达式；无 eval。
+
+    charset 非空时按书源声明的编码（GBK/GB2312/GB18030 等）编码 {{key}}。
+    """
     unresolved: list[str] = []
     from urllib.parse import quote
+
+    try:
+        key_bytes = keyword.encode(charset) if charset else None
+    except (LookupError, UnicodeEncodeError):
+        key_bytes = None
+    encoded_key = quote(key_bytes, safe="") if key_bytes is not None else quote(keyword, safe="")
 
     def repl(match: re.Match[str]) -> str:
         raw_expr = match.group(1).strip()
         low = raw_expr.lower()
         if low == "key":
-            return quote(keyword, safe="")
-        if low in ("encodeuricomponent(key)", "encodeuri(key)"):
-            return quote(keyword, safe="" if "component" in low else "/")
+            return encoded_key
+        if low == "encodeuricomponent(key)":
+            return encoded_key
+        if low == "encodeuri(key)":
+            return encoded_key if key_bytes is not None else quote(keyword, safe="/")
         if low == "page":
             return str(page)
         if low == "page-1":
@@ -391,6 +404,7 @@ def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: in
     url_part, options_text, balanced = split_trailing_options(raw)
     method = "GET"
     body = ""
+    charset = ""
     headers: dict[str, str] = {}
     options: dict[str, Any] | None = None
     if options_text:
@@ -415,6 +429,8 @@ def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: in
             method = options["method"].upper()
         if isinstance(options.get("body"), str):
             body = options["body"]
+        if isinstance(options.get("charset"), str):
+            charset = options["charset"].strip()
         raw_headers = options.get("headers")
         if isinstance(raw_headers, dict):
             for key, value in raw_headers.items():
@@ -435,8 +451,8 @@ def parse_search_url(expr: str, base_url: str, keyword: str = "abc123", page: in
             "blocking_reason": "搜索地址缺少 {{key}} 占位符，客户端无法把书名填进网址",
         }
 
-    substituted_url, unresolved = substitute_templates(expand_page_brackets(url_part, page), keyword, page)
-    substituted_body, body_unresolved = substitute_templates(body, keyword, page)
+    substituted_url, unresolved = substitute_templates(expand_page_brackets(url_part, page), keyword, page, charset)
+    substituted_body, body_unresolved = substitute_templates(body, keyword, page, charset)
     unresolved.extend(body_unresolved)
     if unresolved:
         return {
