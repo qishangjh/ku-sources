@@ -203,3 +203,88 @@ test('普通校验失败也不得降级已确定成功的书源（仅记录诊�
     assert.equal(forced.disposition, 'QUARANTINE');
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('分组管理：清单持久化、新建/重命名/删除迁移、批量打标签保留自动标签', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-groups-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: { ...sample('a'), bookSourceGroup: '综合书源' }, origin: 'test' });
+    const b = store.upsert({ source: { ...sample('b'), bookSourceGroup: '漫画,综合书源' }, origin: 'test' });
+    store.recordValidation(a.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    store.recordValidation(b.id, { verdict: 'rule_mismatch', disposition: 'QUARANTINE', all_four_pass: false }, { failGroup: '搜索失效' });
+    assert.ok(store.get(b.id).group_name.includes('未通过:搜索失效'));
+
+    const stats = store.groupStats();
+    assert.deepEqual(stats.groups.map((g) => g.name), ['综合书源', '漫画']);
+    assert.equal(stats.groups.find((g) => g.name === '综合书源').successful, 1);
+    assert.ok(stats.auto_tags.some((t) => t.name === '未通过:搜索失效' && t.kind === 'fail'));
+
+    store.createGroup('待整理');
+    assert.equal(store.groupStats().groups.find((g) => g.name === '待整理').count, 0);
+    store.reorderGroups(['漫画', '待整理', '综合书源']);
+    assert.deepEqual(store.groupStats().groups.map((g) => g.name), ['漫画', '待整理', '综合书源']);
+
+    const rep = store.renameGroup('综合书源', '综合小说');
+    assert.equal(rep.renamed, 2);
+    assert.equal(store.get(a.id).group_name, '综合小说');
+    assert.equal(store.get(a.id).source.bookSourceGroup, '综合小说');
+    assert.ok(store.get(b.id).group_name.includes('未通过:搜索失效'), '重命名不得丢失自动失败标签');
+    assert.doesNotMatch(store.get(b.id).source.bookSourceGroup, /未通过:/, '自动标签不写进书源 JSON');
+    assert.equal(store.get(a.id).last_validated_at_ms !== null, true, '改分组不清除成功时间');
+
+    const batched = store.batchGroup({ ids: [a.id, b.id], action: 'add', group: '精选' });
+    assert.equal(batched.updated, 2);
+    assert.equal(store.get(a.id).group_name, '综合小说,精选');
+    assert.ok(store.get(b.id).group_name.includes('未通过:搜索失效'));
+    store.batchGroup({ ids: [b.id], action: 'remove', group: '精选' });
+    assert.equal(store.get(b.id).group_name.includes('精选'), false);
+    store.batchGroup({ ids: [a.id], action: 'set', group: '置顶组' });
+    assert.equal(store.get(a.id).group_name, '置顶组');
+
+    const del = store.deleteGroup('漫画', '其他');
+    assert.equal(del.removed, 1);
+    assert.equal(store.get(b.id).group_name.includes('其他'), true);
+    assert.equal(store.get(b.id).group_name.includes('漫画'), false);
+    assert.equal(store.groupStats().groups.some((g) => g.name === '漫画'), false);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('手工顺序：默认按 sort_order 展示与导出、子集重排不扰动其他行、旧库迁移保序', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-order-'));
+  const dbPath = path.join(tmp, 'library.sqlite');
+  const store = new LibraryStore(dbPath);
+  try {
+    const a = store.upsert({ source: sample('a'), origin: 'test' });
+    const b = store.upsert({ source: sample('b'), origin: 'test' });
+    const c = store.upsert({ source: sample('c'), origin: 'test' });
+    const d = store.upsert({ source: sample('d'), origin: 'test' });
+    assert.deepEqual(store.list().map((r) => r.id), [a.id, b.id, c.id, d.id]);
+
+    // 只重排 [a, c, d] 的相对顺序：b 的位置不动
+    store.reorder([d.id, a.id, c.id]);
+    assert.deepEqual(store.list().map((r) => r.id), [d.id, b.id, a.id, c.id]);
+    assert.deepEqual(store.exportJson(store.list()).map((s) => s.bookSourceName), ['源d', '源b', '源a', '源c']);
+    assert.deepEqual(store.list({ sort: 'name' }).map((r) => r.name), ['源a', '源b', '源c', '源d']);
+    assert.deepEqual(store.list({ sort: 'id' }).map((r) => r.id), [a.id, b.id, c.id, d.id]);
+    store.close();
+
+    // 模拟旧库（无 sort_order 列、无 book_groups 表）迁移：按原 updated_at DESC, id DESC 保序并登记分组
+    const { DatabaseSync } = require('node:sqlite');
+    const legacy = new DatabaseSync(dbPath);
+    legacy.exec('DROP INDEX IF EXISTS idx_bs_order');
+    legacy.exec('ALTER TABLE book_sources DROP COLUMN sort_order');
+    legacy.exec('DROP TABLE book_groups');
+    legacy.exec("UPDATE book_sources SET group_name = '', updated_at = '2020-01-01T00:00:00.000Z' WHERE id IN (" + [a.id, b.id, d.id].join(',') + ')');
+    legacy.exec("UPDATE book_sources SET group_name = '笔趣阁', updated_at = '2020-01-02T00:00:00.000Z' WHERE id = " + a.id);
+    legacy.exec("UPDATE book_sources SET group_name = '综合书源,未通过:搜索失效', updated_at = '2020-01-03T00:00:00.000Z' WHERE id = " + c.id);
+    legacy.close();
+
+    const reopened = new LibraryStore(dbPath);
+    assert.equal(reopened.list()[0].id, c.id, '旧库迁移应保持原展示顺序（updated_at DESC）');
+    assert.deepEqual(reopened.groupStats().groups.map((g) => g.name), ['笔趣阁', '综合书源']);
+    assert.equal(reopened.groupStats().auto_tags.some((t) => t.name === '未通过:搜索失效'), true);
+    const added = reopened.upsert({ source: sample('e', '新源'), origin: 'test' });
+    assert.equal(reopened.list().at(-1).id, added.id, '新入库追加到末尾');
+    reopened.close();
+  } finally { try { store.close(); } catch (_) {} fs.rmSync(tmp, { recursive: true, force: true }); }
+});

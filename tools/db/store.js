@@ -10,6 +10,8 @@
  *   last_checked_at      最近一次校验时间（无论成败）
  *   last_validated_at    最近一次「校验成功」时间点（成功时自动写入当前时间）
  *   last_validated_at_ms 同上毫秒时间戳，用于「三天内未校验成功」筛选
+ *   sort_order           界面手工顺序（升序；导出顺序与之一致）
+ * book_groups 表：用户分组的持久化清单（含空分组与分组顺序），自动标签不入库
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,12 +25,35 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const AUTO_FAIL_PREFIX = '未通过:';
 /** 手机客户端校验写入分组/注释的失效类标签（如 网站失效 / 搜索目录失效 / 校验超时），合并时从原分组中剔除。 */
 const CLIENT_FAIL_TOKEN_RE = /失效|校验超时/;
+const AUTO_AUDIT_PREFIX = '审核:';
+const SORT_MODES = {
+  manual: 'sort_order ASC, id ASC',
+  name: 'name COLLATE NOCASE ASC, id ASC',
+  success: 'last_validated_at_ms DESC, sort_order ASC, id ASC',
+  checked: 'last_checked_at DESC, sort_order ASC, id ASC',
+  id: 'id ASC',
+  updated: 'updated_at DESC, id DESC',
+};
 
 function splitGroups(name) {
   return String(name || '').split(/[,，]/).map((s) => s.trim()).filter(Boolean);
 }
 function stripAutoFailTags(list) {
   return list.filter((g) => !g.startsWith(AUTO_FAIL_PREFIX));
+}
+function isAutoTag(g) {
+  return g.startsWith(AUTO_FAIL_PREFIX) || g.startsWith(AUTO_AUDIT_PREFIX);
+}
+function userGroupsOf(row) {
+  return stripAutoFailTags(splitGroups(row?.group_name)).filter((g) => !isAutoTag(g));
+}
+function assertValidGroupName(name) {
+  const s = String(name ?? '').trim();
+  if (!s) throw new Error('分组名不能为空');
+  if (s.length > 40) throw new Error('分组名不能超过 40 字');
+  if (/[,，]/.test(s)) throw new Error('分组名不能包含逗号');
+  if (isAutoTag(s)) throw new Error('自动标签不能作为用户分组');
+  return assertSafeText(s);
 }
 function mergeFailGroup(currentGroup, failGroup, ok) {
   const base = stripAutoFailTags(splitGroups(currentGroup));
@@ -105,14 +130,79 @@ class LibraryStore {
         all_four_pass INTEGER,
         report_json TEXT,
         log_md TEXT,
-        prompt_md TEXT
+        prompt_md TEXT,
+        sort_order INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS book_groups (
+        name TEXT PRIMARY KEY,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_bs_validated ON book_sources(last_validated_at_ms);
       CREATE INDEX IF NOT EXISTS idx_bs_disposition ON book_sources(disposition);
     `);
+    this.migrate();
   }
 
   close() { this.db.close(); }
+
+  /** 兼容旧库：补 sort_order 列并按当前展示顺序初始化；把已有用户分组登记进 book_groups。 */
+  migrate() {
+    const cols = this.db.prepare('PRAGMA table_info(book_sources)').all().map((c) => c.name);
+    if (!cols.includes('sort_order')) {
+      this.db.exec('ALTER TABLE book_sources ADD COLUMN sort_order INTEGER');
+      const rows = this.db.prepare('SELECT id FROM book_sources ORDER BY updated_at DESC, id DESC').all();
+      const upd = this.db.prepare('UPDATE book_sources SET sort_order=? WHERE id=?');
+      this.db.exec('BEGIN');
+      try {
+        rows.forEach((r, i) => upd.run(i, r.id));
+        this.db.exec('COMMIT');
+      } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    } else {
+      const nulls = this.db.prepare('SELECT id FROM book_sources WHERE sort_order IS NULL ORDER BY id').all();
+      if (nulls.length) {
+        const max = this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM book_sources').get().m;
+        const upd = this.db.prepare('UPDATE book_sources SET sort_order=? WHERE id=?');
+        nulls.forEach((r, i) => upd.run(max + 1 + i, r.id));
+      }
+    }
+    this.db.exec('CREATE INDEX IF NOT EXISTS idx_bs_order ON book_sources(sort_order)');
+    this.syncGroupCatalog();
+  }
+
+  /** 把书源中出现的用户分组补登到 book_groups（自动标签「未通过:」「审核:」不入库）。 */
+  syncGroupCatalog() {
+    const all = this.db.prepare('SELECT group_name FROM book_sources').all();
+    const known = new Set(this.db.prepare('SELECT name FROM book_groups').all().map((r) => r.name));
+    const now = new Date().toISOString();
+    const ins = this.db.prepare('INSERT OR IGNORE INTO book_groups (name, sort_order, created_at) VALUES (?, ?, ?)');
+    let order = this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM book_groups').get().m;
+    for (const row of all) {
+      for (const g of userGroupsOf(row)) {
+        if (known.has(g)) continue;
+        known.add(g);
+        ins.run(g, ++order, now);
+      }
+    }
+  }
+
+  nextSortOrder() {
+    return (this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM book_sources').get().m ?? -1) + 1;
+  }
+
+  /** 同时更新 group_name 列与书源 JSON 的 bookSourceGroup（自动标签只留列里），不改成功时间与排序。 */
+  setRowGroups(id, userGroupList) {
+    const row = this.get(Number(id));
+    if (!row) throw new Error('记录不存在：' + id);
+    const auto = splitGroups(row.group_name).filter(isAutoTag);
+    const users = [...new Set(userGroupList.map(assertValidGroupName))].slice(0, 12);
+    const group = [...users, ...auto].join(',').slice(0, 160);
+    const source = { ...row.source, bookSourceGroup: users.join(',') };
+    const json = JSON.stringify(source);
+    this.db.prepare('UPDATE book_sources SET group_name=?, source_json=?, source_hash=? WHERE id=?')
+      .run(group, json, sourceHash(source), Number(id));
+    return this.get(Number(id));
+  }
 
   upsert({ source, origin = 'web', notes = '', template = '' }) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('source 必须是单条书源对象');
@@ -145,11 +235,12 @@ class LibraryStore {
     }
     this.db.prepare(`
       INSERT INTO book_sources (identity_key, name, url, type, group_name, source_json, source_hash,
-        origin, notes, template, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        origin, notes, template, created_at, updated_at, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(key, String(source.bookSourceName || ''), String(source.bookSourceUrl || ''),
       Number(source.bookSourceType ?? 0), String(source.bookSourceGroup || ''), json, hash,
-      String(origin), safeNotes, safeTpl, now, now);
+      String(origin), safeNotes, safeTpl, now, now, this.nextSortOrder());
+    this.syncGroupCatalog();
     return { ...this.getByKey(key), updated: false, rules_changed: false };
   }
 
@@ -174,11 +265,12 @@ class LibraryStore {
     return this.rowToItem(this.db.prepare('SELECT * FROM book_sources WHERE identity_key=?').get(String(key)));
   }
 
-  list({ search = '', scope = 'all', days = 3 } = {}) {
-    let rows = this.db.prepare('SELECT * FROM book_sources ORDER BY updated_at DESC, id DESC').all().map((r) => this.rowToItem(r));
+  list({ search = '', scope = 'all', days = 3, sort = 'manual' } = {}) {
+    const orderBy = SORT_MODES[sort] || SORT_MODES.manual;
+    let rows = this.db.prepare('SELECT * FROM book_sources ORDER BY ' + orderBy).all().map((r) => this.rowToItem(r));
     if (search) {
       const q = String(search).toLowerCase();
-      rows = rows.filter((r) => [r.name, r.url, r.identity_key, r.group_name].some((v) => String(v || '').toLowerCase().includes(q)));
+      rows = rows.filter((r) => [r.name, r.url, r.identity_key, r.group_name, String(r.id)].some((v) => String(v || '').toLowerCase().includes(q)));
     }
     if (scope === 'successful') rows = rows.filter((r) => r.last_validated_at_ms !== null && r.disposition === 'ENABLE' && r.verdict === 'valid');
     if (scope === 'due') rows = rows.filter((r) => this.isDue(r, days));
@@ -447,17 +539,151 @@ class LibraryStore {
     };
   }
 
-  /** 修改分组：分组不属于规则字段，不清除已校验成功时间点。 */
+  /** 修改分组：分组不属于规则字段，不清除已校验成功时间点，自动标签仅留在分组列。 */
   updateGroup(id, groupName) {
     const row = this.get(Number(id));
     if (!row) throw new Error('记录不存在：' + id);
-    const group = assertSafeText(String(groupName ?? '').trim()).slice(0, 120);
-    const source = { ...row.source, bookSourceGroup: group };
-    const json = JSON.stringify(source);
-    const now = new Date().toISOString();
-    this.db.prepare('UPDATE book_sources SET group_name=?, source_json=?, source_hash=?, updated_at=? WHERE id=?')
-      .run(group, json, sourceHash(source), now, Number(id));
-    return this.get(Number(id));
+    const groups = splitGroups(String(groupName ?? '')).filter((g) => !isAutoTag(g));
+    const updated = this.setRowGroups(id, groups);
+    this.syncGroupCatalog();
+    return updated;
+  }
+
+  /** 分组总览：用户分组（含顺序、成功/未通过数）+ 自动标签统计 + 未分组数。 */
+  groupStats() {
+    const rows = this.list();
+    const catalog = this.db.prepare('SELECT name, sort_order FROM book_groups ORDER BY sort_order ASC, name ASC').all();
+    const order = new Map(catalog.map((r, i) => [r.name, r.sort_order ?? i]));
+    const users = new Map();
+    const autos = new Map();
+    let ungrouped = 0;
+    for (const row of rows) {
+      const u = userGroupsOf(row);
+      if (!u.length) ungrouped++;
+      for (const g of u) {
+        const cur = users.get(g) || { name: g, count: 0, successful: 0, failed: 0, sort_order: order.get(g) ?? 9999 };
+        cur.count++;
+        if (isRowSuccessItem(row)) cur.successful++; else cur.failed++;
+        users.set(g, cur);
+      }
+      for (const g of splitGroups(row.group_name).filter(isAutoTag)) {
+        const cur = autos.get(g) || { name: g, count: 0, kind: g.startsWith(AUTO_FAIL_PREFIX) ? 'fail' : 'audit' };
+        cur.count++;
+        autos.set(g, cur);
+      }
+    }
+    for (const c of catalog) if (!users.has(c.name)) users.set(c.name, { name: c.name, count: 0, successful: 0, failed: 0, sort_order: c.sort_order });
+    return {
+      groups: [...users.values()].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'zh')),
+      auto_tags: [...autos.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'zh')),
+      ungrouped,
+    };
+  }
+
+  /** 新建空分组（幂等）。 */
+  createGroup(name) {
+    const clean = assertValidGroupName(name);
+    this.syncGroupCatalog();
+    const exists = this.db.prepare('SELECT name FROM book_groups WHERE name=?').get(clean);
+    if (exists) return { name: clean, created: false };
+    const order = (this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM book_groups').get().m ?? -1) + 1;
+    this.db.prepare('INSERT INTO book_groups (name, sort_order, created_at) VALUES (?, ?, ?)').run(clean, order, new Date().toISOString());
+    return { name: clean, created: true };
+  }
+
+  /** 重命名分组：同步所有书源分组列与书源 JSON；目标已存在则合并。 */
+  renameGroup(from, to) {
+    const src = assertValidGroupName(from);
+    const dst = assertValidGroupName(to);
+    if (src === dst) return { renamed: 0, from: src, to: dst };
+    const rows = this.db.prepare('SELECT id, group_name FROM book_sources').all();
+    const targets = rows.filter((r) => userGroupsOf(r).includes(src));
+    this.db.exec('BEGIN');
+    try {
+      for (const r of targets) {
+        const users = [...new Set(userGroupsOf(r).map((g) => (g === src ? dst : g)))];
+        this.setRowGroups(r.id, users);
+      }
+      const old = this.db.prepare('SELECT name, sort_order FROM book_groups WHERE name=?').get(src);
+      const exists = this.db.prepare('SELECT name FROM book_groups WHERE name=?').get(dst);
+      if (old && !exists) this.db.prepare('UPDATE book_groups SET name=? WHERE name=?').run(dst, src);
+      else if (old && exists) this.db.prepare('DELETE FROM book_groups WHERE name=?').run(src);
+      else this.createGroup(dst);
+      this.db.exec('COMMIT');
+    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return { renamed: targets.length, from: src, to: dst };
+  }
+
+  /** 删除分组：从所有书源移除该标签（可选移入目标分组），并删除分组清单条目。 */
+  deleteGroup(name, moveTo = '') {
+    const src = assertValidGroupName(name);
+    const dst = moveTo ? assertValidGroupName(moveTo) : '';
+    if (dst && dst === src) throw new Error('目标分组不能与待删除分组相同');
+    const rows = this.db.prepare('SELECT id, group_name FROM book_sources').all();
+    const targets = rows.filter((r) => userGroupsOf(r).includes(src));
+    this.db.exec('BEGIN');
+    try {
+      for (const r of targets) {
+        const users = [...new Set(userGroupsOf(r).filter((g) => g !== src).concat(dst ? [dst] : []))];
+        this.setRowGroups(r.id, users);
+      }
+      this.db.prepare('DELETE FROM book_groups WHERE name=?').run(src);
+      if (dst) this.createGroup(dst);
+      this.db.exec('COMMIT');
+    } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return { removed: targets.length, from: src, moved_to: dst || null };
+  }
+
+  /** 管理分组显示顺序。 */
+  reorderGroups(orderedNames = []) {
+    this.syncGroupCatalog();
+    const names = [...new Set(orderedNames.map(assertValidGroupName))];
+    const all = this.db.prepare('SELECT name FROM book_groups ORDER BY sort_order ASC, name ASC').all().map((r) => r.name);
+    const rest = all.filter((n) => !names.includes(n));
+    const final = [...names.filter((n) => all.includes(n)), ...rest];
+    const upd = this.db.prepare('UPDATE book_groups SET sort_order=? WHERE name=?');
+    this.db.exec('BEGIN');
+    try { final.forEach((n, i) => upd.run(i, n)); this.db.exec('COMMIT'); }
+    catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return { groups: final };
+  }
+
+  /** 批量给选中书源设置/追加/移除用户分组；自动标签（未通过:/审核:）原样保留。 */
+  batchGroup({ ids = [], action = 'add', group = '' } = {}) {
+    if (!['set', 'add', 'remove'].includes(action)) throw new Error('action 仅支持 set / add / remove');
+    const clean = assertValidGroupName(group);
+    this.createGroup(clean);
+    const set = new Set((ids || []).map(Number).filter(Number.isInteger));
+    const updated = [];
+    for (const id of set) {
+      const row = this.get(id);
+      if (!row) continue;
+      const users = userGroupsOf(row);
+      const next = action === 'set' ? [clean] : action === 'add' ? [...users, clean] : users.filter((g) => g !== clean);
+      this.setRowGroups(id, next);
+      updated.push(id);
+    }
+    return { updated: updated.length, ids: updated, action, group: clean };
+  }
+
+  /** 手工排序：把 ordered_ids 按给定顺序放回它们在全局序列中的原有位置，其他行相对位置不变。 */
+  reorder(orderedIds = []) {
+    const ids = [...new Set((orderedIds || []).map(Number).filter(Number.isInteger))];
+    if (!ids.length) return { updated: 0, order: [] };
+    const all = this.db.prepare('SELECT id FROM book_sources ORDER BY sort_order ASC, id ASC').all().map((r) => r.id);
+    const existing = new Set(all);
+    const valid = ids.filter((id) => existing.has(id));
+    if (!valid.length) return { updated: 0, order: [] };
+    const subset = new Set(valid);
+    const slots = [];
+    all.forEach((id, idx) => { if (subset.has(id)) slots.push(idx); });
+    const next = [...all];
+    slots.forEach((slot, i) => { next[slot] = valid[i]; });
+    const upd = this.db.prepare('UPDATE book_sources SET sort_order=? WHERE id=?');
+    this.db.exec('BEGIN');
+    try { next.forEach((id, i) => upd.run(i, id)); this.db.exec('COMMIT'); }
+    catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return { updated: valid.length, order: valid };
   }
 
   delete(ids) {

@@ -187,8 +187,12 @@ async function handle(req, res, store) {
       const days = [3, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 3;
       const scope = url.searchParams.get('scope') || 'all';
       const search = url.searchParams.get('search') || '';
+      const sort = url.searchParams.get('sort') || 'manual';
       if (pathname.endsWith('/stats')) return sendJson(res, 200, { code: 0, stats: store.stats(days) });
-      return sendJson(res, 200, { code: 0, items: store.list({ scope, days, search }).map(briefItem), stats: store.stats(days) });
+      return sendJson(res, 200, { code: 0, items: store.list({ scope, days, search, sort }).map(briefItem), stats: store.stats(days), groups: store.groupStats() });
+    }
+    if (pathname === '/api/library/groups') {
+      return sendJson(res, 200, { code: 0, groups: store.groupStats() });
     }
     if (pathname === '/api/library/validate/status') {
       return sendJson(res, 200, { code: 0, progress: validateProgress || { running: false, total: 0, completed: 0, successful: 0, failed: 0, stopped: false } });
@@ -404,7 +408,31 @@ async function handle(req, res, store) {
       const id = Number(body.id);
       if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
       const item = store.updateGroup(id, body.group);
-      return sendJson(res, 200, { code: 0, item: briefItem(item) });
+      return sendJson(res, 200, { code: 0, item: briefItem(item), groups: store.groupStats() });
+    }
+
+    // 分组管理：新建 / 重命名 / 删除（可迁移到目标分组）/ 调整分组顺序
+    if (pathname === '/api/library/groups') {
+      const action = String(body.action || '');
+      let result;
+      if (action === 'create') result = store.createGroup(body.name);
+      else if (action === 'rename') result = store.renameGroup(body.from, body.to);
+      else if (action === 'delete') result = store.deleteGroup(body.name, body.move_to);
+      else if (action === 'reorder') result = store.reorderGroups(body.ordered_names || []);
+      else return sendJson(res, 400, { code: 400, message: 'action 仅支持 create / rename / delete / reorder' });
+      return sendJson(res, 200, { code: 0, ...result, groups: store.groupStats() });
+    }
+
+    // 批量给选中书源设置 / 追加 / 移除用户分组（自动标签原样保留）
+    if (pathname === '/api/library/group/batch') {
+      const rep = store.batchGroup({ ids: body.ids, action: body.action, group: body.group });
+      return sendJson(res, 200, { code: 0, ...rep, groups: store.groupStats() });
+    }
+
+    // 手工管理书源顺序：ordered_ids 为新顺序，仅重排这些 id 在全局序列中的相对位置
+    if (pathname === '/api/library/reorder') {
+      const rep = store.reorder(body.ordered_ids || []);
+      return sendJson(res, 200, { code: 0, ...rep, items: store.list().map(briefItem) });
     }
 
     // 编辑页「保存到源库」：按 id 写回修改后的完整书源

@@ -29,25 +29,28 @@ async function api(path, body) {
 
 const COLS = [
   { key: 'check', label: '', w: 40, min: 40, fixed: true },
-  { key: 'id', label: 'ID', w: 60, min: 60 },
+  { key: 'order', label: '顺序', w: 72, min: 72, fixed: true },
+  { key: 'id', label: 'ID', w: 56, min: 56 },
   { key: 'name', label: '名称', w: 160, min: 60 },
-  { key: 'group_name', label: '分组（可改）', w: 160, min: 60, filter: 'group' },
+  { key: 'group_name', label: '分组（可改）', w: 180, min: 70, filter: 'group' },
   { key: 'type_label', label: '源类型', w: 80, min: 60, filter: 'type' },
   { key: 'error_label', label: '失败类型', w: 140, min: 60 },
   { key: 'url', label: '站点地址 / 来源', w: 220, min: 60 },
-  { key: 'last_checked_at', label: '最近校验', w: 150, min: 60 },
-  { key: 'last_validated_at', label: '成功时间', w: 170, min: 60, filter: 'time' },
-  { key: 'action', label: '操作', w: 80, min: 60 }
+  { key: 'last_checked_at', label: '最近校验', w: 140, min: 60 },
+  { key: 'last_validated_at', label: '成功时间', w: 150, min: 60, filter: 'status' },
+  { key: 'action', label: '操作', w: 84, min: 60 }
 ];
-const WIDTH_KEY = 'ku-sources.lib.colWidths.v2';
+const WIDTH_KEY = 'ku-sources.lib.colWidths.v3';
 let widths = {};
 try { widths = JSON.parse(localStorage.getItem(WIDTH_KEY) || '{}'); } catch (_) { widths = {}; }
 COLS.forEach((c) => { if (typeof widths[c.key] !== 'number' || widths[c.key] < c.min) widths[c.key] = c.w; });
 
 let items = [];
 let stats = { total: 0, successful: 0, due_not_successful_within_days: 0, days: 3, last_checked_at: null };
+let groupStats = { groups: [], auto_tags: [], ungrouped: 0 };
 let days = 3;
-let filters = { time: 'all', group: 'all', type: 'all' };
+let sortMode = 'manual';
+let filters = { status: 'all', group: 'all', type: 'all', auto: 'all', search: '' };
 let popoverCol = null;
 const selected = new Set();
 let currentDetailId = null;
@@ -59,11 +62,13 @@ let step3 = { source: null, result: null, logMd: '', prompt: '' };
 let editingId = null; // 当前在 step2 编辑的源库书源 id（null 表示新草稿）
 let similarState = { current: null, items: [], excludeId: 0 };
 let dedupeState = { groups: [] };
+let dragId = null;
 
 async function refreshLib() {
-  const data = await api('/api/library?days=' + activeDays());
+  const data = await api('/api/library?days=' + activeDays() + '&sort=' + encodeURIComponent(sortMode));
   items = data.items || [];
   stats = data.stats || stats;
+  if (data.groups) groupStats = data.groups;
   const valid = new Set(items.map((x) => x.id));
   [...selected].forEach((id) => { if (!valid.has(id)) selected.delete(id); });
   renderAll();
@@ -74,37 +79,48 @@ function isDue(item, d) { return item.last_validated_at === null || Date.parse(i
 const FILTERS = [
   { key: 'all', label: '全部' },
   { key: 'success', label: '已成功' },
+  { key: 'fail', label: '未成功（含未校验）' },
   { key: 'null', label: '未校验成功（成功时间为空）' },
   { key: 'due3', label: '3 天前未成功' },
   { key: 'due7', label: '7 天前未成功' },
-  { key: 'due30', label: '30 天前未成功' }
+  { key: 'due30', label: '30 天前未成功' },
+  { key: 'audit', label: '审核中（含审核标签）' },
+  { key: 'ungrouped', label: '未分组' }
 ];
+function splitTags(s) { return String(s || '').split(/[,，]/).map((x) => x.trim()).filter(Boolean); }
 function matchCol(item, col, key) {
   if (key === 'all') return true;
-  if (col === 'time') {
+  const tags = splitTags(item.group_name);
+  if (col === 'status') {
     if (key === 'success') return item.successful === true;
+    if (key === 'fail') return item.successful !== true;
     if (key === 'null') return item.last_validated_at === null;
+    if (key === 'audit') return tags.some((t) => t.startsWith('审核:'));
+    if (key === 'ungrouped') return !tags.some((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
     return isDue(item, Number(key.slice(3)));
   }
   if (col === 'group') {
-    const g = String(item.group_name || '').trim();
-    if (key === '__empty__') return g === '';
-    // 分组可多值（逗号分隔，含自动写入的「未通过:<失败类型>」）：任一值命中即算匹配
-    return g.split(/[,，]/).map((s) => s.trim()).includes(key);
+    if (key === '__empty__') return !tags.some((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
+    return tags.includes(key);
   }
+  if (col === 'auto') return tags.includes(key);
   if (col === 'type') return String(item.type_label || '') === key;
   return true;
 }
+function matchSearch(item, q) {
+  if (!q) return true;
+  return [item.name, item.url, item.group_name, item.id, item.error_label].some((v) => String(v ?? '').toLowerCase().includes(q));
+}
 function filtered(ignoreCol = null) {
-  return items.filter((x) => ['time', 'group', 'type'].every((col) => col === ignoreCol || matchCol(x, col, filters[col])));
+  const q = String(filters.search || '').trim().toLowerCase();
+  return items.filter((x) => ['status', 'group', 'type', 'auto'].every((col) => col === ignoreCol || matchCol(x, col, filters[col])) && matchSearch(x, q));
 }
 function distinctOptions(col) {
   const counts = new Map();
   for (const x of filtered(col)) {
     if (col === 'group') {
-      const raw = String(x.group_name || '').trim();
-      const tokens = raw ? [...new Set(raw.split(/[,，]/).map((s) => s.trim()).filter(Boolean))] : ['__empty__'];
-      for (const t of tokens) counts.set(t, (counts.get(t) || 0) + 1);
+      const u = splitTags(x.group_name).filter((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
+      for (const t of (u.length ? u : ['__empty__'])) counts.set(t, (counts.get(t) || 0) + 1);
     } else {
       const k = String(x.type_label || '') || '__empty__';
       counts.set(k, (counts.get(k) || 0) + 1);
@@ -119,25 +135,27 @@ function distinctOptions(col) {
 function filterCount(col, key) {
   return filtered(col).filter((x) => matchCol(x, col, key)).length;
 }
-function activeDays() { return filters.time.startsWith('due') ? Number(filters.time.slice(3)) : days; }
+function activeDays() { return filters.status.startsWith('due') ? Number(filters.status.slice(3)) : days; }
 function filterLabel(col) {
   const key = filters[col];
   if (key === 'all') return '';
-  if (col === 'time') return (FILTERS.find((f) => f.key === key)?.label || key).replace('（成功时间为空）', '');
+  if (col === 'status') return (FILTERS.find((f) => f.key === key)?.label || key).replace('（成功时间为空）', '');
   if (col === 'group') return '分组：' + (key === '__empty__' ? '（空分组）' : key);
+  if (col === 'auto') return '标签：' + key;
   if (col === 'type') return '类型：' + key;
   return key;
 }
-function hasActiveFilter() { return ['time', 'group', 'type'].some((c) => filters[c] !== 'all'); }
+function hasActiveFilter() { return ['status', 'group', 'type', 'auto'].some((c) => filters[c] !== 'all') || Boolean(filters.search); }
 
 function renderHead() {
   $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + widths[c.key] + 'px">').join('');
-  $('lib-table').style.width = Math.max(1200, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
+  $('lib-table').style.width = Math.max(1300, COLS.reduce((s, c) => s + widths[c.key], 0)) + 'px';
   const all = filtered();
   const allSel = all.length > 0 && all.every((x) => selected.has(x.id));
   $('lib-thead').innerHTML = COLS.map((c) => {
     let inner;
     if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前筛选结果"></div>';
+    else if (c.key === 'order') inner = '<div class="th-inner align-center"><span class="th-label">顺序</span></div>';
     else if (c.filter) {
       const active = filters[c.filter] !== 'all';
       inner = '<div class="th-inner"><span class="th-label">' + esc(c.label.replace('（可改）', '')) + '</span><button class="filter-btn ' + (active ? 'active' : '') + '" data-filter-col="' + c.filter + '" title="按' + esc(c.label) + '筛选">' + ICONS.filter + '</button></div>'
@@ -155,21 +173,84 @@ function renderHead() {
   document.querySelectorAll('.col-resizer').forEach(bindResize);
 }
 
+async function saveOrder(orderedIds) {
+  if (sortMode !== 'manual') {
+    sortMode = 'manual';
+    $('lib-sort').value = 'manual';
+  }
+  try {
+    await api('/api/library/reorder', { ordered_ids: orderedIds });
+    await refreshLib();
+    toast('✓ 已保存书源顺序，导出顺序同步更新', 'ok');
+  } catch (e) { toast('保存顺序失败：' + e.message, 'err'); }
+}
+function bindOrderEvents(rows) {
+  const ids = rows.map((r) => r.id);
+  const trs = [...document.querySelectorAll('#lib-tbody tr[data-id]')];
+  trs.forEach((tr) => {
+    const id = Number(tr.dataset.id);
+    const pos = ids.indexOf(id);
+    const handle = tr.querySelector('.drag-handle');
+    if (handle) handle.addEventListener('mousedown', () => { tr.draggable = true; });
+    tr.addEventListener('dragstart', (e) => {
+      if (!tr.draggable) { e.preventDefault(); return; }
+      dragId = id;
+      tr.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', String(id)); } catch (_) {}
+    });
+    tr.addEventListener('dragover', (e) => {
+      if (dragId === null || dragId === id) return;
+      e.preventDefault();
+      tr.classList.add('drag-over');
+    });
+    tr.addEventListener('dragleave', () => tr.classList.remove('drag-over'));
+    tr.addEventListener('drop', (e) => {
+      e.preventDefault();
+      tr.classList.remove('drag-over');
+      if (dragId === null || dragId === id) return;
+      const next = ids.filter((x) => x !== dragId);
+      const at = next.indexOf(id);
+      next.splice(pos < ids.indexOf(id) ? at + 1 : at, 0, dragId);
+      dragId = null;
+      saveOrder(next);
+    });
+    tr.addEventListener('dragend', () => {
+      dragId = null;
+      tr.draggable = false;
+      tr.classList.remove('dragging');
+      document.querySelectorAll('#lib-tbody tr.drag-over').forEach((x) => x.classList.remove('drag-over'));
+    });
+    tr.querySelectorAll('.order-btn').forEach((btn) => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const dir = Number(btn.dataset.dir);
+      const to = pos + dir;
+      if (to < 0 || to >= ids.length) return;
+      const next = [...ids];
+      [next[pos], next[to]] = [next[to], next[pos]];
+      saveOrder(next);
+    }));
+  });
+}
+
 function renderBody() {
   const rows = filtered();
   if (!rows.length) {
-    $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换「成功时间」列头筛选条件，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
+    $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换左侧分组 / 快捷视图，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
     $('empty-clear').addEventListener('click', () => clearFilters());
     return;
   }
-  $('lib-tbody').innerHTML = rows.map((r) => {
+  $('lib-tbody').innerHTML = rows.map((r, i) => {
     const errCls = r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : '');
     const errText = r.successful ? '—' : esc(r.error_label || '—');
     return '<tr class="' + (selected.has(r.id) ? 'selected' : '') + '" data-id="' + r.id + '">' +
       '<td style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" ' + (selected.has(r.id) ? 'checked' : '') + '></td>' +
+      '<td><div class="order-cell"><span class="drag-handle" title="按住拖动调整顺序（导出顺序同步）">⋮⋮</span>' +
+        '<button class="order-btn" data-dir="-1" title="上移一位"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button class="order-btn" data-dir="1" title="下移一位"' + (i === rows.length - 1 ? ' disabled' : '') + '>↓</button></div></td>' +
       '<td class="id-cell">' + r.id + '</td>' +
       '<td><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
-      '<td><input class="group-input" data-id="' + r.id + '" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="修改后按 Enter 保存，不影响成功时间"></td>' +
+      '<td><input class="group-input" data-id="' + r.id + '" list="group-datalist" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="可输入或从已有分组选择，Enter 保存，不影响成功时间"></td>' +
       '<td><span class="tag">' + esc(r.type_label) + '</span></td>' +
       '<td><span class="tag ' + errCls + '" title="' + esc(r.error_type || '') + '">' + errText + '</span></td>' +
       '<td><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
@@ -196,9 +277,10 @@ function renderBody() {
   document.querySelectorAll('.edit-btn').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); openEditor(Number(btn.dataset.id)); }));
   // 点击整行（非勾选框 / 分组输入 / 按钮）即可跳转到编辑书源界面
   document.querySelectorAll('#lib-tbody tr[data-id]').forEach((tr) => tr.addEventListener('click', (e) => {
-    if (e.target.closest('input,button,a,select,textarea,label')) return;
+    if (e.target.closest('input,button,a,select,textarea,label,.drag-handle')) return;
     openEditor(Number(tr.dataset.id));
   }));
+  bindOrderEvents(rows);
 }
 async function saveGroup(inp) {
   const id = Number(inp.dataset.id);
@@ -206,13 +288,51 @@ async function saveGroup(inp) {
     const data = await api('/api/library/group', { id, group: inp.value.trim() });
     const idx = items.findIndex((x) => x.id === id);
     if (idx >= 0) items[idx] = { ...items[idx], ...data.item };
+    if (data.groups) groupStats = data.groups;
     inp.value = data.item.group_name || '';
+    renderSidebar();
     toast('✓ 已保存 #' + id + ' 分组「' + (data.item.group_name || '空') + '」，成功时间未变动', 'ok');
   } catch (e) {
     const old = items.find((x) => x.id === id);
     inp.value = old ? (old.group_name || '') : '';
     toast('保存分组失败：' + e.message, 'err');
   }
+}
+function renderSidebar() {
+  const groups = groupStats.groups || [];
+  const autos = groupStats.auto_tags || [];
+  const total = stats.total ?? items.length;
+  const ok = stats.successful ?? items.filter((x) => x.successful === true).length;
+  const audit = items.filter((x) => splitTags(x.group_name).some((t) => t.startsWith('审核:'))).length;
+  const quick = [
+    { col: 'status', key: 'all', label: '全部书源', count: total, dot: '' },
+    { col: 'status', key: 'success', label: '已校验成功', count: ok, dot: 'ok' },
+    { col: 'status', key: 'due3', label: '待重测（3 天）', count: items.filter((x) => isDue(x, 3)).length, dot: 'warn' },
+    { col: 'status', key: 'audit', label: '审核中', count: audit, dot: 'info' },
+    { col: 'status', key: 'ungrouped', label: '未分组', count: groupStats.ungrouped ?? 0, dot: '' },
+  ];
+  $('sidebar-quick').innerHTML = quick.map((q) =>
+    '<button class="side-filter ' + (filters[q.col] === q.key && filters.group === 'all' && filters.auto === 'all' ? 'active' : '') + '" data-col="' + q.col + '" data-key="' + esc(q.key) + '"><span class="sf-dot ' + q.dot + '"></span><span class="sf-name">' + esc(q.label) + '</span><span class="sf-count num">' + q.count + '</span></button>'
+  ).join('');
+  $('sidebar-group-count').textContent = groups.length ? '(' + groups.length + ')' : '';
+  $('sidebar-groups').innerHTML = groups.map((g) =>
+    '<button class="side-filter sub ' + (filters.group === g.name ? 'active' : '') + '" data-col="group" data-key="' + esc(g.name) + '" title="按分组「' + esc(g.name) + '」筛选"><span class="sf-dot"></span><span class="sf-name">' + esc(g.name) + '</span><span class="sf-count num">' + g.count + '</span></button>'
+  ).join('') || '<div class="hint" style="padding:4px 12px">暂无分组，点「管理分组」新建</div>';
+  $('sidebar-auto').innerHTML = autos.map((g) =>
+    '<button class="side-filter sub tiny ' + (filters.auto === g.name ? 'active' : '') + '" data-col="auto" data-key="' + esc(g.name) + '" title="' + esc(g.name) + '"><span class="sf-dot ' + (g.kind === 'fail' ? 'warn' : 'info') + '"></span><span class="sf-name">' + esc(g.name) + '</span><span class="sf-count num">' + g.count + '</span></button>'
+  ).join('') || '<div class="hint" style="padding:4px 12px">暂无自动标签</div>';
+  const dl = groups.map((g) => '<option value="' + esc(g.name) + '"></option>').join('');
+  const d1 = $('group-datalist'), d2 = $('gm-datalist');
+  if (d1) d1.innerHTML = dl;
+  if (d2) d2.innerHTML = dl;
+  document.querySelectorAll('#sidebar-nav .side-filter').forEach((btn) => btn.addEventListener('click', () => {
+    const col = btn.dataset.col, key = btn.dataset.key;
+    filters = { status: 'all', group: 'all', type: 'all', auto: 'all', search: filters.search };
+    filters[col] = key;
+    renderAll();
+    closePopover();
+    if (col !== 'status' || key.startsWith('due')) refreshLib().catch((e) => toast('刷新统计失败：' + e.message, 'err'));
+  }));
 }
 function renderStats() {
   const total = stats.total ?? items.length;
@@ -230,7 +350,7 @@ function renderStats() {
   $('top-last-check').textContent = '最近校验 ' + fmt(last).slice(0, 16);
   $('nav-lib-count').textContent = total;
   $('days-tag').textContent = d + ' 天';
-  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filters.time === b.dataset.stat));
+  document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', filters.status === b.dataset.stat));
 }
 function renderCounts() {
   const f = filtered().length;
@@ -240,38 +360,46 @@ function renderCounts() {
   $('vsel-n').textContent = '(' + selected.size + ')';
   $('esel-n').textContent = '(' + selected.size + ')';
   $('dsel-n').textContent = '(' + selected.size + ')';
+  $('gsel-n').textContent = '(' + selected.size + ')';
   const noSel = selected.size === 0;
-  ['btn-validate-selected','btn-export-selected','btn-delete-selected'].forEach((id) => {
+  ['btn-validate-selected','btn-export-selected','btn-delete-selected','btn-batch-group'].forEach((id) => {
     $(id).disabled = noSel || validating;
     $(id).title = noSel ? '请先勾选书源' : '';
   });
-  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh','btn-dedupe'].forEach((id) => { $(id).disabled = validating; });
+  ['btn-validate-all','btn-validate-due','btn-export-success','btn-select-all','btn-clear-sel','btn-reset-width','btn-import','btn-refresh','btn-dedupe','btn-group-manage','btn-group-manage-bar','lib-sort'].forEach((id) => { if ($(id)) $(id).disabled = validating; });
   $('btn-stop-validate').disabled = !validating;
   const chip = $('filter-chip');
   chip.classList.toggle('hidden', !hasActiveFilter());
-  $('filter-chip-text').textContent = '筛选：' + ['time', 'group', 'type'].map(filterLabel).filter(Boolean).join(' · ');
+  const parts = ['status', 'group', 'type', 'auto'].map(filterLabel).filter(Boolean);
+  if (filters.search) parts.push('搜索：' + filters.search);
+  $('filter-chip-text').textContent = '筛选：' + (parts.join(' · ') || '全部');
+  $('order-hint').textContent = sortMode === 'manual'
+    ? '手动顺序：拖动行首 ⋮⋮ 或点 ↑↓ 调整顺序，导出的书源顺序与此处一致'
+    : '当前按「' + ($('lib-sort').selectedOptions[0]?.textContent || sortMode) + '」查看；切回「手动顺序」后可拖拽或用 ↑↓ 调整';
 }
-function renderAll() { renderHead(); renderBody(); renderStats(); renderCounts(); }
+function renderAll() { renderHead(); renderBody(); renderSidebar(); renderStats(); renderCounts(); }
 async function setFilter(col, key) {
   filters[col] = key;
-  if (col === 'time' && key.startsWith('due')) days = Number(key.slice(3));
+  if (col === 'status' && key.startsWith('due')) days = Number(key.slice(3));
   renderAll();
   closePopover();
   try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
 }
 async function clearFilters() {
-  filters = { time: 'all', group: 'all', type: 'all' };
+  filters = { status: 'all', group: 'all', type: 'all', auto: 'all', search: '' };
+  $('top-search').value = '';
+  $('top-search-clear').classList.add('hidden');
   renderAll(); closePopover();
   try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
 }
 function openFilterPopover(anchor, col) {
   const pop = $('filter-pop');
   popoverCol = col;
-  const opts = col === 'time' ? FILTERS.map((f) => ({ key: f.key, label: f.label, count: filterCount('time', f.key) }))
+  const opts = col === 'status' ? FILTERS.map((f) => ({ key: f.key, label: f.label, count: filterCount('status', f.key) }))
     : [{ key: 'all', label: '全部', count: filtered(col).length },
       ...distinctOptions(col).map((o) => ({ ...o, count: filterCount(col, o.key) }))];
   const searchable = col === 'group';
-  const renderOpts = (list) => '<button class="pop-opt ' + (filters[col] === '__NONE__' ? '' : '') + '' + (list.key === filters[col] ? ' active' : '') + '" data-key="' + esc(list.key) + '"><span class="pop-radio"></span><span>' + esc(list.label) + '</span><span class="pop-count num">' + list.count + '</span></button>';
+  const renderOpts = (list) => '<button class="pop-opt ' + (list.key === filters[col] ? ' active' : '') + '" data-key="' + esc(list.key) + '"><span class="pop-radio"></span><span>' + esc(list.label) + '</span><span class="pop-count num">' + list.count + '</span></button>';
   $('filter-options').innerHTML = (searchable ? '<input type="text" id="pop-search" placeholder="搜索分组…" style="width:100%;margin-bottom:8px">' : '')
     + '<div id="pop-list">' + opts.map(renderOpts).join('') + '</div>';
   const bind = () => pop.querySelectorAll('.pop-opt').forEach((b) => b.addEventListener('click', () => setFilter(col, b.dataset.key)));
@@ -287,7 +415,7 @@ function openFilterPopover(anchor, col) {
   pop.classList.remove('hidden');
   const r = anchor.getBoundingClientRect();
   pop.style.left = Math.min(window.innerWidth - 300, Math.max(10, r.right - 288)) + 'px';
-  pop.style.top = Math.min(window.innerHeight - 340, r.bottom + 8) + 'px';
+  pop.style.top = Math.min(window.innerHeight - 360, r.bottom + 8) + 'px';
 }
 function closePopover() { $('filter-pop').classList.add('hidden'); popoverCol = null; }
 document.addEventListener('click', (e) => {
@@ -295,7 +423,22 @@ document.addEventListener('click', (e) => {
 });
 $('table-scroll').addEventListener('scroll', closePopover);
 $('chip-clear').addEventListener('click', clearFilters);
-document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter('time', b.dataset.stat)));
+document.querySelectorAll('.stat.clickable').forEach((b) => b.addEventListener('click', () => setFilter('status', b.dataset.stat)));
+let searchTimer = null;
+$('top-search').addEventListener('input', (e) => {
+  const q = e.target.value;
+  $('top-search-clear').classList.toggle('hidden', !q);
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { filters.search = q; renderAll(); }, 180);
+});
+$('top-search-clear').addEventListener('click', () => {
+  $('top-search').value = ''; $('top-search-clear').classList.add('hidden');
+  filters.search = ''; renderAll();
+});
+$('lib-sort').addEventListener('change', (e) => {
+  sortMode = e.target.value;
+  refreshLib().catch((err) => toast('切换排序失败：' + err.message, 'err'));
+});
 
 function bindResize(el) {
   el.addEventListener('pointerdown', (e) => {
@@ -430,7 +573,7 @@ $('btn-refresh').addEventListener('click', async () => { try { await refreshLib(
 function closeModals() {
   $('drawer-mask').classList.remove('open'); $('detail-drawer').classList.remove('open');
   $('import-modal').classList.remove('open'); $('delete-modal').classList.remove('open');
-  $('dedupe-modal').classList.remove('open');
+  $('dedupe-modal').classList.remove('open'); $('group-modal').classList.remove('open');
 }
 
 // 查重 / 相似书源
@@ -1200,6 +1343,110 @@ $('s2-paste-ai').addEventListener('click', () => {
     toast('✓ 已载入 AI 返回书源，请提交校验', 'ok');
   } catch (e) { toast('JSON 解析失败：' + e.message, 'err'); }
 });
+// ===== 分组管理弹窗 =====
+function openGroupModal() {
+  $('drawer-mask').classList.add('open');
+  $('group-modal').classList.add('open');
+  renderGroupModal();
+}
+function renderGroupModal() {
+  const groups = groupStats.groups || [];
+  $('gm-group-count').textContent = '共 ' + groups.length + ' 个';
+  $('gm-sel-n').textContent = selected.size + ' 条';
+  $('gm-group-list').innerHTML = groups.length ? groups.map((g, i) =>
+    '<div class="gm-row" data-name="' + esc(g.name) + '">' +
+      '<span class="gm-idx">' + (i + 1) + '</span>' +
+      '<span class="gm-name" title="' + esc(g.name) + '">' + esc(g.name) + '</span>' +
+      '<span class="gm-count num">' + g.count + '</span>' +
+      '<button class="order-btn" data-act="up" title="上移分组"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
+      '<button class="order-btn" data-act="down" title="下移分组"' + (i === groups.length - 1 ? ' disabled' : '') + '>↓</button>' +
+      '<button class="link-btn" data-act="rename">改名</button>' +
+      '<button class="link-btn" style="color:var(--danger)" data-act="delete">删除</button>' +
+    '</div>'
+  ).join('') : '<div class="gm-empty">还没有分组，先在上方新建一个吧</div>';
+  const target = $('gm-delete-target');
+  const prev = target.value;
+  target.innerHTML = '<option value="">删除分组时：仅移除该标签</option>'
+    + groups.map((g) => '<option value="' + esc(g.name) + '">迁移到：' + esc(g.name) + '</option>').join('');
+  if (groups.some((g) => g.name === prev)) target.value = prev;
+}
+async function groupAction(body, msg) {
+  try {
+    const data = await api('/api/library/groups', body);
+    groupStats = data.groups || groupStats;
+    await refreshLib();
+    renderGroupModal();
+    toast('✓ ' + msg, 'ok');
+  } catch (e) { toast('操作失败：' + e.message, 'err'); }
+}
+$('btn-group-manage').addEventListener('click', openGroupModal);
+$('btn-group-manage-bar').addEventListener('click', openGroupModal);
+$('btn-batch-group').addEventListener('click', () => { if (!selected.size) return toast('请先勾选要分组的书源', 'err'); openGroupModal(); $('gm-batch-name').focus(); });
+$('group-close').addEventListener('click', closeModals);
+$('group-done').addEventListener('click', closeModals);
+$('gm-create').addEventListener('click', async () => {
+  const inp = $('gm-new-name');
+  const name = inp.value.trim();
+  if (!name) return toast('请输入分组名', 'err');
+  await groupAction({ action: 'create', name }, '已新建分组「' + name + '」');
+  inp.value = '';
+  $('gm-batch-name').value = name;
+});
+$('gm-new-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('gm-create').click(); });
+$('gm-apply').addEventListener('click', async () => {
+  if (!selected.size) return toast('请先勾选要分组的书源', 'err');
+  const group = $('gm-batch-name').value.trim();
+  if (!group) return toast('请选择或输入分组名', 'err');
+  const action = $('gm-action').value;
+  try {
+    const data = await api('/api/library/group/batch', { ids: [...selected], action, group });
+    groupStats = data.groups || groupStats;
+    await refreshLib();
+    renderGroupModal();
+    toast('✓ 已对 ' + data.updated + ' 条书源应用分组「' + group + '」，成功时间未变动', 'ok');
+  } catch (e) { toast('批量分组失败：' + e.message, 'err'); }
+});
+$('gm-group-list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const row = btn.closest('.gm-row');
+  const name = row.dataset.name;
+  const act = btn.dataset.act;
+  const names = (groupStats.groups || []).map((g) => g.name);
+  const idx = names.indexOf(name);
+  if (act === 'up' || act === 'down') {
+    const to = idx + (act === 'up' ? -1 : 1);
+    if (to < 0 || to >= names.length) return;
+    const next = [...names];
+    [next[idx], next[to]] = [next[to], next[idx]];
+    await groupAction({ action: 'reorder', ordered_names: next }, '已调整分组顺序');
+  } else if (act === 'rename') {
+    const span = row.querySelector('.gm-name');
+    if (!span || span.querySelector('input')) return;
+    const input = document.createElement('input');
+    input.value = name;
+    span.replaceWith(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = async (save) => {
+      if (done) return; done = true;
+      const to = input.value.trim();
+      if (!save || !to || to === name) { renderGroupModal(); return; }
+      await groupAction({ action: 'rename', from: name, to }, '已把分组「' + name + '」改名为「' + to + '」');
+    };
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') finish(true);
+      if (ev.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+  } else if (act === 'delete') {
+    const moveTo = $('gm-delete-target').value;
+    const msg = '确认删除分组「' + name + '」？' + (moveTo ? '组内书源将迁移到「' + moveTo + '」。' : '仅从书源移除该分组标签，不删除书源。');
+    if (!window.confirm(msg)) return;
+    await groupAction({ action: 'delete', name, move_to: moveTo }, '已删除分组「' + name + '」');
+  }
+});
+
 renderFormFields();
 
 refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));

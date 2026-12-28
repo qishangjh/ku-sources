@@ -475,3 +475,62 @@ test('删除 API 保护已确定成功源，仅删除非成功源', async (t) =>
   assert.ok(store.get(ok.id));
   assert.equal(store.get(dead.id), null);
 });
+
+test('源库分组与顺序 API：分组管理、批量打标签、手工排序与导出顺序', async (t) => {
+  const { LibraryStore } = require('../../db/store');
+  const tmpDb = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-web-groups-'));
+  const store = new LibraryStore(path.join(tmpDb, 'library.sqlite'));
+  const web = createServer(store);
+  const webPort = await listen(web);
+  t.after(async () => { await close(web); store.close(); fs.rmSync(tmpDb, { recursive: true, force: true }); });
+  const base = `http://127.0.0.1:${webPort}`;
+  const post = async (p, b) => {
+    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) });
+    return { status: r.status, data: await r.json() };
+  };
+  const make = (name, group) => store.upsert({ source: { ...sampleSource(name), bookSourceGroup: group }, origin: 'test' });
+  function sampleSource(name) {
+    return { bookSourceName: name, bookSourceUrl: 'https://g.test/' + encodeURIComponent(name), bookSourceType: 0,
+      searchUrl: 'https://g.test/s?q={{key}}', ruleSearch: { bookList: 'li' }, ruleToc: { chapterList: 'li' }, ruleContent: { content: 'div' } };
+  }
+  const a = make('甲', '综合书源');
+  const b = make('乙', '漫画');
+  const c = make('丙', '');
+
+  const list = await getWeb(webPort, '/api/library?sort=manual');
+  assert.equal(list.status, 200);
+  assert.deepEqual(list.data.items.map((x) => x.id), [a.id, b.id, c.id]);
+  assert.ok(list.data.groups && Array.isArray(list.data.groups.groups));
+  assert.equal(list.data.groups.ungrouped, 1);
+
+  const created = await post('/api/library/groups', { action: 'create', name: '精选' });
+  assert.equal(created.status, 200);
+  assert.equal(created.data.groups.groups.some((g) => g.name === '精选' && g.count === 0), true);
+
+  const batched = await post('/api/library/group/batch', { ids: [a.id, c.id], action: 'add', group: '精选' });
+  assert.equal(batched.status, 200);
+  assert.equal(batched.data.updated, 2);
+  assert.equal(store.get(a.id).group_name, '综合书源,精选');
+
+  const renamed = await post('/api/library/groups', { action: 'rename', from: '漫画', to: '国漫' });
+  assert.equal(renamed.status, 200);
+  assert.equal(store.get(b.id).group_name, '国漫');
+
+  const reorderedGroups = await post('/api/library/groups', { action: 'reorder', ordered_names: ['精选', '国漫', '综合书源'] });
+  assert.equal(reorderedGroups.status, 200);
+  assert.deepEqual(reorderedGroups.data.groups.groups.map((g) => g.name), ['精选', '国漫', '综合书源']);
+
+  const deleted = await post('/api/library/groups', { action: 'delete', name: '国漫', move_to: '综合书源' });
+  assert.equal(deleted.status, 200);
+  assert.equal(store.get(b.id).group_name, '综合书源');
+
+  const reordered = await post('/api/library/reorder', { ordered_ids: [c.id, a.id, b.id] });
+  assert.equal(reordered.status, 200);
+  assert.deepEqual(reordered.data.items.map((x) => x.id), [c.id, a.id, b.id]);
+  const exported = await post('/api/library/export', { scope: 'successful' });
+  assert.equal(exported.data.count, 0);
+  const all = await post('/api/library/export', { scope: 'selected', ids: [c.id, a.id, b.id] });
+  assert.deepEqual(all.data.items.map((s) => s.bookSourceName), ['丙', '甲', '乙']);
+  const byName = await getWeb(webPort, '/api/library?sort=name');
+  assert.deepEqual(byName.data.items.map((x) => x.name), ['丙', '乙', '甲']);
+});

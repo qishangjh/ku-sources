@@ -15,7 +15,7 @@
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
 | **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志；另有 `merge-client` 批量合并手机客户端导出的校验结果 |
-| **本地源库与治理闭环** | SQLite 小库 `tools/db/data/library.sqlite` 随仓库预置（当前 682 条：校验成功 422 / 未通过 260，含审核标记 153 条）；**成功基线保护**贯穿校验、合并、删除；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
+| **本地源库与治理闭环** | SQLite 小库 `tools/db/data/library.sqlite` 随仓库预置（当前 682 条：校验成功 422 / 未通过 260，含审核标记 153 条）；**成功基线保护**贯穿校验、合并、删除；侧栏分组树与快捷视图筛选、分组管理与批量打标签、手工顺序（拖拽 / ↑↓，导出顺序同步）；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
 
 **安全边界**：默认所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；只读沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；开启脚本实测后由独立 `scriptHttpWorker.js` 代理同步 HTTP，仅允许 http/https、拒绝本机/私网地址（防 SSRF）、受总耗时与请求次数上限约束；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘（本机源库单条读取例外放行规则内的公开 API `token=` 模板）。
 
@@ -121,7 +121,8 @@ npm start
 ```
 
 - **① 输入 → ② 预览/修改 → ③ 日志/求助**：单条即时流程，可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验；步骤 3 的校验同样支持「脚本实测」开关。
-- **④ 源库**：抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。批量校验有实时进度条（`/api/library/validate/status`）与停止按钮（`/api/library/validate/stop`）；勾选「脚本实测」后批量校验会真实执行受控联网脚本（不同根域按并发数并行，同一根域仍严格 1 并发、间隔 ≥1000ms）。
+- **④ 源库**：左侧快捷视图（全部 / 已成功 / 待重测 / 审核中 / 未分组）+「我的分组」树 +「自动标签」一键筛选，顶栏支持名称 / 网址 / 分组 / ID 全局搜索；抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。批量校验有实时进度条（`/api/library/validate/status`）与停止按钮（`/api/library/validate/stop`）；勾选「脚本实测」后批量校验会真实执行受控联网脚本（不同根域按并发数并行，同一根域仍严格 1 并发、间隔 ≥1000ms）。
+- **分组与顺序管理**：点侧栏「管理分组」或工具栏「管理分组 / 批量分组」，可新建、重命名、删除（可选迁移组内书源到目标分组）、↑↓ 调整分组顺序，并对勾选书源一键「追加 / 设为唯一 / 移除」用户分组；自动标签 `未通过:` / `审核:` 原样保留，改分组不清除成功时间。表格首列 `⋮⋮` 可拖拽或用 ↑↓ 调整书源顺序，支持按名称 / 成功时间 / 最近校验 / ID / 更新时间查看；**手工顺序即导出顺序**，仅重排当前筛选出的行在全局序列中的相对位置，不扰动其他行。
 - **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次，返回 `baseline_protected` 说明；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
 - **合并手机客户端校验结果**：`merge-client --file bookSource.json` 读入酷阅/Legado 导出的书源数组，按 `identity_key` 对齐源库：`bookSourceGroup` 未带失效类标签（`失效` / `校验超时`）即记为校验成功（`valid/ENABLE`、写成功时间、清除旧 `未通过:` 标签）；带失效标签（如 `网站失效`、`搜索目录失效`、`js失效`、`校验超时`）或注释首行 `// Error: xxx`（如 `下载链接为空`）记为未通过，原因写入失败类型与分组 `未通过:<原因>`；同时剔除旧分组里客户端历史残留的失效标签（书源 JSON 的 `bookSourceGroup` 同步清理，规则字段不动）。导出中未命中的书源以 `unmatched` 列出并给出同站点候选。
 
@@ -173,6 +174,7 @@ node src/cli.js --url https://m.jjwxc.net/free
 | `POST /api/validate` | 单条校验（支持 `scriptProbe`、`scope=rules_only`、`goal`），返回五列矩阵 + 日志 + prompt |
 | `GET /api/library`、`/api/library/stats`、`/api/library/:id` | 源库列表、统计、单条读取 |
 | `POST /api/library/import`、`/api/library/update`、`/api/library/delete`、`/api/library/group` | 入库、编辑书源（规则变更自动失效）、删除（保护成功源）、改分组 |
+| `GET /api/library/groups`、`POST /api/library/groups`、`/api/library/group/batch`、`/api/library/reorder` | 分组总览、分组增删改与排序、批量打标签、手工调整书源顺序 |
 | `POST /api/library/validate`、`/api/library/validate/stop`、`GET /api/library/validate/status` | 批量校验、中止与实时进度 |
 | `POST /api/library/dedupe`、`/api/library/similar`、`/api/library/merge-prompt`、`/api/library/apply-merge` | 查重、相似对比、生成合并 prompt、应用合并并校验 |
 | `POST /api/library/export` | 按需导出书源 JSON |
