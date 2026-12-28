@@ -13,10 +13,21 @@
  *   node tools/db/cli.js apply-merge --ids 1,2,3 --source <合并后的书源.json> [--no-validate]  # 替换重复组并自动校验
  *   node tools/db/cli.js merge-client --file <客户端导出.json> [--group-only] [--dry-run]      # 合并手机客户端校验结果
  *   node tools/db/cli.js delete --ids 1,2
+ *   node tools/db/cli.js migrate                                         # 查看/执行 schema 迁移
+ *   node tools/db/cli.js backup [--reason manual]                        # 原生 VACUUM INTO 手动备份
+ *   node tools/db/cli.js backups                                         # 备份列表
+ *   node tools/db/cli.js prune-backups [--keep 20] [--max-age-days 0]    # 备份保留策略清理
+ *   node tools/db/cli.js verify-backup --file backup-xxx.sqlite          # 备份完整性校验
+ *   node tools/db/cli.js restore --file backup-xxx.sqlite --confirm      # 一键恢复（必须 --confirm）
+ *   node tools/db/cli.js periodic-backup [--interval-hours 24]           # 距上次备份超时则创建
+ *   node tools/db/cli.js jobs [--status failed] [--type validate] [--limit 50]
+ *   node tools/db/cli.js job --id <jobId>                                # 查看任务与任务项
+ *   node tools/db/cli.js jobs-cleanup [--days 7] [--keep-latest 0]
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { LibraryStore } = require('./store');
+const { JobManager } = require('./jobs');
 const { importExistingSources } = require('./import-existing');
 const { mapWithConcurrency } = require('./pool');
 const { detectDuplicates } = require('./dedupe');
@@ -186,6 +197,64 @@ async function main() {
     if (cmd === 'delete') {
       const count = store.delete(idsArg());
       console.log(JSON.stringify({ deleted: count }, null, 2));
+      return 0;
+    }
+    if (cmd === 'migrate') {
+      console.log(JSON.stringify({ schema: store.schemaInfo(), migration_report: store.migrationReport }, null, 2));
+      return 0;
+    }
+    if (cmd === 'backup') {
+      const meta = store.createBackup({ reason: arg('reason', 'manual'), triggerOp: 'cli', keep: Number(arg('keep', 0)) || undefined });
+      console.log(JSON.stringify(meta, null, 2));
+      return 0;
+    }
+    if (cmd === 'backups') {
+      console.log(JSON.stringify({ backup_dir: store.backupDir, count: store.listBackups().length, backups: store.listBackups() }, null, 2));
+      return 0;
+    }
+    if (cmd === 'prune-backups') {
+      const keep = Number(arg('keep', 20)) || 20;
+      const maxAgeDays = Number(arg('max-age-days', 0)) || 0;
+      const r = store.pruneBackups({ keep, maxAgeDays });
+      console.log(JSON.stringify({ ...r, keep, max_age_days: maxAgeDays }, null, 2));
+      return 0;
+    }
+    if (cmd === 'verify-backup') {
+      const file = arg('file');
+      if (!file) throw new Error('用法：verify-backup --file <备份文件名或路径>');
+      console.log(JSON.stringify(store.verifyBackup(file), null, 2));
+      return 0;
+    }
+    if (cmd === 'restore') {
+      const file = arg('file');
+      if (!file) throw new Error('用法：restore --file <备份文件名或路径> --confirm');
+      const r = store.restoreFromBackup(file, { confirm: process.argv.includes('--confirm') });
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    if (cmd === 'periodic-backup') {
+      const r = store.createPeriodicBackup({ intervalHours: Number(arg('interval-hours', 24)) || 24, reason: arg('reason', 'periodic'), triggerOp: 'cli-periodic' });
+      console.log(JSON.stringify(r, null, 2));
+      return 0;
+    }
+    if (cmd === 'jobs' || cmd === 'job' || cmd === 'jobs-cleanup') {
+      const jobs = new JobManager(store);
+      if (cmd === 'jobs') {
+        const status = arg('status') ? arg('status').split(',').map((x) => x.trim()).filter(Boolean) : null;
+        const out = jobs.listJobs({ type: arg('type') || null, status, limit: Number(arg('limit', 50)) || 50, offset: Number(arg('offset', 0)) || 0 });
+        console.log(JSON.stringify(out, null, 2));
+        return 0;
+      }
+      if (cmd === 'job') {
+        const id = arg('id');
+        if (!id) throw new Error('用法：job --id <jobId>');
+        const job = jobs.getJob(id, { withItems: true });
+        if (!job) throw new Error('任务不存在：' + id);
+        console.log(JSON.stringify(job, null, 2));
+        return 0;
+      }
+      const r = jobs.cleanupJobs({ olderThanDays: Number(arg('days', 7)), keepLatest: Number(arg('keep-latest', 0)) || 0 });
+      console.log(JSON.stringify(r, null, 2));
       return 0;
     }
     throw new Error(`未知命令：${cmd}`);

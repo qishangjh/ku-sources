@@ -274,6 +274,10 @@ test('手工顺序：默认按 sort_order 展示与导出、子集重排不扰�
     legacy.exec('DROP INDEX IF EXISTS idx_bs_order');
     legacy.exec('ALTER TABLE book_sources DROP COLUMN sort_order');
     legacy.exec('DROP TABLE book_groups');
+    // 真正的旧库尚无迁移元数据表（新库刚创建时已写入 schema_migrations/schema_version）
+    legacy.exec('DROP TABLE IF EXISTS schema_migrations');
+    legacy.exec('DROP TABLE IF EXISTS schema_version');
+    legacy.exec('PRAGMA user_version = 0');
     legacy.exec("UPDATE book_sources SET group_name = '', updated_at = '2020-01-01T00:00:00.000Z' WHERE id IN (" + [a.id, b.id, d.id].join(',') + ')');
     legacy.exec("UPDATE book_sources SET group_name = '笔趣阁', updated_at = '2020-01-02T00:00:00.000Z' WHERE id = " + a.id);
     legacy.exec("UPDATE book_sources SET group_name = '综合书源,未通过:搜索失效', updated_at = '2020-01-03T00:00:00.000Z' WHERE id = " + c.id);

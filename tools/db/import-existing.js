@@ -29,29 +29,40 @@ function importExistingSources({ store, sourcesDir = SOURCES_DIR, reportsDir = R
       if (rec && rec.identity_key && !reports.has(rec.identity_key)) reports.set(rec.identity_key, rec);
     }
   }
-  let inserted = 0;
-  let skipped = 0;
-  let backfilled = 0;
-  for (const name of SOURCE_FILES) {
-    const file = path.join(sourcesDir, name);
-    if (!fs.existsSync(file)) continue;
-    const items = JSON.parse(fs.readFileSync(file, 'utf-8'));
-    for (const source of (Array.isArray(items) ? items : [items])) {
-      if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
-      const key = identityKey(source);
-      if (!source.bookSourceUrl) continue;
-      const existing = store.getByKey(key);
-      if (existing) { skipped++; continue; } // 首次出现优先（与 split_verified.py 一致）
-      const saved = store.upsert({ source, origin: 'import:' + name, notes: `导入自 ${name}` });
-      inserted++;
-      const rec = reports.get(key);
-      if (rec) {
-        store.importValidation(saved.id, rec);
-        backfilled++;
-      }
+  // 重要批量写入前自动备份（仓库内置种子库/内存库/显式关闭自动备份时跳过或由 Store 拒绝）
+  if (store.opts && store.opts.autoBackup !== false && store.dbPath !== ':memory:' && store.stats(3).total > 0) {
+    try {
+      store.createBackup({ reason: 'auto-pre-import-existing', triggerOp: 'import-existing' });
+    } catch (e) {
+      throw Object.assign(new Error('导入前自动备份失败，已取消导入：' + e.message), { code: 'BACKUP_FAILED', cause: e });
     }
   }
-  return { inserted, skipped, backfilled, stats: store.stats(3) };
+  // 整批导入在单个 SQLite 事务内完成：任何一条失败都完整回滚，不留下半导入状态
+  return store.withTransaction(() => {
+    let inserted = 0;
+    let skipped = 0;
+    let backfilled = 0;
+    for (const name of SOURCE_FILES) {
+      const file = path.join(sourcesDir, name);
+      if (!fs.existsSync(file)) continue;
+      const items = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      for (const source of (Array.isArray(items) ? items : [items])) {
+        if (!source || typeof source !== 'object' || Array.isArray(source)) continue;
+        const key = identityKey(source);
+        if (!source.bookSourceUrl) continue;
+        const existing = store.getByKey(key);
+        if (existing) { skipped++; continue; } // 首次出现优先（与 split_verified.py 一致）
+        const saved = store.upsert({ source, origin: 'import:' + name, notes: `导入自 ${name}` });
+        inserted++;
+        const rec = reports.get(key);
+        if (rec) {
+          store.importValidation(saved.id, rec);
+          backfilled++;
+        }
+      }
+    }
+    return { inserted, skipped, backfilled, stats: store.stats(3) };
+  });
 }
 
 if (require.main === module) {

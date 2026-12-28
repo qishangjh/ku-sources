@@ -1,10 +1,10 @@
-# 项目进度总览（2026-12-27）
+# 项目进度总览（2026-12-28）
 
 > 仓库：`qishangjh/ku-sources`（原 `manga-sources`，已改名） ｜ 目标：面向小白的「书源傻瓜制作-校验-修改」工具 + 分类完成的可用书源库
 
 ## 一、一句话现状
 
-已完成 **670 条最初书源的全量清洗/去重/分类/校验**、**仓库 67 条漫画源补测**、**对齐酷阅客户端的分层校验体系**，并做出 **Node.js 单条执行 MVP**（网页提取书源 → 酷阅口径校验 → 逐环节日志 → 可复制 AI prompt）；所有产物与报告已归档在本仓库。
+已完成 **670 条最初书源的全量清洗/去重/分类/校验**、**仓库 67 条漫画源补测**、**对齐酷阅客户端的分层校验体系**，并做出 **Node.js 单条执行 MVP**（网页提取书源 → 酷阅口径校验 → 逐环节日志 → 可复制 AI prompt）与 **本地源库 Web 工具**；安全 P0 已通过 PR #1 合入 `main`（`fd57c4f`），后端事务/迁移/备份恢复/持久化任务升级正在独立分支 `backend-upgrade` 上完成，所有产物与报告已归档在本仓库。
 
 ## 二、已完成内容
 
@@ -29,6 +29,8 @@
 | 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
 | 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（154）与 `sources/not-passed.json`（644）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
 | 19. 工具专用本地源库 | `tools/db/`（Node 内置 SQLite，默认只存不导出）：抓取入库、多选导出、校验全部、校验三天内未校验成功、导出已校验成功；成功自动记录当前时间点、规则变更失效 | ✅ | Web/CLI 晋江实测与离线 QA 通过 |
+| 20. 安全 P0 加固（SSRF / 响应体流控 / JS 沙箱） | 统一 `urlGuard`（协议白名单、IPv4/IPv6 私网与元数据拒绝、DNS 预解析锁定防 Rebinding、逐跳重定向校验、跨源剥离凭据）、`fetch` 2MB 流式上限（压缩前后/不信任 Content-Length）、独立低权限 JS 沙箱进程（nobody 降权、最小 env、权限模型 + `--disallow-code-generation-from-strings` 阻断宿主构造器逃逸）；经 PR #1 合并入 `main` | ✅ | 安全回归 19 项；全量 80→100 项通过；报告见 `docs/security/P0-SECURITY-AUDIT.md` |
+| 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ `backend-upgrade` 分支待合并 | 新增 DB 15 项 + Web 5 项；全量 100/100（MVP 53 + DB 32 + Web 15）；见 `docs/backend/BACKEND-UPGRADE.md` |
 
 ## 三、书源资产清单
 
@@ -60,12 +62,12 @@
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
 | 晋江从网页抓取全流程复测 | 3.6 秒（20:54 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=true`，发现页 `@js:` 在沙箱内求值并命中「桥头楼上」，搜索/发现/详情/目录/正文五列全通、正文 2753 字、`valid / ENABLE`、沙箱事件 0 |
 
-离线回归（本轮新增）：Python `unittest discover` 21/21（既有 12 + 证据闭环 6 + 可行版 3）、Node `tools/mvp` 6/6、`tools/web` 本地 mock 端到端 1/1、契约校验 6/6 通过。
+离线回归：历史 Python `unittest discover` 21/21、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **100/100**（`tools/mvp` 53 + `tools/db` 32 + `tools/web` 15），其中安全回归 19 项、后端升级新增 DB 15 项（迁移/备份 5 + 事务并发 4 + 任务 6）与 Web API 5 项（含运行中幂等重放与恢复失败降级）；根 `npm test` 可一键离线复跑。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
 ### 4.3 关键决策
-1. **安全边界**：工具不执行不可信 `@js:`/`<js>` **联网**脚本；Node MVP 的 `node:vm` 沙箱禁用 `eval`/`require`/网络，单脚本 ≤3s，只读 `java.getElement` 等 DOM 绑定可安全求值（`Jsoup.connect` 等仍拒绝）。
+1. **安全边界**：工具不执行不可信 `@js:`/`<js>` **联网**脚本；JS 脚本在独立低权限子进程中运行（nobody 降权、最小 env、只读白名单仅限 `tools/mvp`、禁用字符串生成代码与宿主构造器逃逸），网络访问只允许公网 http/https 且流式限制 2MB；`Jsoup.connect` 等宿主网络 API 仍拒绝。
 2. **Python 礼貌层是唯一网络出口**：单根域 1 并发、≥1000ms 间隔、2MB 响应上限、gb18030 解码。
 3. **脱敏 fail-closed**：PAT/Bearer/JWT/Cookie 全量掩码，结构主键与统计计数加入白名单，断言失败即阻断输出。
 4. **平台选型**：开发最简 = Node.js + cheerio + `node:vm`；用户最方便 = 对话内直接用（发链接/JSON 即得日志 + 可复制 prompt），外部小白 = 双击桌面端。
@@ -80,6 +82,7 @@
 - ✅ 原 P1-6「回归与兼容」→ `validate_json.py` 修复与全量契约校验通过。
 
 ### 下一阶段优先级建议
+0. **P0 · 审阅并合并 `backend-upgrade`**：按 `docs/backend/BACKEND-UPGRADE.md` 复核提交后开 PR 合并到 `main`；合并前确认线上 `.runtime/` 数据未被提交、种子库 hash 未变。
 1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（154/119/13 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
 2. **P0 · 补交逐条酷阅五列报告**：当前仓库只有 `kuyue-retest-meta.json` 汇总，缺逐条五列明细；把 `/workspace/processed/kuyue-alignment/*/kuyue-report.json` 归档后以 `--kuyue-report` 重跑生成器，即可实现真正的「五列矩阵 + 三态」联合筛选（`all_four_pass` 仅诊断，不参与启停）。
 3. **P1 · 校验历史与缓存新鲜度展示**：在 `tools/web/` 步骤 3 展示 `checked_at`/`expires_at`/`rules_hash`，规则变动即时标记「需重新校验」（Python `cache.py` 已有 TTL 与策略指纹，主要补 UI 与单条刷新入口）。
@@ -93,6 +96,7 @@
 - `sources/all.json` 中番茄小说占位条目问题：`all.json` 当前 394 条（文档旧记 395 条已修正）；番茄小说与 L2 `identity_key` 重复的历史记录见 `reports/excluded-report.md`。
 - 仓库缺少逐条酷阅五列报告（仅归档汇总 `kuyue-retest-meta.json`），因此当前候选集按权威三态报告生成，酷阅五列仅为诊断维度。
 - 未做 100% 客户端等价（不嵌入 Rhino/Jsoup JVM 引擎）；若需要，可作为后续可选升级（见第五节方案 B）。
+- 后端任务调度为单进程内并发控制（`maxConcurrent` 默认 2），多实例部署需外部选主；周期备份目前为拉取式接口/CLI，需宿主定时触发；备份仅本地存储且未加密；旧同步校验/合并接口仍同步等待任务完成（内部已走持久化 Job）。详见 `docs/backend/BACKEND-UPGRADE.md`「剩余风险」。
 
 ## 七、免责声明
 1. 本仓库仅收录公开网络上流传的第三方书源规则与排查记录，不 hosting、不分发、不代言任何作品内容，也不保证第三方站点的合法性或版权状态。

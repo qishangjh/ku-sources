@@ -2,23 +2,28 @@
 'use strict';
 /**
  * 单条书源傻瓜工具 Web 服务（零额外依赖，仅绑定 127.0.0.1）。
- * 将 tools/mvp 的「网页提取 → 校验 → 逐环节日志 → AI prompt」接入 3 步向导 UI，
- * 并接入 scripts/client_evidence.py 的客户端实测证据登记。
  *
- * 安全边界：无 CORS、单条任务锁、2MB 请求上限、脱敏 fail-closed、
- * 不持久化 Cookie/Token，证据库写入由 Python 侧再次 fail-closed 校验。
+ * 后端升级要点：
+ * - 统一 API 契约：成功 { success:true, data, meta:{request_id, api_version,...} }；
+ *   失败 { success:false, error:{ code, message, details }, meta }；保留旧字段（code:0 + 顶层业务字段）
+ *   与 /api/v1 前缀别名，旧前端无需改动即可继续工作。
+ * - 统一异常处理、请求体 2MB 上限（413）、参数校验、X-Request-Id 与结构化请求日志。
+ * - 批量校验 / 合并工作流走持久化 JobManager（可取消、重试、并发控制、重启恢复、幂等写入）；
+ *   旧同步接口继续等待任务完成后返回原响应结构。
+ * - 备份/恢复 API 使用 SQLite 原生 VACUUM INTO；恢复必须二次确认且失败保留原库。
  */
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0, failedStages, STAGE_LABELS } = require('../mvp/src/check');
 const { buildPrompt, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
-const { LibraryStore } = require('../db/store');
-const { mapWithConcurrency } = require('../db/pool');
+const { LibraryStore, SEED_DB } = require('../db/store');
+const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
 const { detectDuplicates, findSimilar } = require('../db/dedupe');
 const { buildMergePrompt } = require('../db/merge-prompt');
 
@@ -28,35 +33,129 @@ const PUBLIC_DIR = path.join(WEB_DIR, 'public');
 const EVIDENCE_SCRIPT = path.join(REPO_ROOT, 'scripts', 'client_evidence.py');
 const EVIDENCE_STORE = process.env.EVIDENCE_STORE || path.join(REPO_ROOT, 'data', 'client-verifications.json');
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const API_VERSION = '1';
 
-let validating = false;
-let activeValidateAbort = null;
-let validateProgress = null; // 批量校验实时进度（供 GET /api/library/validate/status 轮询）
-let evidenceBusy = false;
-
-function sendJson(res, code, data, { allowRuleTokens = false } = {}) {
-  const body = JSON.stringify(data);
-  try { assertNoPlaintextSecrets(body, { allowRuleTokens }); } catch (e) {
-    res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(JSON.stringify({ code: 500, message: e.message }));
-    return;
+/** 统一业务异常：携带 HTTP 状态、稳定错误码与可选 details。 */
+class ApiError extends Error {
+  constructor(status, code, message, details = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+    this.details = details;
   }
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(body);
+}
+function badRequest(message, code = 'BAD_REQUEST', details = null) { return new ApiError(400, code, message, details); }
+function notFound(message = 'Not found', code = 'NOT_FOUND') { return new ApiError(404, code, message); }
+function conflict(message, code = 'CONFLICT', details = null) { return new ApiError(409, code, message, details); }
+
+const CODE_STATUS = {
+  NOT_FOUND: 404, JOB_NOT_FOUND: 404, BACKUP_NOT_FOUND: 404, RESTORE_NOT_FOUND: 404,
+  BAD_REQUEST: 400, INVALID_BODY: 400, INVALID_JSON: 400, VALIDATION_ERROR: 400,
+  BACKUP_PATH_INVALID: 400, BACKUP_CORRUPTED: 400, BACKUP_INVALID: 400, BACKUP_IN_TRANSACTION: 400,
+  RESTORE_CONFIRM_REQUIRED: 400, SEED_DB_READONLY: 400, RESTORE_UNSUPPORTED: 400,
+  JOB_RETRYABLE: 409, JOB_ACTIVE: 409, JOB_CONFLICT: 409, BUSY: 409, MERGE_CONFLICT: 409,
+  REQUEST_TOO_LARGE: 413, METHOD_NOT_ALLOWED: 405,
+};
+function normalizeError(e) {
+  if (e instanceof ApiError) return { status: e.status, code: e.code, message: e.message, details: e.details ?? null };
+  const rawCode = e && typeof e.code === 'string' ? e.code : '';
+  let status = Number(e && e.status) || CODE_STATUS[rawCode] || 0;
+  if (!status && e instanceof SyntaxError) status = 400;
+  if (!status) status = 500;
+  let code = rawCode || (status === 404 ? 'NOT_FOUND' : status === 400 ? 'BAD_REQUEST' : 'INTERNAL_ERROR');
+  if (status === 409 && ['ER_'].some((p) => String(e.code || '').startsWith(p))) code = 'CONFLICT';
+  const message = status >= 500 && !e?.status ? '内部处理异常，未禁用任何书源' : String(e && e.message ? e.message : e || '未知错误').slice(0, 500);
+  const details = e && e.details !== undefined ? e.details : (e && e.path ? { path: e.path } : null);
+  return { status, code, message, details };
 }
 
-async function readJson(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > MAX_BODY_BYTES) throw Object.assign(new Error('请求体超过 2MB 上限'), { status: 413 });
-    chunks.push(chunk);
+function requestIdOf(req) {
+  const raw = String(req.headers['x-request-id'] || '').trim();
+  if (/^[A-Za-z0-9._-]{1,64}$/.test(raw)) return raw;
+  return crypto.randomUUID();
+}
+
+function makeMeta(ctx, extra = null) {
+  const meta = {
+    request_id: ctx.requestId,
+    api_version: API_VERSION,
+    timestamp: new Date().toISOString(),
+    duration_ms: Date.now() - ctx.startedAt,
+  };
+  return extra && typeof extra === 'object' ? { ...meta, ...extra } : meta;
+}
+
+/** 成功响应：统一契约 + 旧版兼容字段（code:0 + 顶层业务字段），并对输出做明文密钥断言。 */
+function sendOk(res, ctx, payload, { status = 200, legacy = null, meta = null, allowRuleTokens = false, headers = {} } = {}) {
+  const data = payload === undefined ? null : payload;
+  const legacyObj = legacy || (data && typeof data === 'object' && !Array.isArray(data) ? data : {});
+  const legacyFields = {};
+  for (const [k, v] of Object.entries(legacyObj || {})) {
+    if (k === 'success' || k === 'error' || k === 'meta' || k === 'code') continue;
+    if (legacy === null && k === 'data') continue;
+    legacyFields[k] = v;
   }
-  if (!chunks.length) return {};
-  const doc = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw Object.assign(new Error('请求体必须是 JSON 对象'), { status: 400 });
-  return doc;
+  let body = { success: true, ...legacyFields, code: 0, data, meta: makeMeta(ctx, meta) };
+  const text = JSON.stringify(body);
+  try {
+    assertNoPlaintextSecrets(text, { allowRuleTokens });
+  } catch (e) {
+    return sendFail(res, ctx, 500, 'SECRET_REDACTION_BLOCKED', e.message);
+  }
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(text);
+}
+
+/** 失败响应：统一错误对象 + 旧版 message/code 字段。 */
+function sendFail(res, ctx, status, code, message, details = null, headers = {}) {
+  const body = {
+    success: false,
+    code: status,
+    message,
+    error: { code, message, details: details ?? null },
+    meta: makeMeta(ctx),
+  };
+  const text = JSON.stringify(body);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers });
+  res.end(text);
+}
+
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      try { req.resume(); } catch (_) {}
+      reject(err);
+    };
+    req.on('data', (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        fail(new ApiError(413, 'REQUEST_TOO_LARGE', `请求体超过 ${Math.round(MAX_BODY_BYTES / 1024 / 1024)}MB 上限`));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      if (!chunks.length) return resolve({});
+      let doc;
+      try { doc = JSON.parse(Buffer.concat(chunks).toString('utf-8')); }
+      catch (_) { return reject(badRequest('请求体不是合法 JSON', 'INVALID_JSON')); }
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+        return reject(badRequest('请求体必须是 JSON 对象', 'INVALID_BODY'));
+      }
+      resolve(doc);
+    });
+    req.on('error', (e) => fail(badRequest('读取请求体失败: ' + (e.message || e), 'BAD_REQUEST')));
+    req.on('aborted', () => fail(badRequest('请求被中断', 'BAD_REQUEST')));
+  });
 }
 
 function runEvidenceCli(args) {
@@ -78,13 +177,13 @@ const STATIC_FILES = new Set([
   'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js', 'js/main.js',
 ]);
 
-function serveStatic(res, name) {
-  if (!STATIC_FILES.has(name)) return sendJson(res, 404, { code: 404, message: 'Not found' });
+function serveStatic(ctx, res, name) {
+  if (!STATIC_FILES.has(name)) return sendFail(res, ctx, 404, 'NOT_FOUND', 'Not found');
   const file = path.join(PUBLIC_DIR, name);
   const mime = name.endsWith('.html') ? 'text/html; charset=utf-8' : name.endsWith('.css') ? 'text/css; charset=utf-8' : 'application/javascript; charset=utf-8';
   fs.readFile(file, (err, buf) => {
-    if (err) return sendJson(res, 404, { code: 404, message: 'Not found' });
-    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
+    if (err) return sendFail(res, ctx, 404, 'NOT_FOUND', 'Not found');
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store', 'X-Request-Id': ctx.requestId });
     res.end(buf);
   });
 }
@@ -111,12 +210,12 @@ function errorKindLabel(errorType, verdict) {
 }
 
 function briefItem(row) {
+  if (!row) return null;
   const successful = row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid';
   const errorKind = row.result?.error_kind || (row.verdict === 'stale' ? 'RULES_CHANGED' : null);
   const errorType = successful ? null
     : (row.verdict === 'stale' ? 'RULES_CHANGED'
       : (!row.last_checked_at ? 'UNVALIDATED' : (errorKind || row.verdict || 'UNKNOWN')));
-  // 部分链路失败（PARTIAL_CHAIN）时给出具体是哪条链路（搜索/发现/详情/目录/正文）
   const failStages = errorType === 'PARTIAL_CHAIN' ? failedStageNames(row.result || {}) : [];
   const baseLabel = successful ? '—'
     : (errorType === 'UNVALIDATED' ? '未校验'
@@ -169,426 +268,892 @@ function ruleSummary(source) {
   };
 }
 
-async function validateLibraryRow(store, row, timeoutMs, signal = null, preserveSuccess = true, scriptProbe = false) {
+/** 校验单条书源（S0 + 实测），返回原始 result 与日志/prompt 材料；不写库。 */
+async function evaluateLibraryRow(row, { timeoutMs = 10000, signal = null, scriptProbe = false } = {}) {
   const s0 = validateS0(row.source);
   const result = s0.length
-    ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
+    ? {
+        verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
         stage_matrix: {}, all_four_pass: false, kuyue_groups: [], steps: [],
         log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
-        evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
+        evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0,
+      }
     : await checkSource(row.source, { timeoutMs, signal, scriptProbe });
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
-  return briefItem(store.recordValidation(row.id, result, { logMd, promptMd, failGroup: failGroupLabel(result), preserveSuccess }));
+  return { result, logMd, promptMd, failGroup: failGroupLabel(result) };
 }
 
-async function handle(req, res, store) {
+function buildProgressFromJob(job) {
+  const fallback = { running: false, total: 0, completed: 0, successful: 0, failed: 0, stopped: false, active: [], last_item: null, recent: [] };
+  if (!job) return fallback;
+  const p = job.progress && typeof job.progress === 'object' ? job.progress : {};
+  const running = job.status === 'queued' || job.status === 'running';
+  return {
+    running,
+    job_id: job.id,
+    scope: job.payload?.scope || null,
+    total: Number(job.total) || 0,
+    completed: Number(job.completed) || 0,
+    successful: Number(job.success) || 0,
+    failed: Number(job.failed) || 0,
+    stopped: job.status === 'cancelled' || (Boolean(p.stopped) && !running),
+    started_at: job.started_at || p.started_at || job.created_at || null,
+    finished_at: job.finished_at || p.finished_at || null,
+    workers: Number(job.workers) || 1,
+    active: Array.isArray(p.active) ? p.active : [],
+    last_item: p.last_item || null,
+    recent: Array.isArray(p.recent) ? p.recent : [],
+  };
+}
+
+/** 规范化 apply-merge 请求中的 groups（含契约预校验，任一非法则不创建任务/不改源库）。 */
+function normalizeMergeGroups(rawGroups) {
+  const groups = [];
+  for (let i = 0; i < rawGroups.length; i++) {
+    const g = rawGroups[i] || {};
+    let source = g.source;
+    if (typeof source === 'string') { try { source = JSON.parse(source); } catch (_) { source = null; } }
+    if (Array.isArray(source)) source = source[0];
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      throw badRequest(`第 ${i + 1} 组的合并书源不是合法的 JSON 对象`, 'VALIDATION_ERROR');
+    }
+    const s0 = validateS0(source);
+    if (s0.length) {
+      throw new ApiError(400, 'VALIDATION_ERROR', `第 ${i + 1} 组合并书源契约校验未通过：${s0.join('；')}，源库未改动`, { s0, group_index: i });
+    }
+    const ids = (Array.isArray(g.ids) ? g.ids : []).map(Number).filter(Number.isInteger);
+    groups.push({ ids, source });
+  }
+  return groups;
+}
+
+function jobConflictIfActive(jobs, app) {
+  if (jobs.hasActiveJob(['validate', 'apply_merge'])) {
+    throw conflict('已有校验/合并任务进行中，请稍候', 'BUSY');
+  }
+  if (app && app.singleValidating) throw conflict('已有单条校验任务进行中，请稍候', 'BUSY');
+}
+
+function registerJobHandlers(jobs, store) {
+  // ---- 批量校验处理器：网络校验在事务外，写库 + 标记完成在同一事务内 ----
+  jobs.registerHandler('validate', {
+    activeStatuses: ['pending'],
+    async processItem(item, job, ctx) {
+      const sourceId = Number(item.payload && item.payload.source_id);
+      const baseRow = store.get(sourceId);
+      if (!baseRow) throw Object.assign(new Error('书源不存在 #' + sourceId), { code: 'NOT_FOUND' });
+      const payload = job.payload || {};
+      const timeoutMs = Math.min(30000, Math.max(1000, Number(payload.timeoutMs) || 10000));
+      const signal = ctx.signal;
+      const data = await evaluateLibraryRow(baseRow, { timeoutMs, signal, scriptProbe: payload.scriptProbe === true });
+      if (signal.aborted) return null;
+      return store.withTransaction(() => {
+        if (signal.aborted) { ctx.cancelItem('任务已取消'); return null; }
+        const fresh = store.get(sourceId);
+        if (!fresh) throw Object.assign(new Error('书源已被删除 #' + sourceId), { code: 'NOT_FOUND' });
+        const saved = store.recordValidation(sourceId, data.result, {
+          logMd: data.logMd, promptMd: data.promptMd, failGroup: data.failGroup,
+          preserveSuccess: payload.preserveSuccess !== false,
+        });
+        if (!saved) throw Object.assign(new Error('校验结果写入失败 #' + sourceId), { code: 'DB_WRITE_FAILED' });
+        const brief = briefItem(saved);
+        ctx.completeItem(brief, { success: brief.successful, brief });
+        return brief;
+      });
+    },
+    finalize(job, { manager }) {
+      const c = manager._recomputeCounts(job.id);
+      return {
+        scope: job.payload?.scope || 'all', total: c.total, completed: c.completed,
+        successful: c.success, failed: c.failed, merged: c.merged,
+      };
+    },
+  });
+
+  // ---- 合并工作流处理器：合并 + 标记 merged 中间态原子提交；重启后只补校验不重复合并 ----
+  jobs.registerHandler('apply_merge', {
+    activeStatuses: ['pending', 'merged'],
+    async setup() {
+      if (store.opts.autoBackup === false || store.dbPath === ':memory:') return;
+      try {
+        store.createBackup({ reason: 'pre-apply-merge', triggerOp: 'apply_merge' });
+      } catch (e) {
+        throw Object.assign(new Error('合并前自动备份失败，任务已取消：' + e.message), { code: 'BACKUP_FAILED' });
+      }
+    },
+    async processItem(item, job, ctx) {
+      const payload = job.payload || {};
+      const p = item.payload || {};
+      const signal = ctx.signal;
+      const timeoutMs = Math.min(30000, Math.max(1000, Number(payload.timeoutMs) || 15000));
+      const shouldValidate = payload.validate !== false;
+      let rep;
+      let entryBase;
+
+      if (item.status === 'merged' && item.result && item.result.phase === 'merged' && item.result.merge) {
+        rep = item.result.merge;
+        entryBase = item.result.entry;
+      } else {
+        if (signal.aborted) return null;
+        const merged = store.withTransaction(() => {
+          if (signal.aborted) { ctx.cancelItem('任务已取消'); return null; }
+          const r = store.replaceGroupWithMerged({
+            ids: p.ids || [], source: p.source, origin: 'merge', skipBackup: true,
+          });
+          const row = store.get(r.item.id);
+          const brief = briefItem(row);
+          const base = {
+            group_index: p.group_index,
+            replaced_ids: r.replaced_ids,
+            deleted_ids: r.deleted_ids,
+            deleted_count: r.deleted_count,
+            kept_id: r.kept_id,
+            baseline_protected: r.baseline_protected,
+            baseline_id: r.baseline_id,
+            validated: false,
+            item: brief,
+            library: brief,
+            log_md: row.log_md || '',
+            prompt_md: row.prompt_md || '',
+          };
+          if (shouldValidate) {
+            ctx.setItemStatus('merged', { result: { phase: 'merged', merge: r, entry: base } });
+            return { pendingValidation: true, rep: r, entryBase: base };
+          }
+          ctx.completeItem(base, { success: true });
+          return { pendingValidation: false, finalEntry: base };
+        });
+        if (!merged) return null;
+        if (!merged.pendingValidation) return merged.finalEntry;
+        rep = merged.rep;
+        entryBase = merged.entryBase;
+      }
+
+      if (!shouldValidate) {
+        return store.withTransaction(() => {
+          ctx.completeItem({ ...entryBase, validated: false }, { success: true });
+          return { ...entryBase, validated: false };
+        });
+      }
+      if (signal.aborted) return null;
+      const rowNow = store.get(rep.item.id);
+      if (!rowNow) throw Object.assign(new Error('合并后的书源不存在 #' + rep.item.id), { code: 'NOT_FOUND' });
+      const data = await evaluateLibraryRow(rowNow, { timeoutMs, signal, scriptProbe: payload.scriptProbe === true });
+      if (signal.aborted) return null;
+      return store.withTransaction(() => {
+        if (signal.aborted) { ctx.cancelItem('任务已取消'); return null; }
+        const fresh = store.get(rep.item.id);
+        if (!fresh) throw Object.assign(new Error('合并后的书源已被删除 #' + rep.item.id), { code: 'NOT_FOUND' });
+        const saved = store.recordValidation(rep.item.id, data.result, {
+          logMd: data.logMd, promptMd: data.promptMd, failGroup: data.failGroup,
+          preserveSuccess: rep.baseline_protected,
+        });
+        if (!saved) throw Object.assign(new Error('校验结果写入失败 #' + rep.item.id), { code: 'DB_WRITE_FAILED' });
+        const lib = briefItem(saved);
+        const full = {
+          ...entryBase, validated: true, item: lib, library: lib,
+          log_md: saved.log_md || '', prompt_md: saved.prompt_md || '',
+        };
+        ctx.completeItem(full, { success: true });
+        return full;
+      });
+    },
+    finalize(job, { manager }) {
+      const c = manager._recomputeCounts(job.id);
+      return { total: c.total, completed: c.completed, applied: c.completed, merged: c.merged };
+    },
+  });
+
+  return jobs;
+}
+
+function createApp(store, opts = {}) {
+  const hasCustomLogger = typeof opts.logger === 'function';
+  const logger = hasCustomLogger ? opts.logger : ((line) => console.log(line));
+  const jobs = new JobManager(store, { maxConcurrent: opts.maxConcurrent ?? 2, logger });
+  registerJobHandlers(jobs, store);
+  const app = {
+    store, jobs,
+    singleValidating: false,
+    evidenceBusy: false,
+    logger,
+    degraded: false,
+    degradedReasons: [],
+    recoveryError: null,
+    recoveredJobs: [],
+  };
+  if (opts.recover !== false) {
+    try {
+      app.recoveredJobs = jobs.recover();
+    } catch (e) {
+      app.degraded = true;
+      app.degradedReasons.push('JOB_RECOVERY_FAILED');
+      app.recoveryError = e && e.message ? e.message : String(e);
+      const line = '[jobs] 启动恢复失败，服务进入降级状态（JOB_RECOVERY_FAILED）：' + app.recoveryError;
+      if (hasCustomLogger) {
+        try { logger(line); } catch (_) {}
+      } else {
+        // 未传 logger 时也不能静默：默认以错误级别输出，明确提示服务已降级
+        try { console.error(line); } catch (_) {}
+      }
+    }
+  }
+  return app;
+}
+
+function ensureJobsAvailable(app) {
+  if (app && app.degraded) {
+    throw new ApiError(503, 'SERVICE_DEGRADED', '任务恢复失败，服务处于降级状态，暂不接受新任务；请检查错误日志并重启服务');
+  }
+}
+
+/** 从 Job 结果构建旧版 /api/library/validate 响应。 */
+function legacyValidatePayload(job, items, store, days) {
+  const results = [];
+  for (const it of items) {
+    if (it.status === 'done') {
+      if (it.result) results.push(it.result);
+      else results.push({ id: it.payload?.source_id ?? null, name: it.label, error: it.error || '任务项异常' });
+    } else if (it.status === 'failed') {
+      if (it.result) results.push(it.result);
+      else results.push({ id: it.payload?.source_id ?? null, name: it.label, error: it.error || '任务项失败' });
+    }
+  }
+  const successful = results.filter((r) => r && r.disposition === 'ENABLE' && r.verdict === 'valid').length;
+  const stopped = job.status === 'cancelled' || Boolean(job.progress && job.progress.stopped);
+  const payload = {
+    scope: job.payload?.scope || 'all',
+    total: Number(job.total) || 0,
+    workers: Number(job.workers) || 1,
+    stopped,
+    completed: results.length,
+    successful,
+    results,
+    stats: store.stats(days),
+  };
+  if (job.status === 'failed') {
+    payload.error = job.error || { code: 'JOB_FAILED', message: '任务执行失败' };
+  }
+  return payload;
+}
+
+/** 构建一次校验任务（供旧接口与 /api/jobs 共用）。 */
+function buildValidateJobSpec(store, body) {
+  const scope = String(body.scope || 'all');
+  if (!['all', 'due', 'successful', 'selected'].includes(scope)) {
+    throw badRequest('scope 仅支持 all / due / successful / selected', 'VALIDATION_ERROR');
+  }
+  const days = [3, 7, 30].includes(Number(body.days)) ? Number(body.days) : 3;
+  let rows;
+  if (Array.isArray(body.items)) {
+    rows = null;
+  } else if (scope === 'due') rows = store.selectDue(days);
+  else if (scope === 'selected') {
+    if (body.ids !== undefined && !Array.isArray(body.ids)) throw badRequest('ids 必须是数组', 'VALIDATION_ERROR');
+    rows = store.selectByIds(body.ids || []);
+  } else if (scope === 'successful') rows = store.selectSuccessful();
+  else rows = store.list();
+  const workers = Math.max(1, Math.min(8, Number(body.workers) || 4));
+  const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
+  const scriptProbe = body.scriptProbe === true;
+  const items = rows ? rows.map((row) => ({
+    key: 'source-' + row.id, label: row.name, payload: { source_id: row.id },
+  })) : body.items;
+  if (!Array.isArray(items)) throw badRequest('items 必须是数组', 'VALIDATION_ERROR');
+  const payload = { scope, days, workers, timeoutMs, scriptProbe, preserveSuccess: body.preserveSuccess !== false };
+  return { type: 'validate', payload, items, workers, maxAttempts: body.maxAttempts, idempotencyKey: body.idempotencyKey || null, days };
+}
+
+/** 构建一次合并任务（供旧接口与 /api/jobs 共用）；契约校验在入队前完成。 */
+function buildMergeJobSpec(store, body) {
+  const rawGroups = Array.isArray(body.groups) ? body.groups
+    : (body.source ? [{ ids: body.ids, source: body.source }] : []);
+  if (!rawGroups.length) throw badRequest('缺少 groups（每项含 ids 与合并后的 source）', 'VALIDATION_ERROR');
+  const groups = normalizeMergeGroups(rawGroups);
+  const doValidate = body.validate !== false;
+  const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 15000));
+  const items = groups.map((g, i) => ({
+    key: 'group-' + i,
+    label: String(g.source.bookSourceName || `第 ${i + 1} 组`).slice(0, 160),
+    payload: { group_index: i, ids: g.ids, source: g.source },
+  }));
+  return {
+    type: 'apply_merge', payload: { validate: doValidate, timeoutMs, scriptProbe: body.scriptProbe === true },
+    items, workers: 1, maxAttempts: body.maxAttempts, idempotencyKey: body.idempotencyKey || null, groups,
+  };
+}
+
+async function createAndRunLegacyJob(app, spec) {
+  ensureJobsAvailable(app);
+  const { store, jobs } = app;
+  const job = jobs.createJob({
+    type: spec.type, payload: spec.payload, items: spec.items,
+    workers: spec.workers, maxAttempts: spec.maxAttempts || 1, idempotencyKey: spec.idempotencyKey,
+  });
+  if (!job.deduped) jobs.enqueue(job.id);
+  const done = await jobs.waitForJob(job.id);
+  return { job: done, items: jobs.getJobItems(job.id) };
+}
+
+async function dispatch(req, res, app, ctx) {
+  const store = app.store;
+  const jobs = app.jobs;
   const url = new URL(req.url, 'http://127.0.0.1');
-  const pathname = url.pathname;
+  let pathname = url.pathname;
+  let apiVersion = API_VERSION;
+  if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+    pathname = '/api' + pathname.slice('/api/v1'.length);
+    apiVersion = API_VERSION;
+    ctx.path = pathname;
+  }
+
+  // ================= GET =================
   if (req.method === 'GET') {
-    if (pathname === '/' || pathname === '/index.html') return serveStatic(res, 'index.html');
+    if (pathname === '/' || pathname === '/index.html') return serveStatic(ctx, res, 'index.html');
+
+    if (pathname === '/api/meta') {
+      return sendOk(res, ctx, {
+        schema: store.schemaInfo(),
+        runtime_db: store.dbPath,
+        seed_db: SEED_DB,
+        backup_dir: store.backupDir,
+        auto_backup: store.opts.autoBackup !== false,
+        backup_keep: store.opts.backupKeep,
+        migration_report: store.migrationReport,
+        degraded: Boolean(app.degraded),
+        degraded_reasons: app.degradedReasons || [],
+        recovery_error: app.recoveryError || null,
+        features: ['unified-envelope', 'api-v1-alias', 'pagination', 'jobs', 'backups', 'migrations', 'transactions'],
+        api_versions: [API_VERSION],
+      });
+    }
+
     if (pathname === '/api/library' || pathname === '/api/library/stats') {
       const days = [3, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 3;
       const scope = url.searchParams.get('scope') || 'all';
       const search = url.searchParams.get('search') || '';
       const sort = url.searchParams.get('sort') || 'manual';
-      if (pathname.endsWith('/stats')) return sendJson(res, 200, { code: 0, stats: store.stats(days) });
-      return sendJson(res, 200, { code: 0, items: store.list({ scope, days, search, sort }).map(briefItem), stats: store.stats(days), groups: store.groupStats() });
+      if (pathname.endsWith('/stats')) return sendOk(res, ctx, { stats: store.stats(days) });
+      const hasPage = url.searchParams.has('page') || url.searchParams.has('pageSize');
+      if (hasPage) {
+        const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
+        const pageSize = Math.max(1, Math.min(500, Number(url.searchParams.get('pageSize')) || 50));
+        const paged = store.listPage({ scope, days, search, sort, page, pageSize });
+        const pagination = { page: paged.page, page_size: paged.page_size, total: paged.total, pages: paged.pages };
+        return sendOk(res, ctx, {
+          items: paged.items.map(briefItem), stats: store.stats(days), groups: store.groupStats(), pagination,
+        }, { meta: { pagination } });
+      }
+      return sendOk(res, ctx, {
+        items: store.list({ scope, days, search, sort }).map(briefItem),
+        stats: store.stats(days),
+        groups: store.groupStats(),
+      });
     }
     if (pathname === '/api/library/groups') {
-      return sendJson(res, 200, { code: 0, groups: store.groupStats() });
+      return sendOk(res, ctx, { groups: store.groupStats() });
     }
     if (pathname === '/api/library/validate/status') {
-      return sendJson(res, 200, { code: 0, progress: validateProgress || { running: false, total: 0, completed: 0, successful: 0, failed: 0, stopped: false } });
+      const active = jobs.getActiveJob(['validate']);
+      const job = active || jobs.getLatestJob({ type: 'validate' });
+      return sendOk(res, ctx, { progress: buildProgressFromJob(job) }, { meta: job ? { job_id: job.id } : null });
     }
-    const m = pathname.match(/^\/api\/library\/(\d+)$/);
-    if (m) {
-      const item = store.get(Number(m[1]));
+    const mLib = pathname.match(/^\/api\/library\/(\d+)$/);
+    if (mLib) {
+      const item = store.get(Number(mLib[1]));
+      if (!item) throw notFound('记录不存在');
       // 本机源库单条读取需保真返回规则字段（可能含站点公开 API 的 token= 模板代码）
-      return item ? sendJson(res, 200, { code: 0, item }, { allowRuleTokens: true }) : sendJson(res, 404, { code: 404, message: '记录不存在' });
+      return sendOk(res, ctx, { item }, { allowRuleTokens: true });
     }
-    if (pathname.startsWith('/') && !pathname.includes('..')) return serveStatic(res, pathname.slice(1));
-    return sendJson(res, 404, { code: 404, message: 'Not found' });
+
+    if (pathname === '/api/backup') {
+      const backups = store.listBackups();
+      return sendOk(res, ctx, {
+        backups, backup_dir: store.backupDir, keep: store.opts.backupKeep, count: backups.length,
+      });
+    }
+
+    if (pathname === '/api/jobs') {
+      const type = url.searchParams.get('type') || null;
+      const statusRaw = url.searchParams.get('status');
+      const status = statusRaw ? statusRaw.split(',').map((s) => s.trim()).filter(Boolean) : null;
+      const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit')) || 50));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const out = jobs.listJobs({ type, status, limit, offset });
+      return sendOk(res, ctx, out);
+    }
+    const mJob = pathname.match(/^\/api\/jobs\/([^/]+)$/);
+    if (mJob) {
+      const job = jobs.getJob(decodeURIComponent(mJob[1]), { withItems: true });
+      if (!job) throw new ApiError(404, 'JOB_NOT_FOUND', '任务不存在');
+      return sendOk(res, ctx, { job });
+    }
+
+    if (pathname.startsWith('/api/')) throw notFound('接口不存在');
+    if (pathname.startsWith('/') && !pathname.includes('..')) return serveStatic(ctx, res, pathname.slice(1));
+    throw notFound();
   }
-  if (req.method !== 'POST') return sendJson(res, 405, { code: 405, message: 'Method not allowed' });
+
+  // ================= DELETE =================
+  if (req.method === 'DELETE') {
+    const mJobDel = pathname.match(/^\/api\/jobs\/([^/]+)$/);
+    if (mJobDel) {
+      const id = decodeURIComponent(mJobDel[1]);
+      const job = jobs.getJob(id);
+      if (!job) throw new ApiError(404, 'JOB_NOT_FOUND', '任务不存在');
+      if (!JOB_TERMINAL.has(job.status)) throw conflict('任务进行中，无法删除；请先取消', 'JOB_ACTIVE');
+      store.withTransaction(() => {
+        jobs.db.prepare('DELETE FROM jobs WHERE id=?').run(id);
+      });
+      return sendOk(res, ctx, { deleted: true, id });
+    }
+    throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
+  }
+
+  // ================= POST =================
+  if (req.method !== 'POST') throw new ApiError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
 
   let body;
-  try { body = await readJson(req); } catch (e) {
-    return sendJson(res, e.status || 400, { code: e.status || 400, message: e.message });
+  try { body = await readJson(req); }
+  catch (e) {
+    if (e instanceof ApiError) return sendFail(res, ctx, e.status, e.code, e.message, e.details);
+    throw e;
   }
 
-  try {
-    if (pathname === '/api/extract') {
-      const mode = String(body.mode || 'url');
-      let source;
-      let notes = [];
-      let extra = {};
-      if (mode === 'source') {
-        const parsed = typeof body.source === 'string' ? JSON.parse(body.source) : body.source;
-        if (!parsed) throw Object.assign(new Error('请粘贴单条书源 JSON'), { status: 400 });
-        if (Array.isArray(parsed)) {
-          if (parsed.length !== 1) throw Object.assign(new Error(`一次只支持单条书源，收到 ${parsed.length} 条，请拆分后逐条提交`), { status: 400 });
-          source = parsed[0];
-        } else source = parsed;
-        if (!source || typeof source !== 'object' || Array.isArray(source)) throw Object.assign(new Error('书源必须是 JSON 对象'), { status: 400 });
-      } else if (mode === 'url' || mode === 'html') {
-        const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
-        source = info.draft;
-        notes = info.notes;
-        extra = { charset: info.charset, title: info.title, sourceUrl: info.sourceUrl, jsonApi: info.jsonApi, formMethod: info.formMethod, template: info.template || 'generic' };
-      } else {
-        throw Object.assign(new Error('mode 仅支持 url / html / source'), { status: 400 });
+  // ---- 向导：提取 / 单条校验 / prompt / 证据 ----
+  if (pathname === '/api/extract') {
+    const mode = String(body.mode || 'url');
+    let source;
+    let notes = [];
+    let extra = {};
+    if (mode === 'source') {
+      let parsed = body.source;
+      if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch (_) { throw badRequest('书源不是合法 JSON', 'INVALID_JSON'); }
       }
-      return sendJson(res, 200, { code: 0, source, notes, s0: validateS0(source), ...extra });
+      if (!parsed) throw badRequest('请粘贴单条书源 JSON');
+      if (Array.isArray(parsed)) {
+        if (parsed.length !== 1) throw badRequest(`一次只支持单条书源，收到 ${parsed.length} 条，请拆分后逐条提交`);
+        source = parsed[0];
+      } else source = parsed;
+      if (!source || typeof source !== 'object' || Array.isArray(source)) throw badRequest('书源必须是 JSON 对象');
+    } else if (mode === 'url' || mode === 'html') {
+      const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
+      source = info.draft;
+      notes = info.notes;
+      extra = { charset: info.charset, title: info.title, sourceUrl: info.sourceUrl, jsonApi: info.jsonApi, formMethod: info.formMethod, template: info.template || 'generic' };
+    } else {
+      throw badRequest('mode 仅支持 url / html / source');
     }
+    return sendOk(res, ctx, { source, notes, s0: validateS0(source), ...extra });
+  }
 
-    if (pathname === '/api/validate') {
-      if (validating) return sendJson(res, 409, { code: 409, message: '已有单条校验任务进行中，请稍候' });
-      const source = body.source;
-      if (!source || typeof source !== 'object' || Array.isArray(source)) {
-        return sendJson(res, 400, { code: 400, message: 'source 必须是单条书源对象' });
-      }
-      validating = true;
-      try {
-        const s0 = validateS0(source);
-        const result = s0.length
-          ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
-              stage_matrix: {}, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [],
-              sandbox_events: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
-              evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-          : await checkSource(source, {
-              timeoutMs: Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000)),
-              scriptProbe: body.scriptProbe === true,
-            });
-        result.source_url = source.source_url || source.bookSourceUrl;
-        const notes = Array.isArray(body.extractNotes) ? body.extractNotes : [];
-        const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' ? 'rules_only' : 'full', goal: String(body.goal || '') });
-        const logMd = makeLogMd(source, result, notes);
-        assertNoPlaintextSecrets(logMd);
-        // 从源库点进编辑页时（带 libraryId）：把修改写回源库并记录本次校验结果（失败原因自动计入分组）
-        let library = null;
-        const libId = Number(body.libraryId);
-        if (Number.isInteger(libId) && libId > 0 && store.get(libId)) {
-          try { store.updateSource(libId, source); } catch (e) { /* 身份冲突等保存失败不阻断校验 */ }
-          const saved = store.recordValidation(libId, result, { logMd, promptMd: prompt, failGroup: failGroupLabel(result) });
-          library = saved ? briefItem(saved) : null;
-        }
-        return sendJson(res, 200, { code: 0, source, result, logMd, prompt, s0, library });
-      } finally { validating = false; }
+  if (pathname === '/api/validate') {
+    if (app.singleValidating || jobs.hasActiveJob(['validate', 'apply_merge'])) {
+      throw conflict('已有校验任务进行中，请稍候', 'BUSY');
     }
-
-    if (pathname === '/api/prompt') {
-      const { source, result, extractNotes = [], scope, goal } = body;
-      if (!source || !result) return sendJson(res, 400, { code: 400, message: '缺少 source 或 result' });
-      const prompt = buildPrompt({ source, result, extractNotes, scope: scope === 'rules_only' ? 'rules_only' : 'full', goal: String(goal || '') });
-      return sendJson(res, 200, { code: 0, prompt });
-    }
-
-    if (pathname === '/api/evidence') {
-      if (evidenceBusy) return sendJson(res, 409, { code: 409, message: '证据登记进行中，请稍候' });
-      if (!body.source || typeof body.source !== 'object') return sendJson(res, 400, { code: 400, message: '缺少单条书源 source' });
-      if (!['pass', 'fail'].includes(String(body.result || ''))) return sendJson(res, 400, { code: 400, message: 'result 仅支持 pass 或 fail' });
-      evidenceBusy = true;
-      const tmp = path.join(os.tmpdir(), `booksource-evidence-${process.pid}-${Date.now()}.json`);
-      try {
-        fs.writeFileSync(tmp, JSON.stringify({ ...body, source: body.source }), 'utf-8');
-        const out = await runEvidenceCli(['record', '--payload', tmp, '--store', EVIDENCE_STORE]);
-        if (out.code !== 0) return sendJson(res, 400, { code: 400, message: (out.stderr || out.stdout || '证据登记失败').trim() });
-        return sendJson(res, 200, { code: 0, data: JSON.parse(out.stdout) });
-      } finally {
-        evidenceBusy = false;
-        try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
-      }
-    }
-
-    if (pathname === '/api/evidence/status') {
-      const out = await runEvidenceCli(['status', '--store', EVIDENCE_STORE]);
-      return sendJson(res, out.code === 0 ? 200 : 400, { code: out.code === 0 ? 0 : 400, data: out.code === 0 ? JSON.parse(out.stdout) : null, message: out.stderr.trim() });
-    }
-
-    // ---- 抓取源库（默认只存不导出） ----
-    if (pathname === '/api/library/import') {
-      const mode = String(body.mode || 'url');
-      let source, notes = [], template = '', origin = 'web';
-      if (mode === 'source') {
-        const parsed = typeof body.source === 'string' ? JSON.parse(body.source) : body.source;
-        if (Array.isArray(parsed)) {
-          if (parsed.length !== 1) throw Object.assign(new Error(`一次只支持单条书源，收到 ${parsed.length} 条`), { status: 400 });
-          source = parsed[0];
-        } else source = parsed;
-        if (!source || typeof source !== 'object') throw Object.assign(new Error('书源必须是 JSON 对象'), { status: 400 });
-        origin = 'upload';
-      } else if (mode === 'url' || mode === 'html') {
-        const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
-        source = info.draft;
-        notes = info.notes || [];
-        template = info.template || 'generic';
-        origin = mode;
-      } else {
-        throw Object.assign(new Error('mode 仅支持 url / html / source'), { status: 400 });
-      }
-      const saved = store.upsert({ source, origin, notes, template });
-      return sendJson(res, 200, { code: 0, item: briefItem(saved), stats: store.stats() });
-    }
-
-    if (pathname === '/api/library/validate') {
-      if (validating) return sendJson(res, 409, { code: 409, message: '已有校验任务进行中，请稍候' });
-      const scope = String(body.scope || 'all');
-      const days = [3, 7, 30].includes(Number(body.days)) ? Number(body.days) : 3;
-      const rows = scope === 'due' ? store.selectDue(days)
-        : scope === 'selected' ? store.selectByIds(body.ids || [])
-          : store.list();
-      validating = true;
-      activeValidateAbort = new AbortController();
-      const signal = activeValidateAbort.signal;
-      const progress = {
-        running: true, scope, total: rows.length, completed: 0, successful: 0, failed: 0,
-        stopped: false, started_at: new Date().toISOString(), finished_at: null,
-        workers: Math.max(1, Math.min(8, Number(body.workers) || 4)),
-        active: [], last_item: null, recent: [],
-      };
-      validateProgress = progress;
-      const markDone = (row, ok, extra = {}) => {
-        progress.completed += 1;
-        if (ok) progress.successful += 1; else progress.failed += 1;
-        progress.active = progress.active.filter((x) => x !== row.name);
-        progress.last_item = { id: row.id, name: row.name, ok, error_label: extra.error_label || null, error: extra.error || null };
-        if (extra.brief) {
-          progress.recent.push(extra.brief);
-          if (progress.recent.length > 80) progress.recent.splice(0, progress.recent.length - 80);
-        }
-      };
-      try {
-        const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
-        const workers = progress.workers;
-        const scriptProbe = body.scriptProbe === true;
-        const results = await mapWithConcurrency(rows, workers, async (row) => {
-          if (signal.aborted) return null;
-          progress.active.push(row.name);
-          try {
-            const r = await validateLibraryRow(store, row, timeoutMs, signal, true, scriptProbe);
-            const ok = r.disposition === 'ENABLE' && r.verdict === 'valid';
-            markDone(row, ok, { error_label: ok ? null : (r.error_label || r.verdict || null), brief: r });
-            return r;
-          } catch (e) {
-            if (signal.aborted) return null;
-            const msg = String(e.message || e).slice(0, 160);
-            markDone(row, false, { error: msg });
-            return { id: row.id, name: row.name, error: msg };
+    const source = body.source;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw badRequest('source 必须是单条书源对象');
+    app.singleValidating = true;
+    try {
+      const s0 = validateS0(source);
+      const result = s0.length
+        ? {
+            verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true,
+            stage_matrix: {}, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [],
+            sandbox_events: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
+            evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0,
           }
-        }, signal);
-        return sendJson(res, 200, { code: 0, scope, total: rows.length, workers,
-          stopped: signal.aborted, completed: results.length,
-          successful: results.filter((r) => r.disposition === 'ENABLE' && r.verdict === 'valid').length,
-          results, stats: store.stats(days) });
-      } finally {
-        progress.running = false;
-        progress.stopped = signal.aborted;
-        progress.finished_at = new Date().toISOString();
-        progress.active = [];
-        validating = false; activeValidateAbort = null;
-      }
-    }
-
-    if (pathname === '/api/library/validate/stop') {
-      if (!validating || !activeValidateAbort) return sendJson(res, 200, { code: 0, stopped: false, message: '当前没有进行中的校验' });
-      if (validateProgress) validateProgress.stopped = true;
-      activeValidateAbort.abort();
-      return sendJson(res, 200, { code: 0, stopped: true, message: '已请求停止，正在中断在途请求并保留已完成结果' });
-    }
-
-    if (pathname === '/api/library/dedupe') {
-      const threshold = Math.max(0.5, Math.min(1, Number(body.threshold) || 0.86));
-      const includePreserved = body.include_preserved === true;
-      const result = detectDuplicates(store.list().map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
-      const groups = includePreserved ? result.groups : result.groups.filter((g) => !g.preserved_collision);
-      return sendJson(res, 200, { code: 0, threshold, include_preserved: includePreserved, groups,
-        summary: { total_groups: groups.length,
-          recommended_delete_count: groups.reduce((s, g) => s + g.recommended_delete_ids.length, 0),
-          preserved_collision_hidden: result.groups.length - groups.length } });
-    }
-
-    if (pathname === '/api/library/group') {
-      const id = Number(body.id);
-      if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
-      const item = store.updateGroup(id, body.group);
-      return sendJson(res, 200, { code: 0, item: briefItem(item), groups: store.groupStats() });
-    }
-
-    // 分组管理：新建 / 重命名 / 删除（可迁移到目标分组）/ 调整分组顺序
-    if (pathname === '/api/library/groups') {
-      const action = String(body.action || '');
-      let result;
-      if (action === 'create') result = store.createGroup(body.name);
-      else if (action === 'rename') result = store.renameGroup(body.from, body.to);
-      else if (action === 'delete') result = store.deleteGroup(body.name, body.move_to);
-      else if (action === 'reorder') result = store.reorderGroups(body.ordered_names || []);
-      else return sendJson(res, 400, { code: 400, message: 'action 仅支持 create / rename / delete / reorder' });
-      return sendJson(res, 200, { code: 0, ...result, groups: store.groupStats() });
-    }
-
-    // 批量给选中书源设置 / 追加 / 移除用户分组（自动标签原样保留）
-    if (pathname === '/api/library/group/batch') {
-      const rep = store.batchGroup({ ids: body.ids, action: body.action, group: body.group });
-      return sendJson(res, 200, { code: 0, ...rep, groups: store.groupStats() });
-    }
-
-    // 手工管理书源顺序：ordered_ids 为新顺序，仅重排这些 id 在全局序列中的相对位置
-    if (pathname === '/api/library/reorder') {
-      const rep = store.reorder(body.ordered_ids || []);
-      return sendJson(res, 200, { code: 0, ...rep, items: store.list().map(briefItem) });
-    }
-
-    // 编辑页「保存到源库」：按 id 写回修改后的完整书源
-    if (pathname === '/api/library/update') {
-      const id = Number(body.id);
-      if (!Number.isInteger(id)) return sendJson(res, 400, { code: 400, message: '缺少合法的 id' });
-      if (!body.source || typeof body.source !== 'object' || Array.isArray(body.source)) {
-        return sendJson(res, 400, { code: 400, message: 'source 必须是单条书源对象' });
-      }
-      const saved = store.updateSource(id, body.source);
-      return sendJson(res, 200, { code: 0, item: briefItem(saved), rules_changed: saved.rules_changed, stats: store.stats() });
-    }
-
-    // 源库中与当前输入 / 正在编辑书源相似的书源（并排对比）
-    if (pathname === '/api/library/similar') {
-      const threshold = Math.max(0.4, Math.min(1, Number(body.threshold) || 0.6));
-      const excludeId = Number(body.exclude_id) || 0;
-      let input = null;
-      if (body.source && typeof body.source === 'object' && !Array.isArray(body.source)) {
-        input = {
-          name: body.source.bookSourceName, url: body.source.bookSourceUrl,
-          type: body.source.bookSourceType, source: body.source,
-        };
-      } else if (body.url) {
-        input = { name: body.name || '', url: String(body.url), type: body.type };
-      }
-      if (!input || !input.url) return sendJson(res, 400, { code: 400, message: '缺少 source 或 url' });
-      const rows = store.list().filter((r) => r.id !== excludeId);
-      const matches = findSimilar(input, rows.map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
-      return sendJson(res, 200, {
-        code: 0, total: matches.length, threshold,
-        items: matches.map(({ item, reasons, score }) => ({
-          id: item.id, name: item.name, url: item.url, type: item.type, type_label: item.type_label,
-          group_name: item.group_name, successful: item.successful, last_validated_at: item.last_validated_at,
-          verdict: item.verdict, disposition: item.disposition, error_label: item.error_label,
-          origin: item.origin, template: item.template, reasons, score,
-          rules: ruleSummary(item.source),
-        })),
-      });
-    }
-
-    // 给 Agent 的「重复书源合并」prompt：groups = [{ ids: [..], reasons?: [..], source?: 草稿 }]
-    if (pathname === '/api/library/merge-prompt') {
-      const rawGroups = Array.isArray(body.groups) ? body.groups : [];
-      const groups = [];
-      for (const g of rawGroups) {
-        const isPlain = Array.isArray(g);
-        const ids = (isPlain ? g : (g && Array.isArray(g.ids) ? g.ids : [])).map(Number).filter(Number.isInteger);
-        const draft = !isPlain && g && g.source && typeof g.source === 'object' && !Array.isArray(g.source) ? g.source : null;
-        const rows = ids.map((id) => store.get(id)).filter(Boolean);
-        if (!rows.length && !draft) continue;
-        groups.push({ ids, reasons: !isPlain && Array.isArray(g.reasons) ? g.reasons : [], draft, rows });
-      }
-      if (!groups.length) return sendJson(res, 400, { code: 400, message: '缺少要合并的书源 ids 或 source' });
-      const prompt = buildMergePrompt(groups, { goal: String(body.goal || '') });
-      return sendJson(res, 200, {
-        code: 0, prompt, group_count: groups.length,
-        source_count: groups.reduce((s, g) => s + g.rows.length + (g.draft ? 1 : 0), 0),
-      });
-    }
-
-    // 合并工作流收口：用 Agent 返回的合并书源替换整组重复书源，并自动校验一次。
-    // groups = [{ ids: [旧书源 id...], source: 合并后的单条书源 }]；也接受单组简写 { ids, source }。
-    if (pathname === '/api/library/apply-merge') {
-      if (validating) return sendJson(res, 409, { code: 409, message: '已有校验任务进行中，请稍候' });
-      const rawGroups = Array.isArray(body.groups) ? body.groups
-        : (body.source ? [{ ids: body.ids, source: body.source }] : []);
-      if (!rawGroups.length) return sendJson(res, 400, { code: 400, message: '缺少 groups（每项含 ids 与合并后的 source）' });
-      // 先整体校验所有合并书源的契约，全部通过后才改动源库，避免「旧源删了、新源不可用」
-      const groups = [];
-      for (let i = 0; i < rawGroups.length; i++) {
-        const g = rawGroups[i] || {};
-        let source = g.source;
-        if (typeof source === 'string') { try { source = JSON.parse(source); } catch (_) { source = null; } }
-        if (Array.isArray(source)) source = source[0];
-        if (!source || typeof source !== 'object' || Array.isArray(source)) {
-          return sendJson(res, 400, { code: 400, message: `第 ${i + 1} 组的合并书源不是合法的 JSON 对象` });
-        }
-        const s0 = validateS0(source);
-        if (s0.length) {
-          return sendJson(res, 400, { code: 400, message: `第 ${i + 1} 组合并书源契约校验未通过：${s0.join('；')}，源库未改动`, s0 });
-        }
-        const ids = (Array.isArray(g.ids) ? g.ids : []).map(Number).filter(Number.isInteger);
-        groups.push({ ids, source });
-      }
-      const doValidate = body.validate !== false;
-      const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 15000));
-      validating = true;
-      activeValidateAbort = new AbortController();
-      const signal = activeValidateAbort.signal;
-      try {
-        const applied = [];
-        for (let i = 0; i < groups.length; i++) {
-          const g = groups[i];
-          const rep = store.replaceGroupWithMerged({ ids: g.ids, source: g.source, origin: 'merge' });
-          const row = store.get(rep.item.id);
-          let library = briefItem(row);
-          let validated = false;
-          if (doValidate && !signal.aborted) {
-            library = await validateLibraryRow(store, row, timeoutMs, signal, rep.baseline_protected);
-            validated = true;
-          }
-          const fresh = store.get(rep.item.id);
-          applied.push({
-            group_index: i,
-            replaced_ids: rep.replaced_ids,
-            deleted_ids: rep.deleted_ids,
-            kept_id: rep.kept_id,
-            baseline_protected: rep.baseline_protected,
-            validated,
-            item: library,
-            library: briefItem(fresh),
-            log_md: fresh.log_md || '',
-            prompt_md: fresh.prompt_md || '',
+        : await checkSource(source, {
+            timeoutMs: Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000)),
+            scriptProbe: body.scriptProbe === true,
           });
-        }
-        return sendJson(res, 200, { code: 0, applied, stats: store.stats() });
-      } finally { validating = false; activeValidateAbort = null; }
-    }
-
-    if (pathname === '/api/library/export') {
-      const scope = String(body.scope || 'selected');
-      const items = scope === 'successful' ? store.selectSuccessful() : store.selectByIds(body.ids || []);
-      const exported = store.exportJson(items);
-      return sendJson(res, 200, { code: 0, scope, count: exported.length, items: exported });
-    }
-
-    if (pathname === '/api/library/delete') {
-      const ids = (body.ids || []).map(Number).filter(Number.isInteger);
-      // 已确定成功的书源不得被删除（与校验/合并保护口径一致）
-      const protectedIds = ids.filter((id) => {
-        const row = store.get(id);
-        return row && row.last_validated_at_ms !== null && row.last_validated_at_ms !== undefined;
-      });
-      const deletable = ids.filter((id) => !protectedIds.includes(id));
-      const deleted = store.delete(deletable);
-      return sendJson(res, 200, { code: 0, deleted, protected_ids: protectedIds, stats: store.stats() });
-    }
-
-    return sendJson(res, 404, { code: 404, message: 'Not found' });
-  } catch (e) {
-    const status = e.status || (e instanceof SyntaxError ? 400 : 500);
-    if (status === 500) console.error('[web] internal error:', e.message);
-    return sendJson(res, status, { code: status, message: status === 500 ? '内部处理异常，未禁用任何书源' : e.message });
+      result.source_url = source.source_url || source.bookSourceUrl;
+      const notes = Array.isArray(body.extractNotes) ? body.extractNotes : [];
+      const prompt = buildPrompt({ source, result, extractNotes: notes, scope: body.scope === 'rules_only' ? 'rules_only' : 'full', goal: String(body.goal || '') });
+      const logMd = makeLogMd(source, result, notes);
+      assertNoPlaintextSecrets(logMd);
+      let library = null;
+      const libId = Number(body.libraryId);
+      if (Number.isInteger(libId) && libId > 0 && store.get(libId)) {
+        library = store.withTransaction(() => {
+          try { store.updateSource(libId, source); } catch (_) { /* 身份冲突等保存失败不阻断校验 */ }
+          const saved = store.recordValidation(libId, result, { logMd, promptMd: prompt, failGroup: failGroupLabel(result) });
+          return saved ? briefItem(saved) : null;
+        });
+      }
+      return sendOk(res, ctx, { source, result, logMd, prompt, s0, library });
+    } finally { app.singleValidating = false; }
   }
+
+  if (pathname === '/api/prompt') {
+    const { source, result, extractNotes = [], scope, goal } = body;
+    if (!source || !result) throw badRequest('缺少 source 或 result');
+    const prompt = buildPrompt({ source, result, extractNotes, scope: scope === 'rules_only' ? 'rules_only' : 'full', goal: String(goal || '') });
+    return sendOk(res, ctx, { prompt });
+  }
+
+  if (pathname === '/api/evidence') {
+    if (app.evidenceBusy) throw conflict('证据登记进行中，请稍候', 'BUSY');
+    if (!body.source || typeof body.source !== 'object') throw badRequest('缺少单条书源 source');
+    if (!['pass', 'fail'].includes(String(body.result || ''))) throw badRequest('result 仅支持 pass 或 fail');
+    app.evidenceBusy = true;
+    const tmp = path.join(os.tmpdir(), `booksource-evidence-${process.pid}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.json`);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ ...body, source: body.source }), 'utf-8');
+      const out = await runEvidenceCli(['record', '--payload', tmp, '--store', EVIDENCE_STORE]);
+      if (out.code !== 0) throw new ApiError(400, 'EVIDENCE_FAILED', (out.stderr || out.stdout || '证据登记失败').trim());
+      const parsed = JSON.parse(out.stdout);
+      return sendOk(res, ctx, parsed, { legacy: { data: parsed } });
+    } finally {
+      app.evidenceBusy = false;
+      try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
+    }
+  }
+
+  if (pathname === '/api/evidence/status') {
+    const out = await runEvidenceCli(['status', '--store', EVIDENCE_STORE]);
+    if (out.code !== 0) throw new ApiError(400, 'EVIDENCE_STATUS_FAILED', (out.stderr || out.stdout || '证据状态读取失败').trim());
+    const parsed = JSON.parse(out.stdout);
+    const message = out.stderr.trim();
+    return sendOk(res, ctx, parsed, { legacy: { data: parsed, ...(message ? { message } : {}) } });
+  }
+
+  // ---- 源库导入 / 批量校验 / 分组 / 编辑 / 合并 / 导出 / 删除 ----
+  if (pathname === '/api/library/import') {
+    const mode = String(body.mode || 'url');
+    let source, notes = [], template = '', origin = 'web';
+    if (mode === 'source') {
+      let parsed = body.source;
+      if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch (_) { throw badRequest('书源不是合法 JSON', 'INVALID_JSON'); }
+      }
+      if (Array.isArray(parsed)) {
+        if (parsed.length !== 1) throw badRequest(`一次只支持单条书源，收到 ${parsed.length} 条`);
+        source = parsed[0];
+      } else source = parsed;
+      if (!source || typeof source !== 'object') throw badRequest('书源必须是 JSON 对象');
+      origin = 'upload';
+    } else if (mode === 'url' || mode === 'html') {
+      const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
+      source = info.draft;
+      notes = info.notes || [];
+      template = info.template || 'generic';
+      origin = mode;
+    } else {
+      throw badRequest('mode 仅支持 url / html / source');
+    }
+    const saved = store.upsert({ source, origin, notes, template });
+    return sendOk(res, ctx, { item: briefItem(saved), stats: store.stats() });
+  }
+
+  if (pathname === '/api/library/validate') {
+    ensureJobsAvailable(app);
+    jobConflictIfActive(jobs, app);
+    const spec = buildValidateJobSpec(store, body);
+    const { job, items } = await createAndRunLegacyJob(app, spec);
+    const payload = legacyValidatePayload(job, items, store, spec.days);
+    return sendOk(res, ctx, payload, { meta: { job_id: job.id, job_status: job.status } });
+  }
+
+  if (pathname === '/api/library/validate/stop') {
+    const active = jobs.getActiveJob(['validate', 'apply_merge']);
+    if (!active) return sendOk(res, ctx, { stopped: false, message: '当前没有进行中的校验' });
+    const r = jobs.cancelJob(active.id);
+    if (!r || !r.changed) return sendOk(res, ctx, { stopped: false, message: '当前没有进行中的校验' });
+    return sendOk(res, ctx, {
+      stopped: true, job_id: active.id,
+      message: '已请求停止，正在中断在途请求并保留已完成结果',
+    });
+  }
+
+  if (pathname === '/api/library/dedupe') {
+    const threshold = Math.max(0.5, Math.min(1, Number(body.threshold) || 0.86));
+    const includePreserved = body.include_preserved === true;
+    const result = detectDuplicates(store.list().map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
+    const groups = includePreserved ? result.groups : result.groups.filter((g) => !g.preserved_collision);
+    return sendOk(res, ctx, {
+      threshold, include_preserved: includePreserved, groups,
+      summary: {
+        total_groups: groups.length,
+        recommended_delete_count: groups.reduce((s, g) => s + g.recommended_delete_ids.length, 0),
+        preserved_collision_hidden: result.groups.length - groups.length,
+      },
+    });
+  }
+
+  if (pathname === '/api/library/group') {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) throw badRequest('缺少合法的 id');
+    const item = store.updateGroup(id, body.group);
+    return sendOk(res, ctx, { item: briefItem(item), groups: store.groupStats() });
+  }
+
+  if (pathname === '/api/library/groups') {
+    const action = String(body.action || '');
+    let result;
+    if (action === 'create') result = store.createGroup(body.name);
+    else if (action === 'rename') result = store.renameGroup(body.from, body.to);
+    else if (action === 'delete') result = store.deleteGroup(body.name, body.move_to);
+    else if (action === 'reorder') result = store.reorderGroups(body.ordered_names || []);
+    else throw badRequest('action 仅支持 create / rename / delete / reorder');
+    return sendOk(res, ctx, { ...result, groups: store.groupStats() });
+  }
+
+  if (pathname === '/api/library/group/batch') {
+    if (body.ids !== undefined && !Array.isArray(body.ids)) throw badRequest('ids 必须是数组');
+    const rep = store.batchGroup({ ids: body.ids, action: body.action, group: body.group });
+    return sendOk(res, ctx, { ...rep, groups: store.groupStats() });
+  }
+
+  if (pathname === '/api/library/reorder') {
+    if (body.ordered_ids !== undefined && !Array.isArray(body.ordered_ids)) throw badRequest('ordered_ids 必须是数组');
+    const rep = store.reorder(body.ordered_ids || []);
+    return sendOk(res, ctx, { ...rep, items: store.list().map(briefItem) });
+  }
+
+  if (pathname === '/api/library/update') {
+    const id = Number(body.id);
+    if (!Number.isInteger(id)) throw badRequest('缺少合法的 id');
+    if (!body.source || typeof body.source !== 'object' || Array.isArray(body.source)) {
+      throw badRequest('source 必须是单条书源对象');
+    }
+    const saved = store.updateSource(id, body.source);
+    return sendOk(res, ctx, { item: briefItem(saved), rules_changed: saved.rules_changed, stats: store.stats() });
+  }
+
+  if (pathname === '/api/library/similar') {
+    const threshold = Math.max(0.4, Math.min(1, Number(body.threshold) || 0.6));
+    const excludeId = Number(body.exclude_id) || 0;
+    let input = null;
+    if (body.source && typeof body.source === 'object' && !Array.isArray(body.source)) {
+      input = { name: body.source.bookSourceName, url: body.source.bookSourceUrl, type: body.source.bookSourceType, source: body.source };
+    } else if (body.url) {
+      input = { name: body.name || '', url: String(body.url), type: body.type };
+    }
+    if (!input || !input.url) throw badRequest('缺少 source 或 url');
+    const rows = store.list().filter((r) => r.id !== excludeId);
+    const matches = findSimilar(input, rows.map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
+    return sendOk(res, ctx, {
+      total: matches.length, threshold,
+      items: matches.map(({ item, reasons, score }) => ({
+        id: item.id, name: item.name, url: item.url, type: item.type, type_label: item.type_label,
+        group_name: item.group_name, successful: item.successful, last_validated_at: item.last_validated_at,
+        verdict: item.verdict, disposition: item.disposition, error_label: item.error_label,
+        origin: item.origin, template: item.template, reasons, score, rules: ruleSummary(item.source),
+      })),
+    });
+  }
+
+  if (pathname === '/api/library/merge-prompt') {
+    const rawGroups = Array.isArray(body.groups) ? body.groups : [];
+    const groups = [];
+    for (const g of rawGroups) {
+      const isPlain = Array.isArray(g);
+      const ids = (isPlain ? g : (g && Array.isArray(g.ids) ? g.ids : [])).map(Number).filter(Number.isInteger);
+      const draft = !isPlain && g && g.source && typeof g.source === 'object' && !Array.isArray(g.source) ? g.source : null;
+      const rows = ids.map((id) => store.get(id)).filter(Boolean);
+      if (!rows.length && !draft) continue;
+      groups.push({ ids, reasons: !isPlain && Array.isArray(g.reasons) ? g.reasons : [], draft, rows });
+    }
+    if (!groups.length) throw badRequest('缺少要合并的书源 ids 或 source');
+    const prompt = buildMergePrompt(groups, { goal: String(body.goal || '') });
+    return sendOk(res, ctx, {
+      prompt, group_count: groups.length,
+      source_count: groups.reduce((s, g) => s + g.rows.length + (g.draft ? 1 : 0), 0),
+    });
+  }
+
+  if (pathname === '/api/library/apply-merge') {
+    ensureJobsAvailable(app);
+    jobConflictIfActive(jobs, app);
+    const spec = buildMergeJobSpec(store, body);
+    const { job, items } = await createAndRunLegacyJob(app, spec);
+    const applied = items.filter((it) => it.status === 'done' && it.result).map((it) => it.result);
+    return sendOk(res, ctx, {
+      applied, stats: store.stats(),
+      ...(job.status === 'failed' ? { error: job.error } : {}),
+    }, { meta: { job_id: job.id, job_status: job.status } });
+  }
+
+  if (pathname === '/api/library/export') {
+    const scope = String(body.scope || 'selected');
+    const items = scope === 'successful' ? store.selectSuccessful() : store.selectByIds(body.ids || []);
+    const exported = store.exportJson(items);
+    return sendOk(res, ctx, { scope, count: exported.length, items: exported });
+  }
+
+  if (pathname === '/api/library/delete') {
+    if (body.ids !== undefined && !Array.isArray(body.ids)) throw badRequest('ids 必须是数组');
+    const ids = (body.ids || []).map(Number).filter(Number.isInteger);
+    const protectedIds = ids.filter((id) => {
+      const row = store.get(id);
+      return row && row.last_validated_at_ms !== null && row.last_validated_at_ms !== undefined;
+    });
+    const deletable = ids.filter((id) => !protectedIds.includes(id));
+    const deleted = store.delete(deletable);
+    return sendOk(res, ctx, { deleted, protected_ids: protectedIds, stats: store.stats() });
+  }
+
+  // ---- Job Manager API ----
+  if (pathname === '/api/jobs') {
+    // 幂等优先：网络重试可能发生在原任务仍在运行时，必须先查幂等键并直接返回原任务，
+    // 不能先被活动任务冲突检查拦截成 409。createJob 内部仍会用唯一幂等索引原子兜底并发竞争。
+    const idemKey = body.idempotencyKey ? String(body.idempotencyKey) : null;
+    if (idemKey) {
+      const existing = jobs.getJobByIdempotencyKey(idemKey);
+      if (existing) {
+        const reqType = String(body.type || '').trim();
+        if (reqType && reqType !== existing.type) {
+          throw conflict('幂等键已被其他类型任务使用', 'IDEMPOTENCY_CONFLICT');
+        }
+        const full = jobs.getJob(existing.id, { withItems: true });
+        return sendOk(res, ctx, { job: full, deduped: true }, { status: 200 });
+      }
+    }
+    ensureJobsAvailable(app);
+    const type = String(body.type || '').trim();
+    if (!type) throw badRequest('缺少任务类型 type');
+    if (!jobs.handlers.has(type)) throw badRequest('未注册的任务类型：' + type, 'VALIDATION_ERROR');
+    let spec;
+    if (type === 'validate') {
+      jobConflictIfActive(jobs, app);
+      const s = buildValidateJobSpec(store, body);
+      spec = { type, payload: s.payload, items: s.items, workers: s.workers, maxAttempts: s.maxAttempts || 1, idempotencyKey: s.idempotencyKey };
+    } else if (type === 'apply_merge') {
+      jobConflictIfActive(jobs, app);
+      const s = buildMergeJobSpec(store, body);
+      spec = { type, payload: s.payload, items: s.items, workers: s.workers, maxAttempts: s.maxAttempts || 1, idempotencyKey: s.idempotencyKey };
+    } else {
+      if (body.items !== undefined && !Array.isArray(body.items)) throw badRequest('items 必须是数组');
+      spec = {
+        type, payload: body.payload && typeof body.payload === 'object' && !Array.isArray(body.payload) ? body.payload : {},
+        items: body.items || [], workers: body.workers, maxAttempts: body.maxAttempts, idempotencyKey: body.idempotencyKey || null,
+      };
+    }
+    const job = jobs.createJob(spec);
+    if (!job.deduped) jobs.enqueue(job.id);
+    const full = jobs.getJob(job.id, { withItems: true });
+    return sendOk(res, ctx, { job: full, deduped: Boolean(job.deduped) }, {
+      status: job.deduped ? 200 : 202,
+      headers: job.deduped ? {} : { Location: `/api/jobs/${encodeURIComponent(job.id)}` },
+    });
+  }
+
+  if (pathname === '/api/jobs/cleanup') {
+    const r = jobs.cleanupJobs({
+      before: body.before || null, olderThanDays: body.olderThanDays ?? 7,
+      statuses: body.statuses, keepLatest: body.keepLatest || 0,
+    });
+    return sendOk(res, ctx, r);
+  }
+
+  const mJobCancel = pathname.match(/^\/api\/jobs\/([^/]+)\/cancel$/);
+  if (mJobCancel) {
+    const id = decodeURIComponent(mJobCancel[1]);
+    const job = jobs.getJob(id);
+    if (!job) throw new ApiError(404, 'JOB_NOT_FOUND', '任务不存在');
+    const r = jobs.cancelJob(id);
+    return sendOk(res, ctx, {
+      job: jobs.getJob(id, { withItems: true }),
+      changed: Boolean(r && r.changed),
+      stopping: Boolean(r && r.stopping),
+    });
+  }
+
+  const mJobRetry = pathname.match(/^\/api\/jobs\/([^/]+)\/retry$/);
+  if (mJobRetry) {
+    const id = decodeURIComponent(mJobRetry[1]);
+    const job0 = jobs.getJob(id);
+    if (!job0) throw new ApiError(404, 'JOB_NOT_FOUND', '任务不存在');
+    ensureJobsAvailable(app);
+    if (jobs.hasActiveJob([job0.type]) && !['failed', 'cancelled'].includes(job0.status)) {
+      throw conflict('任务进行中，无法重试', 'JOB_ACTIVE');
+    }
+    if (job0.type === 'validate' || job0.type === 'apply_merge') jobConflictIfActive(jobs, app);
+    const retried = jobs.retryJob(id);
+    return sendOk(res, ctx, { job: jobs.getJob(retried.id, { withItems: true }) });
+  }
+
+  // ---- Backup API ----
+  if (pathname === '/api/backup') {
+    const meta = store.createBackup({
+      reason: body.reason || 'manual', triggerOp: body.triggerOp || 'api-manual',
+      keep: body.keep, maxAgeDays: body.maxAgeDays ?? 0, prune: body.prune !== false,
+    });
+    return sendOk(res, ctx, { backup: meta });
+  }
+
+  if (pathname === '/api/backup/periodic') {
+    const r = store.createPeriodicBackup({
+      intervalHours: body.intervalHours ?? 24, reason: body.reason || 'periodic',
+      triggerOp: body.triggerOp || 'periodic-api', keep: body.keep ?? null, maxAgeDays: body.maxAgeDays ?? 0,
+    });
+    return sendOk(res, ctx, r);
+  }
+
+  if (pathname === '/api/backup/verify') {
+    const target = body.filename || body.file;
+    if (!target) throw badRequest('缺少 filename');
+    const r = store.verifyBackup(target);
+    return sendOk(res, ctx, r);
+  }
+
+  if (pathname === '/api/backup/prune') {
+    const r = store.pruneBackups({
+      keep: body.keep ?? store.opts.backupKeep, maxAgeDays: body.maxAgeDays ?? 0,
+      protectedFiles: body.protectedFiles || [],
+    });
+    return sendOk(res, ctx, { ...r, backups: store.listBackups() });
+  }
+
+  if (pathname === '/api/backup/restore') {
+    if (jobs.hasActiveJob() || app.singleValidating) throw conflict('存在进行中的任务，无法恢复数据库；请先取消/等待任务', 'JOB_ACTIVE');
+    if (!body.filename && !body.file) throw badRequest('缺少 filename');
+    const r = store.restoreFromBackup(body.filename || body.file, { confirm: body.confirm === true });
+    return sendOk(res, ctx, r, { meta: { schema_version: r.schema_version } });
+  }
+
+  throw notFound('接口不存在');
 }
 
-function createServer(store = new LibraryStore()) {
-  return http.createServer((req, res) => {
-    handle(req, res, store).catch((e) => sendJson(res, 500, { code: 500, message: e.message }));
+function createServer(store = new LibraryStore(), opts = {}) {
+  const app = createApp(store, opts);
+  const server = http.createServer((req, res) => {
+    const requestId = requestIdOf(req);
+    const startedAt = Date.now();
+    const ctx = { requestId, method: req.method, path: req.url ? req.url.split('?')[0] : '/', startedAt };
+    res.setHeader('X-Request-Id', requestId);
+    const finishLog = (errMsg) => {
+      if (res.writableEnded && !finishLog.logged) {
+        finishLog.logged = true;
+        const line = `[web] ${ctx.method} ${ctx.path} ${res.statusCode} ${Date.now() - startedAt}ms request_id=${requestId}${errMsg ? ' error=' + errMsg : ''}`;
+        try { if (app.logger) app.logger(line); } catch (_) {}
+      }
+    };
+    const origEnd = res.end.bind(res);
+    res.end = function patchedEnd(...args) {
+      const out = origEnd(...args);
+      finishLog(null);
+      return out;
+    };
+    (async () => {
+      try {
+        await dispatch(req, res, app, ctx);
+      } catch (e) {
+        const norm = normalizeError(e);
+        if (norm.status >= 500) {
+          try { app.logger(`[web] internal error request_id=${requestId}: ${e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e}`); } catch (_) {}
+        }
+        if (!res.headersSent) sendFail(res, ctx, norm.status, norm.code, norm.message, norm.details);
+        else { try { res.end(); } catch (_) {} }
+      }
+    })();
   });
+  server.app = app;
+  return server;
 }
 
 if (require.main === module) {
@@ -603,7 +1168,13 @@ if (require.main === module) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`单条书源傻瓜工具已启动：http://127.0.0.1:${port}`);
     console.log('提示：仅监听本机 127.0.0.1；请勿输入个人 Cookie / 登录态 / GitHub PAT');
+    if (server.app.degraded) {
+      console.error(`[web] 警告：服务以降级状态启动（${server.app.degradedReasons.join(',')}）：${server.app.recoveryError || '未知错误'}；新任务提交将被拒绝（503 SERVICE_DEGRADED）`);
+    } else {
+      const recovered = server.app.jobs.hasActiveJob() ? '检测到未完成任务，已自动恢复排队' : null;
+      if (recovered) console.log(recovered);
+    }
   });
 }
 
-module.exports = { createServer, makeLogMd, failGroupLabel, briefItem };
+module.exports = { createServer, createApp, ApiError, makeLogMd, failGroupLabel, briefItem };
