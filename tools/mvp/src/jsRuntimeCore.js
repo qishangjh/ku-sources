@@ -333,7 +333,8 @@ function runJsCore(rawCode, ctx = {}) {
         return { ok: false, value: '', events, errorKind: 'JAVA_API_UNSUPPORTED' };
       }
       events.push({ kind: 'sandbox_error', reason: String(e.message || e).slice(0, 200) });
-      return { ok: false, value: '', events, errorKind: 'JS_SANDBOX_ERROR' };
+      const isTimeout = Boolean(e && (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' || /timed out|执行超时/i.test(String(e.message || ''))));
+      return { ok: false, value: '', events, errorKind: isTimeout ? 'JS_SANDBOX_TIMEOUT' : 'JS_SANDBOX_ERROR' };
     }
   }
 
@@ -597,10 +598,12 @@ function runJsCore(rawCode, ctx = {}) {
     events.push({ kind: 'script_probe', requests: requestCount, elapsedMs: Date.now() - started, output: redactText(value).slice(0, 120) });
     return { ok: true, value: value === undefined || value === null ? '' : String(value), events, errorKind: null, sharedVars: { ...store } };
   } catch (e) {
+    // vm 超时（POSIX 下还可能被 ulimit/CPU 限额提前终止）统一归为 JS_SANDBOX_TIMEOUT，跨平台语义一致
+    const isTimeout = Boolean(e && (e.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' || /timed out|执行超时/i.test(String(e.message || ''))));
     const api = classifyJavaApiError(e);
     if (api) events.push({ kind: 'java_api_unsupported', api, stage: 'java', reason: `未实现的 Java API ${api}（运行时未支持，需客户端实测）` });
     else events.push({ kind: 'sandbox_error', reason: String(e.message || e).slice(0, 200) });
-    return { ok: false, value: '', events, errorKind: e.probeErrorKind || (api ? 'JAVA_API_UNSUPPORTED' : 'JS_SANDBOX_ERROR'), sharedVars: { ...store } };
+    return { ok: false, value: '', events, errorKind: e.probeErrorKind || (api ? 'JAVA_API_UNSUPPORTED' : (isTimeout ? 'JS_SANDBOX_TIMEOUT' : 'JS_SANDBOX_ERROR')), sharedVars: { ...store } };
   }
 }
 
@@ -620,10 +623,14 @@ function makeSyncHttp(workerPath = path.join(__dirname, 'scriptHttpWorker.js')) 
         timeout: Math.min(15000, (Number(opts.timeoutMs) || 6000) + 2500),
         maxBuffer: 4 * 1024 * 1024,
         // 权限模型父进程启动的子进程需显式声明 --permission，否则 NODE_OPTIONS 继承会报 ERR_MISSING_OPTION
-        env: {
-          PATH: '/usr/bin:/bin',
-          NODE_OPTIONS: `--permission --allow-fs-read=${path.dirname(process.execPath)} --allow-fs-read=${path.resolve(__dirname, '..')}`,
-        },
+        env: (() => {
+          const nodeOptions = `--permission --allow-fs-read=${path.dirname(process.execPath)} --allow-fs-read=${path.resolve(__dirname, '..')}`;
+          if (process.platform !== 'win32') return { PATH: '/usr/bin:/bin', NODE_OPTIONS: nodeOptions };
+          // Windows 子进程需要 SystemRoot 等系统变量才能加载运行库；仍不继承凭据等其它宿主变量
+          const env = { PATH: process.env.PATH || '', SystemRoot: process.env.SystemRoot || 'C:\\Windows', NODE_OPTIONS: nodeOptions };
+          for (const k of ['SystemDrive', 'TEMP', 'TMP', 'ComSpec', 'PATHEXT']) if (process.env[k]) env[k] = process.env[k];
+          return env;
+        })(),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       return JSON.parse(String(out || '{}'));

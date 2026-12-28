@@ -5,6 +5,6 @@
   "description": "单条书源傻瓜制作-校验-修改 3 步向导 Web 界面",
   "scripts": {
     "start": "node server.js",
-    "test": "KU_ALLOW_PRIVATE=1 node --test test/*.test.js"
+    "test": "node --require ../test-env.cjs --test test/*.test.js"
   }
 }

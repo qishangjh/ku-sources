@@ -122,6 +122,8 @@ npm test          # 全部离线回归（MVP 53 + DB 32 + Web 15 = 100）
 
 种子库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
 
+> Windows 说明：`npm test` / 沙箱已跨平台适配——测试环境变量经 `tools/test-env.cjs` 以 `node --require` 注入（不再依赖 POSIX 前缀语法）；独立沙箱子进程在 win32 直接启动 node（无 `/bin/sh` 与 `ulimit`，资源上限由 `--max-old-space-size` 与墙钟超时约束），隔离元数据如实标记 `degraded=true, reasons=['windows_no_setuid']`，仅 POSIX 专属的 nobody 降权用例在 Windows 跳过。
+
 ### 方式一：网页界面（推荐）
 
 ```bash
