@@ -125,6 +125,13 @@ class JobManager {
     return job;
   }
 
+  /** 按幂等键查询已创建任务（用于网络重试时在活动任务冲突检查之前直接返回原任务）。 */
+  getJobByIdempotencyKey(idempotencyKey) {
+    if (idempotencyKey === undefined || idempotencyKey === null || idempotencyKey === '') return null;
+    const row = this.db.prepare('SELECT * FROM jobs WHERE idempotency_key=?').get(String(idempotencyKey));
+    return this._jobRowToObj(row);
+  }
+
   getJobItems(jobId, { statuses = null } = {}) {
     let rows;
     if (Array.isArray(statuses) && statuses.length) {

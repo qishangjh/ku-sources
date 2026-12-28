@@ -29,8 +29,8 @@
 | 17. 发现页 `@js:` 沙箱求值（P0 补强） | `jsSandbox.js` 补齐只读 `java.getElement(...).attr()` 等绑定，`check.js` 对发现页 `@js:` 字段在沙箱内求值；晋江模板 `enabledExplore=true` | ✅ | 晋江五列全通过、`valid / ENABLE`；沙箱事件 0 |
 | 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（154）与 `sources/not-passed.json`（644）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
 | 19. 工具专用本地源库 | `tools/db/`（Node 内置 SQLite，默认只存不导出）：抓取入库、多选导出、校验全部、校验三天内未校验成功、导出已校验成功；成功自动记录当前时间点、规则变更失效 | ✅ | Web/CLI 晋江实测与离线 QA 通过 |
-| 20. 安全 P0 加固（SSRF / 响应体流控 / JS 沙箱） | 统一 `urlGuard`（协议白名单、IPv4/IPv6 私网与元数据拒绝、DNS 预解析锁定防 Rebinding、逐跳重定向校验、跨源剥离凭据）、`fetch` 2MB 流式上限（压缩前后/不信任 Content-Length）、独立低权限 JS 沙箱进程（nobody 降权、最小 env、权限模型 + `--disallow-code-generation-from-strings` 阻断宿主构造器逃逸）；经 PR #1 合并入 `main` | ✅ | 安全回归 19 项；全量 80→99 项通过；报告见 `docs/security/P0-SECURITY-AUDIT.md` |
-| 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ `backend-upgrade` 分支待合并 | 新增 DB 15 项 + Web 4 项；全量 99/99（MVP 53 + DB 32 + Web 14）；见 `docs/backend/BACKEND-UPGRADE.md` |
+| 20. 安全 P0 加固（SSRF / 响应体流控 / JS 沙箱） | 统一 `urlGuard`（协议白名单、IPv4/IPv6 私网与元数据拒绝、DNS 预解析锁定防 Rebinding、逐跳重定向校验、跨源剥离凭据）、`fetch` 2MB 流式上限（压缩前后/不信任 Content-Length）、独立低权限 JS 沙箱进程（nobody 降权、最小 env、权限模型 + `--disallow-code-generation-from-strings` 阻断宿主构造器逃逸）；经 PR #1 合并入 `main` | ✅ | 安全回归 19 项；全量 80→100 项通过；报告见 `docs/security/P0-SECURITY-AUDIT.md` |
+| 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ `backend-upgrade` 分支待合并 | 新增 DB 15 项 + Web 5 项；全量 100/100（MVP 53 + DB 32 + Web 15）；见 `docs/backend/BACKEND-UPGRADE.md` |
 
 ## 三、书源资产清单
 
@@ -62,7 +62,7 @@
 | 晋江单源 MVP | 3.2 秒（19:29:08Z） | 搜索/详情/目录/正文通过，发现 `@js:` 待客户端实测，正文 2753 字 |
 | 晋江从网页抓取全流程复测 | 3.6 秒（20:54 GMT+8） | `--url https://m.jjwxc.net/free` → 命中站点模板 → `enabledExplore=true`，发现页 `@js:` 在沙箱内求值并命中「桥头楼上」，搜索/发现/详情/目录/正文五列全通、正文 2753 字、`valid / ENABLE`、沙箱事件 0 |
 
-离线回归：历史 Python `unittest discover` 21/21、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **99/99**（`tools/mvp` 53 + `tools/db` 32 + `tools/web` 14），其中安全回归 19 项、后端升级新增 DB 15 项（迁移/备份 5 + 事务并发 4 + 任务 6）与 Web API 4 项；根 `npm test` 可一键离线复跑。
+离线回归：历史 Python `unittest discover` 21/21、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **100/100**（`tools/mvp` 53 + `tools/db` 32 + `tools/web` 15），其中安全回归 19 项、后端升级新增 DB 15 项（迁移/备份 5 + 事务并发 4 + 任务 6）与 Web API 5 项（含运行中幂等重放与恢复失败降级）；根 `npm test` 可一键离线复跑。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 

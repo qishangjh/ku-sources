@@ -105,8 +105,8 @@ flowchart TD
 - **事务与并发**：`withTransaction` 使用 `BEGIN IMMEDIATE` + 嵌套 SAVEPOINT + 失败回滚 + `SQLITE_BUSY` 退避重试；合并替换（读旧行→删旧行→更新/插入→基线保护→一致性校验）、批量打标签、客户端结果合并、历史批量导入、删除/分组等写操作全部显式事务化；合并中途失败完整回滚，多连接并发合并同一重复组按 `identity_key` 幂等收敛，不产生重复/丢失/部分提交。
 - **备份与恢复**：备份使用 SQLite 原生 `VACUUM INTO` 一致快照（先临时文件 + `integrity_check` 再原子重命名），支持手动、周期（`intervalHours` 到期才创建）、保留策略（数量/天数，至少保留最新 1 个）、完整性校验；删除/合并/批量标签等重要写操作前默认自动备份；恢复必须 `confirm:true`（二次确认），恢复前自动创建安全备份，损坏备份拒绝恢复，恢复过程失败自动切回原库，成功后才启用新库并自动迁移旧备份。
 - **持久化 Job Manager**：`jobs` / `job_items` 落盘任务 ID、状态（queued/running/succeeded/failed/cancelled）、时间戳、total/completed/success/failed、当前项、错误、结果、进度与每项结果；支持取消（打断在途请求并保留已完成项）、失败/取消任务重试（已完成项不重跑）、并发上限、幂等键、历史清理；服务重启自动恢复未完成任务，网络校验在事务外执行、写库与标记项完成同事务原子提交；`apply_merge` 的「合并 + merged 中间态」原子提交，重启只补校验不重复合并。
-- **统一 API 契约**：成功 `{success:true,data,meta:{request_id,api_version,timestamp,duration_ms}}`，失败 `{success:false,error:{code,message,details},meta}`；保留旧版 `code:0` 与顶层业务字段、`/api/v1` 前缀别名；2MB 请求体上限（413）、统一参数校验/异常处理、`X-Request-Id` 与请求日志；`GET /api/meta` 暴露 schema/运行库/种子库/备份目录；`GET /api/library?page=&pageSize=` 支持可选分页（不传仍返回全部）。
-- **新接口**：`POST /api/jobs`（创建 validate / apply_merge 异步任务，202；支持幂等键）、`GET /api/jobs`、`GET/DELETE /api/jobs/:id`、`POST /api/jobs/:id/cancel|retry`、`POST /api/jobs/cleanup`；`GET/POST /api/backup`、`POST /api/backup/periodic|verify|prune|restore`。详细设计、Schema 变更、迁移方案、事务/任务架构与残余风险见 [`docs/backend/BACKEND-UPGRADE.md`](docs/backend/BACKEND-UPGRADE.md)。
+- **统一 API 契约**：成功 `{success:true,data,meta:{request_id,api_version,timestamp,duration_ms}}`，失败 `{success:false,error:{code,message,details},meta}`；保留旧版 `code:0` 与顶层业务字段、`/api/v1` 前缀别名；2MB 请求体上限（413）、统一参数校验/异常处理、`X-Request-Id` 与请求日志；`GET /api/meta` 暴露 schema/运行库/种子库/备份目录与降级状态（任务恢复失败时 `degraded=true`，默认错误日志并拒绝新任务 `503 SERVICE_DEGRADED`）；`GET /api/library?page=&pageSize=` 支持可选分页（不传仍返回全部）。
+- **新接口**：`POST /api/jobs`（创建 validate / apply_merge 异步任务，202；幂等键优先于活动任务冲突检查，运行中重放返回原任务 200）、`GET /api/jobs`、`GET/DELETE /api/jobs/:id`、`POST /api/jobs/:id/cancel|retry`、`POST /api/jobs/cleanup`；`GET/POST /api/backup`、`POST /api/backup/periodic|verify|prune|restore`。详细设计、Schema 变更、迁移方案、事务/任务架构与残余风险见 [`docs/backend/BACKEND-UPGRADE.md`](docs/backend/BACKEND-UPGRADE.md)。
 
 ## 快速开始
 
@@ -117,7 +117,7 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 53 + DB 32 + Web 14 = 99）
+npm test          # 全部离线回归（MVP 53 + DB 32 + Web 15 = 100）
 ```
 
 种子库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
@@ -217,7 +217,7 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（99 项）
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（100 项）
 ```
 
 ## 目录结构（工具主线）

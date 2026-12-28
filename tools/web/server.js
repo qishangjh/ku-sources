@@ -470,17 +470,43 @@ function registerJobHandlers(jobs, store) {
 }
 
 function createApp(store, opts = {}) {
-  const jobs = new JobManager(store, { maxConcurrent: opts.maxConcurrent ?? 2, logger: opts.logger || null });
+  const hasCustomLogger = typeof opts.logger === 'function';
+  const logger = hasCustomLogger ? opts.logger : ((line) => console.log(line));
+  const jobs = new JobManager(store, { maxConcurrent: opts.maxConcurrent ?? 2, logger });
   registerJobHandlers(jobs, store);
-  if (opts.recover !== false) {
-    try { jobs.recover(); } catch (e) { if (opts.logger) opts.logger('[jobs] recover failed: ' + e.message); }
-  }
-  return {
+  const app = {
     store, jobs,
     singleValidating: false,
     evidenceBusy: false,
-    logger: opts.logger || ((line) => console.log(line)),
+    logger,
+    degraded: false,
+    degradedReasons: [],
+    recoveryError: null,
+    recoveredJobs: [],
   };
+  if (opts.recover !== false) {
+    try {
+      app.recoveredJobs = jobs.recover();
+    } catch (e) {
+      app.degraded = true;
+      app.degradedReasons.push('JOB_RECOVERY_FAILED');
+      app.recoveryError = e && e.message ? e.message : String(e);
+      const line = '[jobs] 启动恢复失败，服务进入降级状态（JOB_RECOVERY_FAILED）：' + app.recoveryError;
+      if (hasCustomLogger) {
+        try { logger(line); } catch (_) {}
+      } else {
+        // 未传 logger 时也不能静默：默认以错误级别输出，明确提示服务已降级
+        try { console.error(line); } catch (_) {}
+      }
+    }
+  }
+  return app;
+}
+
+function ensureJobsAvailable(app) {
+  if (app && app.degraded) {
+    throw new ApiError(503, 'SERVICE_DEGRADED', '任务恢复失败，服务处于降级状态，暂不接受新任务；请检查错误日志并重启服务');
+  }
 }
 
 /** 从 Job 结果构建旧版 /api/library/validate 响应。 */
@@ -560,6 +586,7 @@ function buildMergeJobSpec(store, body) {
 }
 
 async function createAndRunLegacyJob(app, spec) {
+  ensureJobsAvailable(app);
   const { store, jobs } = app;
   const job = jobs.createJob({
     type: spec.type, payload: spec.payload, items: spec.items,
@@ -595,6 +622,9 @@ async function dispatch(req, res, app, ctx) {
         auto_backup: store.opts.autoBackup !== false,
         backup_keep: store.opts.backupKeep,
         migration_report: store.migrationReport,
+        degraded: Boolean(app.degraded),
+        degraded_reasons: app.degradedReasons || [],
+        recovery_error: app.recoveryError || null,
         features: ['unified-envelope', 'api-v1-alias', 'pagination', 'jobs', 'backups', 'migrations', 'transactions'],
         api_versions: [API_VERSION],
       });
@@ -820,6 +850,7 @@ async function dispatch(req, res, app, ctx) {
   }
 
   if (pathname === '/api/library/validate') {
+    ensureJobsAvailable(app);
     jobConflictIfActive(jobs, app);
     const spec = buildValidateJobSpec(store, body);
     const { job, items } = await createAndRunLegacyJob(app, spec);
@@ -936,6 +967,7 @@ async function dispatch(req, res, app, ctx) {
   }
 
   if (pathname === '/api/library/apply-merge') {
+    ensureJobsAvailable(app);
     jobConflictIfActive(jobs, app);
     const spec = buildMergeJobSpec(store, body);
     const { job, items } = await createAndRunLegacyJob(app, spec);
@@ -967,6 +999,21 @@ async function dispatch(req, res, app, ctx) {
 
   // ---- Job Manager API ----
   if (pathname === '/api/jobs') {
+    // 幂等优先：网络重试可能发生在原任务仍在运行时，必须先查幂等键并直接返回原任务，
+    // 不能先被活动任务冲突检查拦截成 409。createJob 内部仍会用唯一幂等索引原子兜底并发竞争。
+    const idemKey = body.idempotencyKey ? String(body.idempotencyKey) : null;
+    if (idemKey) {
+      const existing = jobs.getJobByIdempotencyKey(idemKey);
+      if (existing) {
+        const reqType = String(body.type || '').trim();
+        if (reqType && reqType !== existing.type) {
+          throw conflict('幂等键已被其他类型任务使用', 'IDEMPOTENCY_CONFLICT');
+        }
+        const full = jobs.getJob(existing.id, { withItems: true });
+        return sendOk(res, ctx, { job: full, deduped: true }, { status: 200 });
+      }
+    }
+    ensureJobsAvailable(app);
     const type = String(body.type || '').trim();
     if (!type) throw badRequest('缺少任务类型 type');
     if (!jobs.handlers.has(type)) throw badRequest('未注册的任务类型：' + type, 'VALIDATION_ERROR');
@@ -1021,6 +1068,7 @@ async function dispatch(req, res, app, ctx) {
     const id = decodeURIComponent(mJobRetry[1]);
     const job0 = jobs.getJob(id);
     if (!job0) throw new ApiError(404, 'JOB_NOT_FOUND', '任务不存在');
+    ensureJobsAvailable(app);
     if (jobs.hasActiveJob([job0.type]) && !['failed', 'cancelled'].includes(job0.status)) {
       throw conflict('任务进行中，无法重试', 'JOB_ACTIVE');
     }
@@ -1120,8 +1168,12 @@ if (require.main === module) {
   server.listen(port, '127.0.0.1', () => {
     console.log(`单条书源傻瓜工具已启动：http://127.0.0.1:${port}`);
     console.log('提示：仅监听本机 127.0.0.1；请勿输入个人 Cookie / 登录态 / GitHub PAT');
-    const recovered = server.app.jobs.hasActiveJob() ? '检测到未完成任务，已自动恢复排队' : null;
-    if (recovered) console.log(recovered);
+    if (server.app.degraded) {
+      console.error(`[web] 警告：服务以降级状态启动（${server.app.degradedReasons.join(',')}）：${server.app.recoveryError || '未知错误'}；新任务提交将被拒绝（503 SERVICE_DEGRADED）`);
+    } else {
+      const recovered = server.app.jobs.hasActiveJob() ? '检测到未完成任务，已自动恢复排队' : null;
+      if (recovered) console.log(recovered);
+    }
   });
 }
 

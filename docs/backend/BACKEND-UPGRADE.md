@@ -20,7 +20,7 @@
 | `tools/db/test/migration-backup.test.js` | 旧库迁移、失败回滚、备份/恢复/保留/周期备份测试（5 项） |
 | `tools/db/test/transaction.test.js` | 合并/批量写中途失败回滚、嵌套事务、多进程并发合并测试（4 项） |
 | `tools/db/test/jobs.test.js` | 任务生命周期、重试、取消、重启恢复、merged 中间态、幂等测试（6 项） |
-| `tools/web/test/backend-api.test.js` | 统一 API、Job API、重启恢复、备份恢复 API 测试（4 项） |
+| `tools/web/test/backend-api.test.js` | 统一 API、Job API、幂等重试顺序、重启恢复、恢复失败降级、备份恢复 API 测试（5 项） |
 | `docs/backend/BACKEND-UPGRADE.md` | 本说明 |
 
 ### 修改
@@ -112,8 +112,9 @@
 - **重试**：仅 `failed` / `cancelled` 可重试；已完成项跳过，失败/取消/未开始项重置（`merged` 中间态保留），尝试次数累加，重新入队。
 - **并发控制**：`JobManager({maxConcurrent})` 限制同时运行任务数；单任务 `workers` 控制任务项并发（1–8）；校验/合并任务在 API 层互斥（同一时间一个活动任务），避免并发合并冲突。
 - **重启恢复**：服务启动 `createApp` 自动 `jobs.recover()`：遗留 `queued/running` 任务重新入队；`running` 项重置为 `pending`（若结果已是 `merged` 则保留 `merged`）；带取消标记的遗留任务直接安全终结；已完成项不重跑、不重复写。
+- **恢复失败降级**：`recover()` 抛错时不再静默吞掉——未传自定义 logger 时默认用 `console.error` 输出错误；传入 logger 时写入该 logger；同时将 app 标记 `degraded=true`、`degradedReasons=['JOB_RECOVERY_FAILED']` 并记录 `recoveryError`。`GET /api/meta` 显式返回 `degraded` / `degraded_reasons` / `recovery_error`，启动日志输出降级警告；降级期间新任务提交与重试返回 `503 SERVICE_DEGRADED`（幂等重放已存在任务仍可返回原任务，读取/排障接口保持可用）。
 - **历史与清理**：`GET /api/jobs`（type/status/limit/offset 过滤分页）、`GET /api/jobs/:id`（含 items）、`DELETE /api/jobs/:id`（仅终态）、`POST /api/jobs/cleanup`（按时间/状态/保留最新 N 个清理）；CLI `jobs` / `job` / `jobs-cleanup`。
-- **任务 API**：`POST /api/jobs` 支持 `type: validate`（scope/days/ids/workers/timeoutMs/scriptProbe/idempotencyKey）与 `type: apply_merge`（groups/validate/timeoutMs/idempotencyKey），返回 202 + `job` 与 `Location`；幂等键重放返回 200 + 原任务（`deduped:true`）。
+- **任务 API**：`POST /api/jobs` 支持 `type: validate`（scope/days/ids/workers/timeoutMs/scriptProbe/idempotencyKey）与 `type: apply_merge`（groups/validate/timeoutMs/idempotencyKey），返回 202 + `job` 与 `Location`；幂等键重放返回 200 + 原任务（`deduped:true`）。处理顺序固定为「幂等键查询 → 活动任务冲突检查 → 创建/返回」，因此网络重试即使发生在原任务仍在运行时也能取回原任务而不是 409；同键不同任务类型返回 409 `IDEMPOTENCY_CONFLICT`，并发竞争由唯一幂等索引兜底。
 
 ---
 
@@ -183,14 +184,14 @@
 |---|---:|---:|---:|---|
 | `tools/mvp` | 53 | 53 | 0 | 含安全 19 项 |
 | `tools/db` | 32 | 32 | 0 | 原 17 + 迁移/备份 5 + 事务 4 + 任务 6 |
-| `tools/web` | 14 | 14 | 0 | 原 10 + 后端 API/任务/备份 4 |
-| **合计** | **99** | **99** | **0** | 实际运行约 55s |
+| `tools/web` | 15 | 15 | 0 | 原 10 + 后端 API/任务/备份 5 |
+| **合计** | **100** | **100** | **0** | 实际运行约 55s |
 
 新增自动化覆盖：
 - 正常/异常：旧库升级与保序、迁移 checksum 漂移拒绝、迁移前备份失败拒绝、迁移中途失败回滚并停止后续、修复后续跑；合并/批量打标签/客户端合并/批量导入中途失败完整回滚；嵌套 SAVEPOINT；备份/恢复二次确认、损坏备份保护、恢复后校验失败回滚原库；备份保留/周期/自动备份。
 - 并发：3 个子进程多连接同时合并同一重复组，最终仅 1 条、无重复/丢失/部分提交，各进程幂等成功。
 - 重启：模拟进程崩溃后重新打开库并 `recover()`，仅重跑未完成项、业务写入表无重复；`merged` 中间态只补校验不重复合并；带取消标记遗留任务直接终结；服务重启自动恢复校验任务。
-- API：统一信封/错误结构、请求 ID、v1 别名、分页、413/400/404/405、异步任务创建/幂等/取消/重试/删除/清理、恢复与活动任务互斥、备份创建/校验/二次确认恢复/安全备份/损坏保护/路径穿越拦截/保留清理/周期接口、服务端重启恢复。
+- API：统一信封/错误结构、请求 ID、v1 别名、分页、413/400/404/405、异步任务创建/幂等/取消/重试/删除/清理、**运行中任务幂等重放优先于 409 冲突**、恢复与活动任务互斥、备份创建/校验/二次确认恢复/安全备份/损坏保护/路径穿越拦截/保留清理/周期接口、服务端重启恢复、**恢复失败默认错误日志 + 降级标记 + 503 拒绝新任务**。
 
 ---
 

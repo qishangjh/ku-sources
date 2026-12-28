@@ -200,11 +200,25 @@ test('Job API：异步校验、详情/列表、幂等键、取消与重试、删
 
   // 2) 运行中任务：删除被拒 409、恢复数据库被拒 409、取消 → cancelled 且保留未完成计数
   const slowJob = await reqJson(base, '/api/jobs', {
-    method: 'POST', body: { type: 'validate', scope: 'selected', ids: [slowRow.id], workers: 1, timeoutMs: 8000 },
+    method: 'POST', body: { type: 'validate', scope: 'selected', ids: [slowRow.id], workers: 1, timeoutMs: 8000, idempotencyKey: 'idem-running-1' },
   });
   assert.equal(slowJob.status, 202);
   const slowId = slowJob.body.data.job.id;
   await waitJob(base, slowId, (j) => j.status === 'running' || j.status === 'queued');
+  // 网络重试：原任务仍在运行时用同一幂等键重放，必须先命中幂等键返回原任务 200，而不是 409 BUSY
+  const replayWhileRunning = await reqJson(base, '/api/jobs', {
+    method: 'POST', body: { type: 'validate', scope: 'selected', ids: [slowRow.id], workers: 1, timeoutMs: 8000, idempotencyKey: 'idem-running-1' },
+  });
+  assert.equal(replayWhileRunning.status, 200);
+  assert.equal(replayWhileRunning.body.data.deduped, true);
+  assert.equal(replayWhileRunning.body.data.job.id, slowId);
+  assert.equal(store.db.prepare('SELECT COUNT(*) AS c FROM jobs WHERE idempotency_key=?').get('idem-running-1').c, 1);
+  // 不同幂等键的新任务仍应被活动任务检查拦截为 409
+  const conflictOther = await reqJson(base, '/api/jobs', {
+    method: 'POST', body: { type: 'validate', scope: 'selected', ids: [bad.id], workers: 1, idempotencyKey: 'idem-running-other' },
+  });
+  assert.equal(conflictOther.status, 409);
+  assert.equal(conflictOther.body.error.code, 'BUSY');
   const delActive = await reqJson(base, `/api/jobs/${slowId}`, { method: 'DELETE' });
   assert.equal(delActive.status, 409);
   assert.equal(delActive.body.error.code, 'JOB_ACTIVE');
@@ -282,6 +296,74 @@ test('Job API：服务重启后自动恢复遗留 running 任务且只写一次'
   assert.ok(store2.get(row.id).last_checked_at);
   assert.equal(store2.get(row.id).verdict, 'invalid');
   assert.equal(store2.db.prepare('SELECT COUNT(*) AS c FROM jobs WHERE status IN (\'queued\',\'running\')').get().c, 0);
+});
+
+test('启动恢复失败：默认输出错误日志、标记降级并拒绝新任务（503 SERVICE_DEGRADED）', async (t) => {
+  const tmp = tmpDir();
+  t.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {} });
+
+  // 1) 未传 logger 时必须输出错误日志（console.error 兜底）
+  const tmp1 = tmpDir();
+  t.after(() => { try { fs.rmSync(tmp1, { recursive: true, force: true }); } catch (_) {} });
+  const storeNoLogger = new LibraryStore(path.join(tmp1, 'no-logger.sqlite'), { autoBackup: false });
+  const origWithTx = storeNoLogger.withTransaction.bind(storeNoLogger);
+  let failedOnce = false;
+  storeNoLogger.withTransaction = (fn, o) => {
+    if (!failedOnce) { failedOnce = true; throw new Error('模拟任务恢复时数据库错误'); }
+    return origWithTx(fn, o);
+  };
+  const origError = console.error;
+  const errLines = [];
+  console.error = (...args) => { errLines.push(args.map(String).join(' ')); };
+  let appNoLogger;
+  try {
+    const { createApp } = require('../server');
+    appNoLogger = createApp(storeNoLogger, { logger: undefined });
+  } finally {
+    console.error = origError;
+  }
+  t.after(() => { try { storeNoLogger.close(); } catch (_) {} });
+  assert.equal(appNoLogger.degraded, true);
+  assert.deepEqual(appNoLogger.degradedReasons, ['JOB_RECOVERY_FAILED']);
+  assert.match(appNoLogger.recoveryError, /模拟任务恢复时数据库错误/);
+  assert.ok(errLines.some((line) => /启动恢复失败/.test(line) && /JOB_RECOVERY_FAILED/.test(line)), '未传 logger 时也应默认输出错误日志');
+
+  // 2) 服务以该降级 app 运行：/api/meta 显式暴露降级状态，新任务被拒绝
+  const store = new LibraryStore(path.join(tmp, 'degraded.sqlite'), { autoBackup: false });
+  const origTx = store.withTransaction.bind(store);
+  let failRecovery = true;
+  store.withTransaction = (fn, o) => {
+    if (failRecovery) { failRecovery = false; throw new Error('模拟任务恢复失败'); }
+    return origTx(fn, o);
+  };
+  const logs = [];
+  const web = createServer(store, { logger: (line) => logs.push(line) });
+  t.after(async () => { try { await closeServer(web); } catch (_) {} try { store.close(); } catch (_) {} });
+  assert.equal(web.app.degraded, true);
+  assert.ok(logs.some((line) => /启动恢复失败/.test(line) && /模拟任务恢复失败/.test(line)), '传入 logger 时必须记录恢复失败');
+  const port = await listen(web);
+  const base = `http://127.0.0.1:${port}`;
+  const meta = await reqJson(base, '/api/meta');
+  assert.equal(meta.status, 200);
+  assert.equal(meta.body.data.degraded, true);
+  assert.deepEqual(meta.body.data.degraded_reasons, ['JOB_RECOVERY_FAILED']);
+  assert.match(meta.body.data.recovery_error, /模拟任务恢复失败/);
+
+  const row = store.upsert({ source: invalidSource('降级拒绝源') });
+  const rejected = await reqJson(base, '/api/jobs', {
+    method: 'POST', body: { type: 'validate', scope: 'selected', ids: [row.id], workers: 1, idempotencyKey: 'idem-degraded-1' },
+  });
+  assert.equal(rejected.status, 503);
+  assert.equal(rejected.body.success, false);
+  assert.equal(rejected.body.error.code, 'SERVICE_DEGRADED');
+  const rejectedLegacy = await reqJson(base, '/api/library/validate', {
+    method: 'POST', body: { scope: 'selected', ids: [row.id], workers: 1 },
+  });
+  assert.equal(rejectedLegacy.status, 503);
+  assert.equal(rejectedLegacy.body.error.code, 'SERVICE_DEGRADED');
+  // 元数据/读取类接口仍可用，便于排障
+  const listed = await reqJson(base, '/api/library');
+  assert.equal(listed.status, 200);
 });
 
 test('Backup API：手动备份/列表/校验、恢复二次确认与安全备份、损坏备份保护、保留清理、周期接口与路径穿越拦截', async (t) => {
