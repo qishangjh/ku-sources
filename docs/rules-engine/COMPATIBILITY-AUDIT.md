@@ -24,7 +24,7 @@
 | JS 脚本执行 | 支持 `@js:` 前缀/内联、`<js>` 块及声明式前缀；默认只读路径与 `scriptProbe` 路径语义不同；`@webjs:` 只识别不执行 |
 | JS 语法 | Node 22 支持现代 ES 语法（class/for-of/async 等），但 `scriptProbe` 路径存在“含 `return` 的函数声明返回空串”缺陷 |
 | `jsLib` | **已支持**（2026-12-28，见 `NODE-ENGINE-UPGRADE.md` §2）：同上下文加载、支持 `this.java`、2MiB payload / 256MB 堆、分阶段错误诊断 |
-| Java binding | 仅实现常用子集；按真实语料静态调用次数约 78.3% 命中现有方法名，其余 41 个方法（`timeFormat`、`getElements`、加密类、浏览器类等）未实现 |
+| Java binding | 仅实现常用子集；2026-12-28 第一轮已补齐 `timeFormat`/`t2s`/`getElements`/`getStringList`/`base64DecodeToByteArray`/`ajaxAll` 六个高频方法（返回类型见 `NODE-ENGINE-UPGRADE.md` §4）；其余未实现方法统一返回 `JAVA_API_UNSUPPORTED` 结构化诊断 |
 | 多阶段/变量 | `scriptProbe` 下 `java.put/java.get` 经 `sharedVars` 可跨阶段传递；默认只读路径不含 `put/get` API |
 | 网络与安全 | 统一走 `fetch.js + urlGuard.js`；默认 JS 在独立低权限进程；但 `checkSource(scriptProbe:true)` 注入 `syncHttp` 后实际走同进程 `sandbox_compat` 路径 |
 | 高级 Legado 字段 | `loginUrl/loginCheckJs/bookSourceHeader/sourceRegex/replaceRegex/preUpdateJs/callBackJs/webJs/nextTocUrl/nextContentUrl/jsLib` 在核心引擎均未实现 |
@@ -91,6 +91,8 @@
 | 超时 | 已支持 | `jsRuntimeCore.js:14-16`；`sandboxProcess.js:100-165` | 默认 3s / probe 默认 8s、上限 15s；Node 隔离进程超时会被杀；实测 `while(true){}` timeout=1000ms 返回约 955ms `JS_SANDBOX_TIMEOUT` |
 | 请求上限 | 已支持 | `jsRuntimeCore.js:188,217-221` | 默认 8、上限 20；POC 实测 `maxRequests=2` 第 3 次调用报 `JS_PROBE_REQUEST_LIMIT`，JVM 桥接只发出 2 次请求 |
 | 异常/错误归类 | 已支持 | `jsRuntimeCore.js` / `check.js` | `JS_SANDBOX_TIMEOUT`、`JS_PROBE_REQUEST_LIMIT`、`JS_SANDBOX_NETWORK_BLOCKED`、`JS_SANDBOX_ERROR`、`JS_PROBE_NETWORK_ERROR` 等；脚本日志/错误做脱敏 |
+
+> 上表为审计基线 `2379e14` 状态；2026-12-28 第一轮生产升级后，堆上限由 64MB 提高至 256MB、payload 上限提高至 2MiB，`jsLib` 已接入，生产路径不再有 `sandbox_compat` 降级；最新口径以 `NODE-ENGINE-UPGRADE.md` 为准。并发最坏内存按 `并发数 × 256MB` 估算。
 
 ### 4.2 Java binding 对比（Node 现有 vs Legado/真实语料静态统计）
 

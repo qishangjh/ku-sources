@@ -82,7 +82,7 @@
 - ✅ 原 P1-6「回归与兼容」→ `validate_json.py` 修复与全量契约校验通过。
 
 ### 下一阶段优先级建议
-0. **P0 · 验收 Node 规则引擎生产升级第一轮 PR（Issue #4）**：分支 `node-rules-engine-upgrade` 已修复 4 个 P0、补齐 6 个高频 Java API 与结构化诊断，134/134 测试与 POC 12/12 通过；验收后再授权合并。
+0. **P0 · 验收 Node 规则引擎生产升级第一轮 PR（Issue #4）**：分支 `node-rules-engine-upgrade` 已修复 4 个 P0、补齐 6 个高频 Java API 与结构化诊断，并按 PR #5 验收意见完成 B1–B4 修订（合并 `main@3409802`、Java 集合/StrResponse 兼容、jsLib 去重、URL 预算），141/141 测试与 POC 12/12 通过；验收后再授权合并。
 1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（154/119/13 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
 2. **P0 · 补交逐条酷阅五列报告**：当前仓库只有 `kuyue-retest-meta.json` 汇总，缺逐条五列明细；把 `/workspace/processed/kuyue-alignment/*/kuyue-report.json` 归档后以 `--kuyue-report` 重跑生成器，即可实现真正的「五列矩阵 + 三态」联合筛选（`all_four_pass` 仅诊断，不参与启停）。
 3. **P1 · 校验历史与缓存新鲜度展示**：在 `tools/web/` 步骤 3 展示 `checked_at`/`expires_at`/`rules_hash`，规则变动即时标记「需重新校验」（Python `cache.py` 已有 TTL 与策略指纹，主要补 UI 与单条刷新入口）。
@@ -106,7 +106,7 @@
 
 ## 2026-12-28 · Node 规则引擎生产升级（第一轮，Issue #4）
 
-- 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`），PR 保持 open 等待验收。
-- 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、酷阅 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 16 条真实语料离线回归、P2-10 三口径报告。
-- 实测：基线 100/100 → 升级后 **134/134 通过**（MVP 87 + DB 32 + Web 15）；POC 双引擎对照 **12/12 通过**；隔离脚本 median 152–159ms，同进程对照 0.42–0.67ms（仅对照，不作生产路径）。
-- 文档：`docs/rules-engine/NODE-ENGINE-UPGRADE.md`、`docs/rules-engine/perf-2026-12-28.json`、`docs/rules-engine/COMPATIBILITY-AUDIT.md`。
+- 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`，已合并 `main@3409802`），PR #5 保持 open 等待验收。
+- 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、酷阅 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 19 条真实语料离线回归、P2-10 三口径报告；PR #5 验收意见 B1–B4 修订完成。
+- 实测：基线 100/100 → 升级后 134/134 → 验收修订后 **141/141 通过**（MVP 94 + DB 32 + Web 15）；POC 双引擎对照 **12/12 通过**；隔离脚本 median 152–159ms，同进程对照 0.42–0.67ms（仅对照，不作生产路径）。
+- 文档：`docs/rules-engine/NODE-ENGINE-UPGRADE.md`、`docs/rules-engine/perf-2026-12-28.json`、`docs/rules-engine/THIRD-PARTY-NOTICES.md`、`docs/rules-engine/COMPATIBILITY-AUDIT.md`。

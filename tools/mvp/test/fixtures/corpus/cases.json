@@ -862,5 +862,48 @@
     },
     "url": "https://webapi.gongzicp.com/search/novels?k={{key}},{\n\"headers\": {\"X-Requested-With\": \"XMLHttpRequest\"}\n}\n@js:java.put('key',key);result",
     "expect_option": "headers"
+  },
+  {
+    "id": "js-yiliuxiaoshuo-getelements",
+    "category": "js",
+    "sample": "一流小说（getElements Java List 语义）",
+    "mode": "runjs",
+    "source": {
+      "bookSourceName": "一流小说",
+      "bookSourceUrl": "http://www.1xiaoshuo.com/"
+    },
+    "html": "<div id=\"list-chapterAll\"><dl><dd><a class=\"p_1\" href=\"/c/1\">第一章</a></dd><dd><a class=\"p_2\" href=\"/c/2\">第二章</a></dd></dl></div>",
+    "code": "const list = java.getElements(\"#list-chapterAll dl dd a\"); var out = []; for (let i = 0; i < list.size(); i++) { let aEl = list.get(i); out.push(aEl.text().trim() + '@' + aEl.attr('href')); } result = out.join('|') + '|' + list.toArray().length + '|' + list.attr('href');",
+    "expect": "第一章@/c/1|第二章@/c/2|2|/c/1"
+  },
+  {
+    "id": "js-manwa-getstringlist",
+    "category": "js",
+    "sample": "漫蛙（getStringList Java List 语义）",
+    "mode": "runjs",
+    "source": {
+      "bookSourceName": "漫蛙",
+      "bookSourceUrl": "https://manwa.example/"
+    },
+    "html": "<p class=\"detail-main-info-author\"><a>作者甲</a><a>作者乙</a></p>",
+    "code": "var _list = java.getStringList('p.detail-main-info-author a@text'); var _out = []; for (var _i = 0; _i < _list.size(); _i++) { var _t = String(_list.get(_i)).trim(); if (_t) { _out.push(_t); } } result = _out.join('、 ') + '|' + _list.toArray().length + '|' + Array.from(_list).join(',');",
+    "expect": "作者甲、 作者乙|2|作者甲,作者乙"
+  },
+  {
+    "id": "js-biquge74-ajaxall",
+    "category": "js",
+    "sample": "笔趣阁74（getStringList + ajaxAll + StrResponse 方法）",
+    "mode": "runjs",
+    "source": {
+      "bookSourceName": "笔趣阁74",
+      "bookSourceUrl": "http://x/"
+    },
+    "html": "<ul class=\"hot_sale\"><li><a href=\"{{MOCK_BASE}}/book/1\">甲</a></li><li><a href=\"{{MOCK_BASE}}/book/2\">乙</a></li></ul>",
+    "mock_routes": {
+      "/book/1": "<div class=\"review\">简介一</div>",
+      "/book/2": "<div class=\"review\">简介二</div>"
+    },
+    "code": "var h = java.getStringList('a@href', result); var rs = java.ajaxAll(h); var d = rs.map(function(x){ return x.body(); }); result = rs.size() + '|' + rs.get(0).raw().code() + '|' + rs[1].code() + '|' + d.join('#') + '|' + String(rs[0].body);",
+    "expect": "2|200|200|<div class=\"review\">简介一</div>#<div class=\"review\">简介二</div>|<div class=\"review\">简介一</div>"
   }
 ]

@@ -142,10 +142,11 @@ test('P0-3 jsLib 正常加载、this.java 可用、只读/probe 行为一致', a
   const ro = await runJsAsync('result = wrap("A");', { jsLib: lib, scriptProbe: false, html: '<h1>标题</h1>', baseUrl: 'http://x/' });
   assert.equal(ro.ok, true);
   assert.equal(ro.value, '[标题:A]');
+  // 建议 1：对齐酷阅 SharedJsScope，JSON 形式 jsLib 只 eval 绝对 URL 值，非 URL 值忽略
   const jsonLib = JSON.stringify({ a: 'function j2(s){ return "{" + s + "}"; }' });
-  const j = await runJsAsync('result = j2("B");', { jsLib: jsonLib, scriptProbe: true, html: '', baseUrl: 'http://x/' });
+  const j = await runJsAsync('result = typeof j2;', { jsLib: jsonLib, scriptProbe: true, html: '', baseUrl: 'http://x/' });
   assert.equal(j.ok, true);
-  assert.equal(j.value, '{B}');
+  assert.equal(j.value, 'undefined');
 });
 
 test('P0-3 jsLib 语法/运行错误分阶段诊断，不吞错', async () => {
@@ -309,4 +310,91 @@ test('P1-7 checkSource 不把失败脚本记成 passed', async () => {
     assert.notEqual(step.status, 'passed');
     assert.ok(!(r.sandbox_events || []).some((e) => e.kind === 'sandbox_compat'));
   } finally { await new Promise((r) => server.close(r)); }
+});
+
+// ==================== B2 真实语料 Java 集合 / StrResponse 语义 ====================
+test('B2 java.getElements/getStringList 兼容 Java List 方法与 JS 数组行为', () => {
+  const html = '<ul class="list"><li><a class="btn" href="/1">书一</a></li><li><a class="btn" href="/2">书二</a></li></ul>';
+  // 真实语料写法（一流小说/废文网/笔趣阁121/漫蛙）
+  const out = runJsCore(`
+    var els = java.getElements("@css:ul.list li");
+    var arr = els.toArray();
+    var joined = [];
+    for (var i = 0; i < els.size(); i++) joined.push(els.get(i).select("a").attr("href"));
+    var btn = java.getElements("@css:a.btn").attr("href");
+    result = els.size() + "|" + els.length + "|" + arr.length + "|" + els.map(function(x){return x.text();}).join(",") + "|" + joined.join(",") + "|" + btn + "|" + els.text();
+  `, probeCtx({ html, baseUrl: 'http://x/' }));
+  assert.equal(out.ok, true, out.events.map((e) => e.reason).join(';'));
+  assert.equal(out.value, '2|2|2|书一,书二|/1,/2|/1|书一书二');
+
+  const sl = runJsCore(`
+    var l = java.getStringList("tag.li@tag.a@href", content, true);
+    var out = [];
+    for (var i = 0; i < l.size(); i++) out.push(String(l.get(i)));
+    result = l.size() + "|" + l.toArray().length + "|" + out.join(",") + "|" + Array.from(l).length;
+  `, probeCtx({ html, baseUrl: 'http://x/dir/', vars: { content: html } }));
+  assert.equal(sl.ok, true, sl.events.map((e) => e.reason).join(';'));
+  assert.equal(sl.value, '2|2|http://x/1,http://x/2|2');
+});
+
+test('B2 java.ajaxAll 返回项兼容 body()/raw().code()/callTime()/url()/code()', async () => {
+  const syncHttp = (opts) => ({ ok: true, status: 200, body: 'BODY:' + opts.url, url: opts.url, headers: { 'content-type': 'text/html' } });
+  const out = await runJsAsync(`
+    var rs = java.ajaxAll(["http://x/a", "http://x/b"]);
+    result = rs.size() + "|" + rs.get(1).body() + "|" + rs[0].body + "|" + rs[0].raw().code() + "|" + rs[0].code() + "|" + rs[0].url() + "|" + (typeof rs[0].callTime()) + "|" + rs[0].headers()["content-type"] + "|" + rs[0].isSuccessful();
+  `, { scriptProbe: true, [TEST_COMPAT_SYNC_HTTP]: true, syncHttp, html: '', baseUrl: 'http://x/' });
+  assert.equal(out.ok, true, out.events.map((e) => e.reason).join(';'));
+  assert.equal(out.value, '2|BODY:http://x/b|BODY:http://x/a|200|200|http://x/a|number|text/html|true');
+});
+
+// ==================== B3 checkSource 路径最大 jsLib 不触发 payload 上限 ====================
+test('B3 1.42MB 合法 jsLib 走 checkSource 路径不触发 JS_SANDBOX_PAYLOAD_LIMIT', async () => {
+  const server = http.createServer((req, res) => {
+    const q = decodeURIComponent(new URL(req.url, 'http://x').searchParams.get('q') || '');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<html><body><ul class="result-list"><li><a href="/b/1">书·' + q + '</a></li></ul></body></html>');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    const bigJsLib = '/*' + 'x'.repeat(1420000) + '*/\nfunction hugeLib(s){ return "[" + s + "]"; }';
+    const src = {
+      bookSourceName: '大 jsLib 源', bookSourceUrl: base, bookSourceType: 0,
+      jsLib: bigJsLib,
+      searchUrl: base + '/search?q={{key}}',
+      ruleSearch: { bookList: '@js:result = hugeLib("ok");', name: 'name', bookUrl: 'url' },
+      ruleBookInfo: { name: 'name' }, ruleToc: { chapterList: 'a' }, ruleContent: { content: 'div' },
+    };
+    const r = await checkSource(src, { scriptProbe: true, allowPrivate: true });
+    assert.ok(!(r.sandbox_events || []).some((e) => e.error_kind === 'JS_SANDBOX_PAYLOAD_LIMIT' || /超过大小上限/.test(String(e.reason || ''))),
+      JSON.stringify(r.sandbox_events).slice(0, 500));
+    assert.notEqual(r.stage_matrix?.search?.error_kind, 'JS_SANDBOX_PAYLOAD_LIMIT');
+  } finally { await new Promise((r) => server.close(r)); }
+});
+
+// ==================== B4 JSON 形式 jsLib URL 加载纳入请求预算 ====================
+test('B4 JSON jsLib URL 加载受 maxRequests 限制且只 eval 绝对 URL 值', async () => {
+  const calls = [];
+  const syncHttp = (opts) => {
+    calls.push(opts.url);
+    return { ok: true, status: 200, body: 'function fromLib(){ return "LIB:" + ' + calls.length + '; }', url: opts.url };
+  };
+  const jsonLib = JSON.stringify({ ignored: 'function ignored(){return 1;}', u1: 'http://x/1.js', u2: 'http://x/2.js', u3: 'http://x/3.js' });
+  const limited = await runJsAsync('result = typeof fromLib;', {
+    scriptProbe: true, [TEST_COMPAT_SYNC_HTTP]: true, syncHttp, maxRequests: 1,
+    jsLib: jsonLib, html: '', baseUrl: 'http://x/',
+  });
+  assert.equal(limited.ok, false);
+  assert.equal(limited.errorKind, 'JS_PROBE_REQUEST_LIMIT');
+  assert.equal(calls.length, 1);
+
+  calls.length = 0;
+  const ok = await runJsAsync('result = fromLib() + "|" + typeof ignored;', {
+    scriptProbe: true, [TEST_COMPAT_SYNC_HTTP]: true, syncHttp, maxRequests: 1,
+    jsLib: JSON.stringify({ ignored: 'function ignored(){return 1;}', u1: 'http://x/1.js' }),
+    html: '', baseUrl: 'http://x/',
+  });
+  assert.equal(ok.ok, true, ok.events.map((e) => e.reason).join(';'));
+  assert.equal(ok.value, 'LIB:1|undefined');
+  assert.equal(calls.length, 1);
 });

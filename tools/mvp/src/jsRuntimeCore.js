@@ -56,7 +56,8 @@ function compileJsLibScript(src, timeoutMs) {
 
 /**
  * 依据酷阅 SharedJsScope.kt / BaseSourceExtensions.kt 语义加载 jsLib：
- *  - jsLib 为 JS 源码时整体求值；为 JSON 对象时按值逐个求值（URL 值仅 probe 模式经 syncHttp 拉取）
+ *  - jsLib 为 JS 源码时整体求值；为 JSON 对象时仅 eval 绝对 URL 值（对齐酷阅 SharedJsScope，非 URL 值忽略）
+ *  - URL 拉取经统一请求计数/累计超时/限额检查（与 java.ajax 一致），不绕过沙箱预算
  *  - 与规则脚本同一受控上下文执行，使公共函数/变量与 `this.java` 对后续规则可见
  *  - 阶段错误单列 JS_LIB_SYNTAX_ERROR / JS_LIB_ERROR，不吞错、不静默截断
  */
@@ -70,22 +71,25 @@ function evalJsLib(jsLib, context, timeoutMs, events, opts = {}) {
     try { obj = JSON.parse(trimmed); } catch (_) { /* JS 对象字面量，按源码处理 */ }
     if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
       const parts = [];
-      for (const [name, value] of Object.entries(obj)) {
-        const val = String(value ?? '').trim();
-        if (/^https?:\/\//i.test(val)) {
-          if (!opts.probe || typeof opts.syncHttp !== 'function') {
+      try {
+        for (const [name, value] of Object.entries(obj)) {
+          const val = String(value ?? '').trim();
+          if (!/^https?:\/\//i.test(val)) continue; // 酷阅 SharedJsScope：JSON 形式只 eval 绝对 URL 值
+          if (!opts.probe || typeof opts.budgetedFetch !== 'function') {
             events.push({ kind: 'js_lib_error', stage: 'jsLib', api: 'jsLib:' + redactText(name), reason: 'jsLib 外部 URL 需开启脚本实测后经统一安全网络出口加载' });
             return { ok: false, errorKind: 'JS_LIB_URL_UNSUPPORTED' };
           }
-          const resp = opts.syncHttp({ url: val, method: 'GET', timeoutMs: Math.min(timeoutMs, 6000), allowPrivate: opts.allowPrivate === true }) || {};
+          const resp = opts.budgetedFetch(val) || {};
           if (!resp.ok) {
             events.push({ kind: 'js_lib_error', stage: 'jsLib', api: 'jsLib:' + redactText(name), reason: redactText(resp.error || ('HTTP ' + resp.status)).slice(0, 160) });
             return { ok: false, errorKind: 'JS_LIB_URL_FETCH_FAILED' };
           }
           parts.push(String(resp.body || ''));
-        } else {
-          parts.push(val);
         }
+      } catch (e) {
+        if (e && e.probeErrorKind) return { ok: false, errorKind: e.probeErrorKind };
+        events.push({ kind: 'js_lib_error', stage: 'jsLib', reason: redactText(String(e.message || e)).slice(0, 160) });
+        return { ok: false, errorKind: 'JS_LIB_ERROR' };
       }
       src = parts.join('\n');
     }
@@ -102,6 +106,75 @@ function evalJsLib(jsLib, context, timeoutMs, events, opts = {}) {
     events.push({ kind: 'js_lib_error', stage: 'jsLib', reason: redactText(msg) });
     return { ok: false, errorKind: syntax ? 'JS_LIB_SYNTAX_ERROR' : 'JS_LIB_ERROR' };
   }
+}
+
+/**
+ * 为 JS 数组附加 Java List/Collection 语义（size/get/toArray/isEmpty/...），
+ * 方法设为不可枚举以保持 JSON.stringify / 数组迭代语义不变。
+ */
+function makeJavaList(items = [], extra = {}) {
+  const arr = Array.from(items);
+  const methods = {
+    size: () => arr.length,
+    get: (i) => {
+      const n = Number(i);
+      if (!Number.isFinite(n)) return undefined;
+      const idx = n < 0 ? arr.length + Math.trunc(n) : Math.trunc(n);
+      return arr[idx];
+    },
+    toArray: () => arr.slice(),
+    isEmpty: () => arr.length === 0,
+    contains: (x) => arr.includes(x),
+    add: (x) => { arr.push(x); return true; },
+    clear: () => { arr.length = 0; },
+    ...extra,
+  };
+  for (const [k, v] of Object.entries(methods)) {
+    Object.defineProperty(arr, k, { value: v, enumerable: false, writable: true, configurable: true });
+  }
+  return arr;
+}
+
+/** 同一值同时支持属性读取与函数调用（酷阅 StrResponse 的 body/code/url 兼容写法）。 */
+function makeCallableValue(value, name) {
+  const fn = () => value;
+  fn.toString = () => String(value);
+  fn.valueOf = () => value;
+  Object.defineProperty(fn, 'name', { value: name, configurable: true });
+  return fn;
+}
+
+/** 对齐酷阅 StrResponse.kt：body/url/code 兼容属性与方法，并补 raw()/callTime()/headers()/isSuccessful()。 */
+function makeStrResponse(meta = {}) {
+  const body = String(meta.body ?? '');
+  const url = String(meta.url ?? '');
+  const code = Number(meta.status || 0);
+  const ok = Boolean(meta.ok);
+  const elapsedMs = Number(meta.elapsedMs || 0);
+  const headers = meta.headers && typeof meta.headers === 'object' ? meta.headers : {};
+  const raw = {
+    code: makeCallableValue(code, 'code'),
+    url: makeCallableValue(url, 'url'),
+    body: makeCallableValue(body, 'body'),
+    message: makeCallableValue(meta.error || '', 'message'),
+    isSuccessful: () => ok,
+    callTime: () => elapsedMs,
+    headers: () => ({ ...headers, get: (k) => headers[String(k).toLowerCase()] ?? headers[String(k)] ?? '' }),
+    toString: () => body,
+  };
+  return {
+    body: makeCallableValue(body, 'body'),
+    url: makeCallableValue(url, 'url'),
+    code: makeCallableValue(code, 'code'),
+    status: code,
+    ok,
+    error: String(meta.error || ''),
+    callTime: () => elapsedMs,
+    raw: () => raw,
+    headers: () => ({ ...headers, get: (k) => headers[String(k).toLowerCase()] ?? headers[String(k)] ?? '' }),
+    isSuccessful: () => ok,
+    toString: () => body,
+  };
 }
 
 function makeJsoupElements($, selection, depth = 0) {
@@ -127,6 +200,28 @@ function makeJsoupElements($, selection, depth = 0) {
     for (let i = 0; i < nodes.length; i++) el[i] = makeJsoupElements($, $(nodes).eq(i), depth + 1);
   }
   return el;
+}
+
+/** Jsoup Elements 集合：既是 JS 数组（length/索引/map/filter/迭代），也支持集合级 text()/attr()/select() 与 Java List 方法。 */
+function makeElementList($, selection) {
+  const nodes = (selection && typeof selection.toArray === 'function') ? selection.toArray() : [];
+  const wrap = (n) => makeJsoupElements($, $(n));
+  const coll = makeJsoupElements($, selection);
+  const list = makeJavaList(nodes.map(wrap), {
+    toArray: () => nodes.map(wrap),
+    get: (i) => {
+      const n = Number(i);
+      if (!Number.isFinite(n)) return undefined;
+      const idx = n < 0 ? nodes.length + Math.trunc(n) : Math.trunc(n);
+      return idx >= 0 && idx < nodes.length ? wrap(nodes[idx]) : coll.eq(-1);
+    },
+  });
+  for (const k of ['text', 'html', 'outerHtml', 'attr', 'select', 'first', 'eq', 'is', 'each']) {
+    if (typeof coll[k] === 'function' && typeof list[k] !== 'function') {
+      Object.defineProperty(list, k, { value: coll[k], enumerable: false, writable: true, configurable: true });
+    }
+  }
+  return list;
 }
 
 function pickOutput(captured, input, code, hints) {
@@ -279,7 +374,7 @@ function runJsCore(rawCode, ctx = {}) {
     },
     getAllElement(selector) {
       const r = resolve(selector);
-      return String(r.value || '').split('\n').filter(Boolean).map((text) => ({ text: () => text, toString: () => text }));
+      return makeJavaList(String(r.value || '').split('\n').filter(Boolean).map((text) => ({ text: () => text, toString: () => text })));
     },
     getString(selector) {
       const s = String(selector || '').trim();
@@ -345,6 +440,7 @@ function runJsCore(rawCode, ctx = {}) {
   let requestCount = 0;
   let lastResponse = '';
   let lastJson = null;
+  let lastAjaxMeta = null;
   // 同一条书源的多次脚本调用共享 java.put/java.get 状态（如 searchUrl 存 key，bookList 再读取）
   const store = ctx.sharedVars || Object.create(null);
   const cookies = new Map();
@@ -364,7 +460,7 @@ function runJsCore(rawCode, ctx = {}) {
   if (ctx.json) lastJson = ctx.json;
   else if (html && /^[\s]*[\[{]/.test(html)) lastJson = parseJson(html);
 
-  const ajax = (rawUrl, options = {}) => {
+  const checkRequestBudget = () => {
     if (Date.now() - started > timeoutMs) {
       const e = new Error('脚本实测总耗时超限');
       e.probeErrorKind = 'JS_PROBE_TIMEOUT';
@@ -375,6 +471,25 @@ function runJsCore(rawCode, ctx = {}) {
       e.probeErrorKind = 'JS_PROBE_REQUEST_LIMIT';
       throw e;
     }
+  };
+  // jsLib JSON URL 加载与 java.ajax 共用计数/超时/限额出口，防止绕过请求预算
+  const budgetedFetch = (rawUrl) => {
+    checkRequestBudget();
+    const url = String(rawUrl || '').trim();
+    requestCount++;
+    const resp = ctx.syncHttp({
+      url, method: 'GET', timeoutMs: Math.min(timeoutMs, 6000),
+      allowPrivate: ctx.allowPrivate === true,
+    }) || {};
+    events.push({
+      kind: 'script_http', url: redactText(url), status: Number(resp.status || 0),
+      ok: !!resp.ok, error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+    });
+    return resp;
+  };
+
+  const ajax = (rawUrl, options = {}) => {
+    checkRequestBudget();
     let url = String(rawUrl || '').trim();
     let opts = {};
     if (typeof options === 'string') { try { opts = JSON.parse(options); } catch (_) {} }
@@ -389,14 +504,21 @@ function runJsCore(rawCode, ctx = {}) {
       try { url = new URL(url, baseUrl).toString(); } catch (_) { /* 交给 syncHttp 报错 */ }
     }
     requestCount++;
+    const reqStarted = Date.now();
     const resp = ctx.syncHttp({
       url, method: opts.method || 'GET', body: opts.body,
       headers: opts.headers || undefined, timeoutMs: Math.min(timeoutMs, 6000),
       allowPrivate: ctx.allowPrivate === true,
     }) || {};
+    const respMeta = {
+      url, status: Number(resp.status || 0), ok: !!resp.ok,
+      error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+      headers: resp.headers || {}, elapsedMs: Date.now() - reqStarted,
+    };
+    lastAjaxMeta = respMeta;
     events.push({
-      kind: 'script_http', url: redactText(url), status: Number(resp.status || 0),
-      ok: !!resp.ok, error: resp.error ? redactText(resp.error).slice(0, 160) : '',
+      kind: 'script_http', url: redactText(url), status: respMeta.status,
+      ok: respMeta.ok, error: respMeta.error,
     });
     if (!resp.ok) {
       const e = new Error(`java.ajax 请求失败: ${resp.error || 'HTTP ' + resp.status}`);
@@ -448,17 +570,19 @@ function runJsCore(rawCode, ctx = {}) {
       if (isScriptRule(expr)) throw Object.assign(new Error('JAVA_API_UNSUPPORTED: java.getElements 脚本规则'), { probeErrorKind: 'JS_WEBJS_UNSUPPORTED' });
       const sel = selectElements(expr, html, baseUrl);
       if (sel.elements && sel.elements.length) {
-        return sel.elements.toArray().map((el) => makeJsoupElements(sel.$, sel.$(el)));
+        return makeElementList(sel.$, sel.elements);
       }
       if (looksLikeJsonPathRule(expr) && (ctx.json || lastJson)) {
         const r = evalSimpleJsonPath(ctx.json || lastJson, expr);
-        if (r.ok && Array.isArray(r.value)) return r.value.map((x) => ({ text: () => String(x ?? ''), toString: () => String(x ?? '') }));
+        if (r.ok && Array.isArray(r.value)) {
+          return makeJavaList(r.value.map((x) => ({ text: () => String(x ?? ''), toString: () => String(x ?? '') })));
+        }
       }
-      return [];
+      return makeJavaList([]);
     },
     getStringList(rule, mContent, isUrl) {
       const expr = String(rule || '').trim();
-      if (!expr) return [];
+      if (!expr) return makeJavaList([]);
       if (isScriptRule(expr)) throw Object.assign(new Error('JAVA_API_UNSUPPORTED: java.getStringList 脚本规则'), { probeErrorKind: 'JS_WEBJS_UNSUPPORTED' });
       const content = mContent !== undefined && mContent !== null ? String(mContent) : html;
       let list = [];
@@ -493,26 +617,27 @@ function runJsCore(rawCode, ctx = {}) {
         list = list.map((x) => { try { return new URL(x, baseUrl).toString(); } catch (_) { return x; } })
           .filter((x) => (seen.has(x) ? false : (seen.add(x), true)));
       }
-      return list;
+      return makeJavaList(list);
     },
     base64DecodeToByteArray(str, flags) {
       if (str === undefined || str === null || !String(str).trim()) return null;
       try { return Array.from(Buffer.from(normalizeBase64(str, flags), 'base64')); }
       catch (_) { return null; }
     },
+    // skipRateLimit 保留参数但不改变受控顺序执行语义（安全限额优先，详见 NODE-ENGINE-UPGRADE.md）
     ajaxAll(urlList, skipRateLimit) {
       let urls = urlList;
       if (typeof urls === 'string') { try { urls = JSON.parse(urls); } catch (_) { urls = [urls]; } }
-      if (!Array.isArray(urls)) return [];
-      return urls.map((u) => {
+      if (!Array.isArray(urls)) return makeJavaList([]);
+      return makeJavaList(urls.map((u) => {
         try {
           const body = ajax(u);
-          return { body, url: String(u), status: 200, code: 200, ok: true, error: '' };
+          return makeStrResponse({ ...(lastAjaxMeta || {}), body, ok: true, status: Number(lastAjaxMeta?.status || 200) });
         } catch (e) {
           if (e.probeErrorKind === 'JS_PROBE_REQUEST_LIMIT' || e.probeErrorKind === 'JS_PROBE_TIMEOUT') throw e;
-          return { body: '', url: String(u), status: 0, code: 0, ok: false, error: redactText(String(e.message || e)).slice(0, 200) };
+          return makeStrResponse({ url: typeof u === 'string' ? u.split(',')[0].trim() : '', body: '', status: 0, ok: false, error: String(e.message || e) });
         }
-      });
+      }));
     },
   };
 
@@ -540,7 +665,7 @@ function runJsCore(rawCode, ctx = {}) {
           parse: (input) => {
             const doc = cheerio.load(String(input ?? lastResponse ?? ''), { xml: { decodeEntities: false } });
             return {
-              select: (css) => makeJsoupElements(doc, doc(String(css || ''))),
+              select: (css) => makeElementList(doc, doc(String(css || ''))),
               text: () => doc.root().text(),
               html: () => doc.html() || '',
             };
@@ -563,7 +688,7 @@ function runJsCore(rawCode, ctx = {}) {
       return { ok: false, value: '', events, errorKind: 'JS_SANDBOX_NETWORK_BLOCKED' };
     }
     const libRes = evalJsLib(ctx.jsLib, context, timeoutMs, events, {
-      probe: true, syncHttp: ctx.syncHttp, allowPrivate: ctx.allowPrivate,
+      probe: true, budgetedFetch, allowPrivate: ctx.allowPrivate,
     });
     if (!libRes.ok) return { ok: false, value: '', events, errorKind: libRes.errorKind, sharedVars: { ...store } };
     // 表达式型脚本（含 IIFE `(function(){...})()`）：直接取表达式结果

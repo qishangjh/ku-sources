@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
 const { evaluateRule, selectElements, extractJs, extractInlineJs } = require('../src/rules');
 const { evalSimpleJsonPath, looksLikeJsonPathRule } = require('../src/jsonPath');
 const { runJsAsync } = require('../src/jsSandbox');
@@ -33,15 +34,41 @@ function splitRule(expr) {
   if (m) return { prefix: s.slice(0, m.index).trim(), code: extractInlineJs(s) || s.slice(m.index + 4).trim() };
   const block = s.match(/<js>([\s\S]*?)<\/js>/i);
   if (block) return { prefix: s.slice(0, block.index).trim(), code: block[1].trim() };
-  return { prefix: s, code: null };
+  return { prefix: '', code: s };
 }
 
+// 离线本地 mock HTTP 服务：仅供含 mock_routes 的用例做 java.ajaxAll 等受控网络链路回归
+const MOCK_ROUTES = {};
+for (const c of CASES) {
+  for (const [p, body] of Object.entries(c.mock_routes || {})) MOCK_ROUTES[p] = body;
+}
+let mockBase = '';
+let mockServer = null;
+test.before(async () => {
+  if (!Object.keys(MOCK_ROUTES).length) return;
+  mockServer = http.createServer((req, res) => {
+    const key = (req.url || '').split('?')[0];
+    const body = MOCK_ROUTES[key];
+    res.writeHead(body === undefined ? 404 : 200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(body === undefined ? 'NOT FOUND' : body);
+  });
+  await new Promise((r) => mockServer.listen(0, '127.0.0.1', r));
+  mockBase = 'http://127.0.0.1:' + mockServer.address().port;
+});
+
+const fillMock = (v) => {
+  if (typeof v === 'string') return v.split('{{MOCK_BASE}}').join(mockBase);
+  if (Array.isArray(v)) return v.map(fillMock);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fillMock(x)]));
+  return v;
+};
 const results = [];
 for (const c of CASES) {
   test(`corpus[${c.category}] ${c.id} · ${c.sample}`, async () => {
     let value = '';
     let ok = true;
     let errorKind = null;
+    let lastEvents = [];
     const sharedVars = {};
     try {
       if (c.mode === 'twostep') {
@@ -76,13 +103,15 @@ for (const c of CASES) {
           const pr = evaluateRule(prefix, c.html, 'http://x/');
           resultInput = asText(pr.value);
         }
-        const r = await runJsAsync(code || c.code, {
-          scriptProbe: true, html: c.html || '', baseUrl: 'http://x/',
-          result: resultInput, jsLib: c.source.jsLib, vars: c.vars || {},
-          sharedVars, timeoutMs: 4000, allowPrivate: false,
+        const useMock = Boolean(c.mock_routes);
+        const r = await runJsAsync(fillMock(code || c.code), {
+          scriptProbe: true, html: fillMock(c.html || ''), baseUrl: useMock ? mockBase : 'http://x/',
+          result: fillMock(resultInput), jsLib: c.source.jsLib, vars: fillMock(c.vars || {}),
+          sharedVars, timeoutMs: 4000, allowPrivate: useMock,
         });
         ok = r.ok;
         errorKind = r.errorKind;
+        lastEvents = r.events || [];
         value = asText(r.value);
         if (ok && c.capture_var) {
           assert.ok(sharedVars[c.capture_var] !== undefined, `应捕获变量 ${c.capture_var}`);
@@ -99,14 +128,15 @@ for (const c of CASES) {
       results.push({ id: c.id, category: c.category, passed: true, knownIssue: c.expect_error_kind });
       return;
     }
-    assert.equal(ok, true, `${c.id}: ${errorKind} ${value}`);
+    assert.equal(ok, true, `${c.id}: ${errorKind} ${value} | events=${JSON.stringify(lastEvents).slice(0, 400)}`);
     if (c.expect !== undefined) assert.equal(value, c.expect, c.id);
     if (c.expect_contains !== undefined) assert.ok(value.includes(c.expect_contains), `${c.id}: ${value.slice(0, 160)}`);
     results.push({ id: c.id, category: c.category, passed: true, knownIssue: null });
   });
 }
 
-test.after(() => {
+test.after(async () => {
+  if (mockServer) await new Promise((r) => mockServer.close(r));
   if (process.env.CORPUS_REPORT) {
     fs.writeFileSync(process.env.CORPUS_REPORT, JSON.stringify({
       total: CASES.length,

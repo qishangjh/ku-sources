@@ -1,6 +1,5 @@
 'use strict';
 const { AsyncLocalStorage } = require('node:async_hooks');
-'use strict';
 /**
  * 酷阅 (CalibreMD3 BookSourceCheckRepository) aligned single-source checker.
  * Dual branch (search / discovery) x checkBook (info / toc / content),
@@ -376,13 +375,16 @@ async function checkSourceImpl(source, opts = {}) {
   // P0-4：此处不再注入任何函数型依赖，scriptProbe 仅传递可序列化策略参数
   const scriptProbe = opts.scriptProbe === true;
   const sharedVars = Object.create(null);
+  // P0-3/B3：jsLib 已作为独立字段传输，从 source 副本剥离避免重复序列化撑爆 payload 上限
+  const sourceForProbe = { ...source };
+  delete sourceForProbe.jsLib;
   const probeCtx = (extra = {}) => ({
     scriptProbe,
     sharedVars,
     timeoutMs: opts.scriptProbeTimeoutMs || opts.timeoutMs || 10000,
     maxRequests: opts.maxRequests,
     jsLib: source.jsLib || undefined,
-    source,
+    source: sourceForProbe,
     baseUrl,
     key: PROBE_KEYS[0],
     page: 1,
