@@ -23,7 +23,7 @@
 | JSONPath | 仅手写子集（键、索引、通配、递归、多键）；不支持过滤表达式、切片、函数、比较运算 |
 | JS 脚本执行 | 支持 `@js:` 前缀/内联、`<js>` 块及声明式前缀；默认只读路径与 `scriptProbe` 路径语义不同；`@webjs:` 只识别不执行 |
 | JS 语法 | Node 22 支持现代 ES 语法（class/for-of/async 等），但 `scriptProbe` 路径存在“含 `return` 的函数声明返回空串”缺陷 |
-| `jsLib` | **未接入**：`tools/mvp/src` 无任何引用，仅前端表单 schema 有字段 |
+| `jsLib` | **已支持**（2026-12-28，见 `NODE-ENGINE-UPGRADE.md` §2）：同上下文加载、支持 `this.java`、2MiB payload / 256MB 堆、分阶段错误诊断 |
 | Java binding | 仅实现常用子集；按真实语料静态调用次数约 78.3% 命中现有方法名，其余 41 个方法（`timeFormat`、`getElements`、加密类、浏览器类等）未实现 |
 | 多阶段/变量 | `scriptProbe` 下 `java.put/java.get` 经 `sharedVars` 可跨阶段传递；默认只读路径不含 `put/get` API |
 | 网络与安全 | 统一走 `fetch.js + urlGuard.js`；默认 JS 在独立低权限进程；但 `checkSource(scriptProbe:true)` 注入 `syncHttp` 后实际走同进程 `sandbox_compat` 路径 |
@@ -40,7 +40,7 @@
 | 标准 CSS 选择器与组合器 | 已支持 | `rules.js:11` Cheerio | 依赖 Cheerio/css-select；实测 `:contains/:first/:eq/:lt`、`div > a` 可用；完整 CSS4 伪类集合未逐一验证 |
 | 链式 `@` 操作 | 已支持 | `rules.js:177-225` | `class.info@tag.h1@text` 等双端一致 |
 | 末尾数字索引 / 负数索引 | 已支持 | `rules.js:120-124,160-163` | `tag.a.0`、`tag.a.-1` 双端一致 |
-| `!n` 排除索引 | **部分支持（有缺陷）** | `rules.js:126-130,156-158,211-213` | 已解析 `!n`，但 Cheerio `filter((_, i) => i !== idx)` 回调参数实为 `(index, element)`，`i` 是元素对象导致永远不等于索引；实测 `id.chapters@tag.a!0@text` 返回两章拼接，没有排除首项。JVM POC 正确实现并作为对照 |
+| `!n` 排除索引 | **已支持**（2026-12-28 修复） | `rules.js` `excludeByIndex` | 修正 Cheerio `.filter(fn)` 回调签名 `(index, element)` 与越界处理；POC 16 条声明式表达式与 JVM 100% 一致；另修复 `class.odd.0` / `id.x.-1` 末尾数字索引误判 |
 | `text.关键词` 最小元素 | 已支持 | `rules.js:168-194` | 支持属性读取时上溯最近带属性祖先；POC 实测一致 |
 | `&&` 合并 / `||` 回退 | 已支持 | `rules.js:56-72,275-305` | `splitTop` 不切分 `<js>` 内部；POC 实测 `||` 回退一致 |
 | `##regex##replacement##` | 部分支持 | `rules.js:74-89` | 支持 `##re##` 删除与 `##re##rep##` 全局替换；正则 flags、Legado 更复杂的替换/引号/转义语义未完整验证；无匹配时返回原值 |
@@ -105,14 +105,14 @@
 | `java.log` | 173 | 已支持 | 已支持（事件记录） |
 | `java.md5Encode` | 85 | 已支持 | 已支持 |
 | `java.toast` | 62 | 已支持（转 log） | 已支持（事件记录） |
-| `java.timeFormat` | 50 | **未实现** | 占位返回入参（非真实格式化） |
+| `java.timeFormat` | 50 | **已支持**（`yyyy/MM/dd HH:mm` + 自定义格式/UTC） | 占位返回入参（非真实格式化） |
 | `java.base64Decode` | 38 | 已支持 | 已支持 |
 | `java.refreshExplore` | 35 | **未实现** | **未实现** |
-| `java.t2s` | 32 | **未实现** | 占位返回入参（非真实简繁转换） |
+| `java.t2s` | 32 | **已支持**（OpenCC Apache-2.0 映射，无台湾用词排除表） | 占位返回入参（非真实简繁转换） |
 | `java.longToast` | 25 | **未实现** | 已支持（事件记录） |
-| `java.getElements` | 24 | **未实现**（有 `getAllElement` 但返回文本数组） | **未实现** |
+| `java.getElements` | 24 | **已支持**（返回元素对象数组） | **未实现** |
 | `java.setContent` | 20 | **未实现** | **未实现** |
-| `java.ajaxAll` | 20 | **未实现** | **未实现** |
+| `java.ajaxAll` | 20 | **已支持**（经受控 `syncHttp`，请求上限内） | **未实现** |
 | `java.createSymmetricCrypto` | 20 | **未实现** | **未实现** |
 
 - 现有 Node probe 已提供的方法名覆盖 1801 次调用中的 **1411 次（78.3%）**，其余 **390 次、41 个方法**未实现（包括 `aesBase64DecodeToString`、`toNumChapter`、`getStringList`、`base64DecodeToByteArray`、`startBrowser/startBrowserAwait/webView` 等加密与浏览器/刷新 API）。
@@ -141,28 +141,28 @@
 | 逐跳重定向校验、跨源剥离凭据 | 已支持 | `fetch.js:217-247` | 每次 3xx 重新 `resolvePinnedUrl`；跨源剥离 Authorization/Cookie/Proxy-Authorization（详见 P0 安全报告） |
 | 响应体流式 2 MiB 上限 | 已支持 | `fetch.js:17,46-123,166` | 不信任 Content-Length，压缩前后限制；POC 3 MiB mock 响应经 Node 与 JVM 桥接均截断到 2,097,152 字节 |
 | 独立低权限 JS 沙箱 | 已支持（默认路径） | `sandboxProcess.js:14-206` | nobody(65534) 降权、最小 env、空 cwd、`--experimental-permission` 只读白名单 `tools/mvp`、ulimit、`--max-old-space-size=64`、`--no-experimental-fetch`、`--frozen-intrinsics`、`--disallow-code-generation-from-strings`、`--allow-child-process` |
-| `scriptProbe` 路径隔离 | **部分支持/降级** | `jsSandbox.js:35-58`；`check.js:354` | `runJs`/`runJsAsync` 一旦收到函数型 `syncHttp` 就走同进程 `vm` `compatResult`，附 `sandbox_compat` 事件；`checkSource(scriptProbe:true)` 总是注入 `syncHttp`，因此校验时的脚本实测是**同进程受控 vm，不是独立进程**。默认只读路径不传 `syncHttp`，才走独立进程 |
+| `scriptProbe` 路径隔离 | **已支持隔离**（2026-12-28） | `jsSandbox.js` / `check.js` / `sandboxWorker.js` | 函数型 `syncHttp` 默认 fail-closed（`JS_SANDBOX_COMPAT_FORBIDDEN`），仅测试 Symbol 开关可达；`checkSource` 仅传可序列化策略参数，探针网络仍经 `scriptHttpWorker` → `fetch/urlGuard` |
 | 安全残余风险 | 已有记录 | `sandboxProcess.js:1-13`；`docs/security/P0-SECURITY-AUDIT.md` | 未使用 seccomp/网络 namespace；`--allow-child-process` 为 `scriptHttpWorker` 所需；完整威胁模型以安全报告为准，POC 不改变该边界 |
 
 ## 6. 本次审计发现的 Node 现有缺陷与缺口（有实测复现）
 
-1. **`!n` 排除索引不生效**
+1. ~~**`!n` 排除索引不生效**~~（已于 2026-12-28 修复，见 `NODE-ENGINE-UPGRADE.md`）
    - 源码：`rules.js:156-158`（`next.filter((_, i) => i !== idx)`；Cheerio 回调签名为 `(index, el)`，`i` 实际是元素）。
    - 实测：`id.chapters@tag.a!0@text` 期望“第二章 修习”，Node 返回“第一章 陨落的天才\n第二章 修习”；JVM POC 正确。
    - 影响：依赖 `!n` 排除表头/首项的目录或列表规则会多出/错选行。
-2. **`scriptProbe` 路径含 `return` 的函数声明返回空字符串**
+2. ~~**`scriptProbe` 路径含 `return` 的函数声明返回空字符串**~~（已修复）
    - 源码：`jsRuntimeCore.js:327,349-350`，`captureSrc` 以 `;` 开头（`:327`），拼入 `return ${captureSrc}` 得到 `return ;({...})`，ASI 使函数提前返回 `undefined`，`pickOutput` 无有效值后返回空串。
    - 实测：`function f(a){ return a*2; } result = f(3);` 在 `scriptProbe` 下 `ok=true, value=''`；非 probe 路径返回 `'6'`；JVM 返回 `'6'`。
    - 影响：真实书源大量使用函数声明/类方法内含 `return`（例如先定义工具函数再计算规则结果），会造成静默空结果而不是报错。
-3. **`jsLib` 未加载**
+3. ~~**`jsLib` 未加载**~~（已修复）
    - 证据：`tools/mvp/src` 无任何 `jsLib` 引用；只有前端 `formSchema.js:98` 字段。
    - 实测：用例 `js_lib_function` Node 报 `wrap is not defined`；即使测试工具手动把 jsLib 拼到代码前，也受缺陷 2 影响得到空值；JVM POC 正确得到 `[公共库]`。
    - 影响：38 个真实书源含 jsLib（corpus 统计），其脚本依赖公共库函数，当前 Node 校验/运行会直接失败或结果错误。
-4. **`checkSource` 脚本实测未走独立沙箱**
+4. ~~**`checkSource` 脚本实测未走独立沙箱**~~（已修复，fail-closed）
    - 证据：`check.js:354` 始终创建/注入 `syncHttp`；`jsSandbox.js:55-58` 检测到函数型 `syncHttp` 即调用 `compatResult`（同进程 `node:vm`）并附 `sandbox_compat`。
    - 实测：POC 中 JS 样例源 `checkSource({scriptProbe:true})` 产生 `sandbox_compat` 事件，无独立进程隔离；而默认 `runJsAsync` 不注入 `syncHttp` 时返回 `isolated:true, degraded:false`。
    - 影响：校验高不可信脚本时隔离强度与默认路径不一致；必须显式审计和后续收敛。
-5. **`@webjs:` 只识别不执行**
+5. **`@webjs:` 只识别不执行** → 改为显式 `JS_WEBJS_UNSUPPORTED` 诊断（2026-12-28）
    - 证据：`rules.js:41-54`；`extractJs` 仅处理 `@js:` 与 `<js>`，对 `@webjs:` 返回 `null`。
    - 影响：包含 `@webjs:`（网页版脚本规则）的书源不会被正确执行，可能被当作空脚本处理。
 
@@ -205,10 +205,10 @@
 - 搜索 URL `,{options}` 的 headers/body；未覆盖完整 Legado 选择器/JSONPath 全集；Node 端 `java.get` 双语义（URL/变量）与 Legado 细节未完全对照。
 
 ### 不支持
-- `jsLib` 加载与执行。
-- `@webjs:` 实际执行。
+- `jsLib` 加载与执行（2026-12-28 已支持；JSON 对象引用外部 URL 需 probe 且经受控网络层）。
+- `@webjs:` 实际执行（显式 `JS_WEBJS_UNSUPPORTED`，需客户端 WebView）。
 - `loginUrl` / `loginCheckJs` / `bookSourceHeader` / `sourceRegex` / `replaceRegex` / `preUpdateJs` / `callBackJs` / `webJs` / `nextTocUrl` / `nextContentUrl` / `tocUrlReplace`。
-- 加密/浏览器/刷新/内容处理等 41 个真实语料 `java.*` 方法（`timeFormat`、`t2s`、`getElements`、`getStringList`、`base64DecodeToByteArray`、`ajaxAll`、`createSymmetricCrypto`、`aesBase64DecodeToString`、`startBrowser*`/`webView` 等）。
+- 加密/浏览器/刷新/内容处理等其余 35 个真实语料 `java.*` 方法（`createSymmetricCrypto`、`aesBase64DecodeToString`、`startBrowser*`/`webView`、`androidId`、`refreshExplore` 等）；`timeFormat`/`t2s`/`getElements`/`getStringList`/`base64DecodeToByteArray`/`ajaxAll` 已于 2026-12-28 补齐，未实现方法均返回 `JAVA_API_UNSUPPORTED` 结构化诊断。
 - JSONPath 过滤表达式、切片、函数、运算；`@webjs:`；完整 Legado Java/KUreader API。
 
 ### 未验证

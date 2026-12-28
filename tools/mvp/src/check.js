@@ -1,4 +1,6 @@
 'use strict';
+const { AsyncLocalStorage } = require('node:async_hooks');
+'use strict';
 /**
  * 酷阅 (CalibreMD3 BookSourceCheckRepository) aligned single-source checker.
  * Dual branch (search / discovery) x checkBook (info / toc / content),
@@ -7,7 +9,23 @@
  */
 const { httpGet, httpRequest } = require('./fetch');
 const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs, extractInlineJs } = require('./rules');
-const { runJsAsync, makeSyncHttp } = require('./jsSandbox');
+const { runJsAsync } = require('./jsSandbox');
+
+/** 统一收集脚本隔离元数据，供 checkSource 返回（AsyncLocalStorage 保障并发请求互不污染）。 */
+const isolationStore = new AsyncLocalStorage();
+function recordIsolation(js) {
+  const state = isolationStore.getStore();
+  if (!state || !js || !js.isolation) return js;
+  const iso = js.isolation;
+  const prev = state.isolation || { isolated: true, degraded: false, reasons: [] };
+  state.isolation = {
+    isolated: prev.isolated && iso.isolated !== false,
+    degraded: prev.degraded || iso.degraded === true,
+    reasons: [...new Set([...prev.reasons, ...(iso.reasons || [])])],
+  };
+  return js;
+}
+async function runRuleJs(code, ctx) { return recordIsolation(await runJsAsync(code, ctx)); }
 const { looksLikeJsonPathRule, evalSimpleJsonPath } = require('./jsonPath');
 
 /** 搜索探测词：首选「我的」（常见字，站点命中率高），无结果时按候选顺序复核，避免把「空搜索结果」误判为「规则失效」。 */
@@ -74,13 +92,14 @@ function parseSearchUrl(expr, baseUrl, key = PROBE_KEYS[0]) {
   const raw = String(expr || '').trim();
   if (!raw || raw === '-') return { disabled: true, error: '搜索链接规则为空' };
   if (isScriptRule(raw)) return { script: extractJs(raw), raw };
-  const opt = raw.match(/^(.*?)\s*,\s*(\{[\s\S]*\})\s*$/);
-  let urlPart = opt ? opt[1].trim() : raw;
+  // Legado 允许在 URL / 选项块之后内联 @js: 做初始化（如 java.put('key',key)）；
+  // 先剥离尾部脚本，再解析末尾 ,{...} JSON 选项块
+  let inlineScript = extractInlineJs(raw);
+  const head = inlineScript !== null ? raw.split(/@js:/i)[0].trim() : raw;
+  const opt = head.match(/^(.*?)\s*,\s*(\{[\s\S]*\})\s*$/);
+  let urlPart = opt ? opt[1].trim() : head;
   let options = {};
   if (opt) { try { options = JSON.parse(opt[2]); } catch (_) {} }
-  // Legado 允许在 URL 末尾内联 @js: 做初始化（如 java.put('key',key)），与共享脚本变量配合
-  const inlineScript = extractInlineJs(urlPart);
-  if (inlineScript !== null) urlPart = urlPart.split(/@js:/i)[0].trim();
   urlPart = fillTemplate(expandPageBrackets(urlPart, 1), { key, page: '1', 'page-1': '0' });
   if (!/^https?:\/\//i.test(urlPart)) {
     // 支持相对路径（如 modules/article/search.php、/search.php），按书源根地址补全
@@ -142,7 +161,7 @@ async function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, js
     }
     const code = extractJs(head);
     if (code) {
-      const js = await runJsAsync(code, { ...jsCtx, html: body, baseUrl, result: body, json: doc, outputHints: ['result', 'Json', 'json'] });
+      const js = await runRuleJs(code, { ...jsCtx, html: body, baseUrl, result: body, json: doc, outputHints: ['result', 'Json', 'json'] });
       events.push(...(js.events || []));
       if (!js.ok) {
         stepLog.push({ field: `${branch}.bookList`, status: 'needs_client_test', errorKind: js.errorKind });
@@ -170,7 +189,7 @@ async function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, js
         if (!code) return null;
         const prefix = part.split(/<js>|@js:/i)[0].trim();
         const prior = prefix ? evalSimpleJsonPath(first, prefix.startsWith('$') ? prefix : `$.${prefix.replace(/^\./, '')}`).value : '';
-        const js = await runJsAsync(code, { ...jsCtx, html: body, baseUrl, result: prior === undefined ? '' : String(prior), json: first, outputHints: ['result'] });
+        const js = await runRuleJs(code, { ...jsCtx, html: body, baseUrl, result: prior === undefined ? '' : String(prior), json: first, outputHints: ['result'] });
         events.push(...(js.events || []));
         if (!js.ok) return null;
         return js.value.trim();
@@ -242,13 +261,14 @@ async function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCt
   const start = Date.now();
   const r = evaluateRule(expr, html, baseUrl);
   if (r.needsJs) {
-    const js = await runJsAsync(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
+    const js = await runRuleJs(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
+    const passed = js.ok === true && String(js.value ?? '').trim() !== '';
     stepLog.push({
-      field: fieldName, status: js.ok ? 'passed' : 'needs_client_test',
-      errorKind: js.errorKind || 'JS_RUNTIME_REQUIRED', elapsedMs: Date.now() - start,
-      events: js.events, value: js.ok ? redact(js.value).slice(0, 120) : '',
+      field: fieldName, status: passed ? 'passed' : 'needs_client_test',
+      errorKind: passed ? null : (js.errorKind || 'JS_RUNTIME_REQUIRED'), elapsedMs: Date.now() - start,
+      events: js.events, value: passed ? redact(js.value).slice(0, 120) : '',
     });
-    return { value: js.value, status: js.ok ? 'passed' : 'needs_client_test', events: js.events, errorKind: js.errorKind };
+    return { value: js.value, status: passed ? 'passed' : 'needs_client_test', events: js.events, errorKind: passed ? null : (js.errorKind || 'JS_RUNTIME_REQUIRED') };
   }
   const status = r.hits > 0 ? 'passed' : 'failed';
   stepLog.push({
@@ -262,9 +282,10 @@ async function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}
   const listExpr = pickRule(rule, ['bookList']);
   const sel = selectElements(listExpr, html, baseUrl);
   if (sel.needsJs) {
-    const js = await runJsAsync(sel.jsCode, { html, baseUrl, ...jsCtx });
-    stepLog.push({ field: `${branch}.bookList`, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, elapsedMs: 0, events: js.events });
-    return { book: null, status: js.ok ? 'passed' : 'needs_client_test', errorKind: js.errorKind, events: js.events };
+    const js = await runRuleJs(sel.jsCode, { html, baseUrl, ...jsCtx });
+    const passed = js.ok === true && String(js.value ?? '').trim() !== '';
+    stepLog.push({ field: `${branch}.bookList`, status: passed ? 'passed' : 'needs_client_test', errorKind: passed ? null : (js.errorKind || 'JS_RUNTIME_REQUIRED'), elapsedMs: 0, events: js.events });
+    return { book: null, status: passed ? 'passed' : 'needs_client_test', errorKind: passed ? null : (js.errorKind || 'JS_RUNTIME_REQUIRED'), events: js.events };
   }
   if (sel.hits === 0) {
     stepLog.push({ field: `${branch}.bookList`, status: 'failed', errorKind: 'CSS_TOKEN_MISS', hits: 0 });
@@ -288,7 +309,7 @@ async function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}
       // 支持内联形式 tag.a.0@data-bid@js:...（r.jsPrefix 为前段选择器结果）与 @js: 前缀形式
       const prefix = r.jsPrefix !== undefined ? r.jsPrefix : String(expr).split(/@js:/i)[0].trim();
       const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root() }).value : '';
-      const js = await runJsAsync(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
+      const js = await runRuleJs(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
       for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
       if (!js.ok) fieldNeedsJs = true;
       return { value: (js.ok ? js.value : '').trim(), needsJs: !js.ok };
@@ -299,10 +320,12 @@ async function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}
     book = { name, bookUrl, tocUrl: tocExpr ? (await evalRel(tocExpr)).value : '' };
     break;
   }
-  stepLog.push({ field: `${branch}.bookList`, status: 'passed', hits: sel.hits, value: book ? redact(book.name).slice(0, 120) : (fieldNeedsJs ? '字段规则含 @js:，需客户端实测' : '无有效首条') });
   if (!book) {
-    return { book: null, status: fieldNeedsJs ? 'needs_client_test' : 'failed', errorKind: fieldNeedsJs ? 'JS_RUNTIME_REQUIRED' : 'BOOK_FIELDS_EMPTY', events: jsEvents };
+    const status = fieldNeedsJs ? 'needs_client_test' : 'failed';
+    stepLog.push({ field: `${branch}.bookList`, status, hits: sel.hits, value: fieldNeedsJs ? '字段规则含 @js:，需客户端实测' : '无有效首条' });
+    return { book: null, status, errorKind: fieldNeedsJs ? 'JS_RUNTIME_REQUIRED' : 'BOOK_FIELDS_EMPTY', events: jsEvents };
   }
+  stepLog.push({ field: `${branch}.bookList`, status: 'passed', hits: sel.hits, value: redact(book.name).slice(0, 120) });
   return { book, status: 'passed', errorKind: null, events: jsEvents };
 }
 
@@ -325,7 +348,7 @@ function failedStages(stage) {
   return [];
 }
 
-async function checkSource(source, opts = {}) {
+async function checkSourceImpl(source, opts = {}) {
   const started = Date.now();
   const startedAt = new Date().toISOString();
   const s0 = validateS0(source);
@@ -349,26 +372,27 @@ async function checkSource(source, opts = {}) {
     return item;
   };
 
-  // 脚本实测开关：默认关闭（只读沙箱，不自动联网）；开启后受控执行 Legado 脚本 API
+  // 脚本实测开关：默认关闭（只读沙箱，不自动联网）；开启后由独立低权限进程自行创建受控 syncHttp
+  // P0-4：此处不再注入任何函数型依赖，scriptProbe 仅传递可序列化策略参数
   const scriptProbe = opts.scriptProbe === true;
-  const syncHttp = scriptProbe ? (opts.syncHttp || makeSyncHttp()) : null;
   const sharedVars = Object.create(null);
   const probeCtx = (extra = {}) => ({
     scriptProbe,
-    syncHttp,
     sharedVars,
     timeoutMs: opts.scriptProbeTimeoutMs || opts.timeoutMs || 10000,
+    maxRequests: opts.maxRequests,
+    jsLib: source.jsLib || undefined,
     source,
     baseUrl,
     key: PROBE_KEYS[0],
     page: 1,
-    allowPrivate: opts.allowPrivate === true,
+    allowPrivate: opts.allowPrivate,
     ...extra,
   });
 
   if (s0.length) {
     addLog('S0', '契约校验失败: ' + s0.join('; '), { status: 'failed' });
-    return { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', stage_matrix: stage, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], steps, log, evidence, sandbox_events: [], checked_at: startedAt, duration_ms: Date.now() - started, s0_errors: s0 };
+    return { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', stage_matrix: stage, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], steps, log, evidence, sandbox_events: [], isolation: { isolated: true, degraded: false, reasons: [], scriptProbe }, checked_at: startedAt, duration_ms: Date.now() - started, s0_errors: s0 };
   }
   addLog('S0', '契约校验通过（字段类型与必需规则键齐全）', { status: 'passed' });
 
@@ -392,7 +416,7 @@ async function checkSource(source, opts = {}) {
       addLog('SEARCH', 'searchUrl 使用 @js: 脚本，未开启脚本实测', { status: 'needs_client_test' });
       searchAborted = true;
     } else {
-      const js = await runJsAsync(sp.script, probeCtx({ outputHints: ['result', 'searchUrl', 'url'] }));
+      const js = await runRuleJs(sp.script, probeCtx({ outputHints: ['result', 'searchUrl', 'url'] }));
       (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
       if (!js.ok || !js.value.trim()) {
         stage.search = { status: 'needs_client_test', error_kind: js.errorKind || 'JS_RUNTIME_REQUIRED', latency_ms: 0, reason: `searchUrl 脚本实测未得到地址（${js.errorKind || '空结果'}）` };
@@ -419,7 +443,7 @@ async function checkSource(source, opts = {}) {
         break;
       }
       if (parsed.inlineScript && scriptProbe) {
-        const js = await runJsAsync(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
+        const js = await runRuleJs(parsed.inlineScript, probeCtx({ key, page: 1, html: '', baseUrl, outputHints: ['result'] }));
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'SEARCH', ...e }));
         if (js.ok && /^https?:\/\//i.test(js.value.trim())) parsed.url = js.value.trim();
       }
@@ -433,6 +457,7 @@ async function checkSource(source, opts = {}) {
           body,
           headers: options.headers || undefined,
           signal: opts.signal,
+          allowPrivate: opts.allowPrivate,
         });
         stage.search.latency_ms += Date.now() - t0;
         searchHtml = resp.body;
@@ -519,7 +544,7 @@ async function checkSource(source, opts = {}) {
     const resolved = [];
     for (const ep of eps) {
       if (ep.script) {
-        const js = await runJsAsync(ep.script, probeCtx({ outputHints: ['result', 'exploreUrl', 'url'] }));
+        const js = await runRuleJs(ep.script, probeCtx({ outputHints: ['result', 'exploreUrl', 'url'] }));
         (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
         if (js.ok && js.value.trim()) {
           addLog('DISCOVERY', `exploreUrl 脚本实测得到 ${redactUrl(js.value.trim())}`, { status: 'passed' });
@@ -553,7 +578,7 @@ async function checkSource(source, opts = {}) {
       if (scriptProbe) {
         const inline = extractInlineJs(rawEpUrl);
         if (inline !== null) {
-          const js = await runJsAsync(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
+          const js = await runRuleJs(inline, probeCtx({ html: '', baseUrl, result: '', outputHints: ['result', 'url'] }));
           (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'DISCOVERY', ...e }));
           if (js.ok && js.value.trim()) epUrl = js.value.trim();
         }
@@ -561,7 +586,7 @@ async function checkSource(source, opts = {}) {
       try { if (!/^https?:\/\//i.test(epUrl)) epUrl = new URL(epUrl, baseUrl).toString(); }
       catch (_) { /* 交由 httpGet 报错 */ }
       try {
-        const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
+        const resp = await httpGet(epUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
         stage.discovery.latency_ms += Date.now() - t0;
         discoveryHtml = resp.body;
         discoveryBase = resp.finalUrl;
@@ -620,7 +645,7 @@ async function checkSource(source, opts = {}) {
     if (!book.tocUrl && bookUrl) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
+        const resp = await httpGet(bookUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
         stage.info.latency_ms = Date.now() - t0;
         detailHtml = resp.body;
         evidence.push({ phase: 'INFO', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
@@ -650,7 +675,7 @@ async function checkSource(source, opts = {}) {
             // Legado 允许 ruleBookInfo.tocUrl 用 <js>/@js: 动态拼接目录地址（如按 novelId 调接口）；
             // 无联网调用时在沙箱中求值，含联网调用则记 needs_client_test 而非误判「目录失效」。
             const code = String(tr.jsCode || '').replace(/\b(tocurl|tocUrl|toc_url)\s*=/g, 'result =');
-            const js = await runJsAsync(code, probeCtx({ html: resp.body, baseUrl: resp.finalUrl, outputHints: ['result', 'tocurl', 'tocUrl'] }));
+            const js = await runRuleJs(code, probeCtx({ html: resp.body, baseUrl: resp.finalUrl, outputHints: ['result', 'tocurl', 'tocUrl'] }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'INFO', ...e }));
             if (js.ok && js.value.trim()) {
               try { book.tocUrl = new URL(js.value.trim().split('\n')[0], resp.finalUrl).toString(); } catch (_) {}
@@ -677,7 +702,7 @@ async function checkSource(source, opts = {}) {
     } else if (tocUrl && (source.bookSourceType === undefined || source.bookSourceType !== 3)) {
       const t0 = Date.now();
       try {
-        const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
+        const resp = await httpGet(tocUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
         stage.toc.latency_ms = Date.now() - t0;
         evidence.push({ phase: 'TOC', url: redactUrl(resp.url), status: resp.status, charset: resp.charset, bytes: resp.bytes, elapsedMs: resp.elapsedMs });
         const block = detectAntiCrawl(resp);
@@ -710,7 +735,7 @@ async function checkSource(source, opts = {}) {
             // 脚本型 chapterList（如 `ol li a\n<js>...</js>`）：声明式结果作为 result 交给沙箱
             const prefix = String(expr).split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
             const base = prefix ? evaluateRule(prefix, resp.body, resp.finalUrl).value : '';
-            const js = await runJsAsync(tr.needsJs ? tr.jsCode : tocJs[1],
+            const js = await runRuleJs(tr.needsJs ? tr.jsCode : tocJs[1],
               probeCtx({ html: resp.body, baseUrl: resp.finalUrl, result: base, vars: { src: resp.body }, outputHints: ['result', 'chapters', 'Json'] }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'TOC', ...e }));
             if (js.ok) chapters = String(js.value || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -773,7 +798,7 @@ async function checkSource(source, opts = {}) {
           let chapterUrl = '';
           const jsSuffix = chapterExpr.match(/<js>([\s\S]*?)<\/js>/i) || chapterExpr.match(/@js:([\s\S]*)$/i);
           if (jsSuffix && firstHref) {
-            const js = await runJsAsync(jsSuffix[1], probeCtx({
+            const js = await runRuleJs(jsSuffix[1], probeCtx({
               html: resp.body, baseUrl: resp.finalUrl, result: firstHref,
               vars: { chapter: { title: firstTitle, name: firstTitle } },
               outputHints: ['result', 'chapterUrl', 'chapterurl'],
@@ -785,7 +810,7 @@ async function checkSource(source, opts = {}) {
           if (!chapterUrl) chapterUrl = tocUrl;
           const t1 = Date.now();
           try {
-            const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal });
+            const cr = await httpGet(chapterUrl, { timeoutMs: opts.timeoutMs || 10000, signal: opts.signal, allowPrivate: opts.allowPrivate });
             stage.content.latency_ms = Date.now() - t1;
             evidence.push({ phase: 'CONTENT', url: redactUrl(cr.url), status: cr.status, charset: cr.charset, bytes: cr.bytes, elapsedMs: cr.elapsedMs });
             const block = detectAntiCrawl(cr);
@@ -797,7 +822,7 @@ async function checkSource(source, opts = {}) {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
             const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl);
             if (crr.needsJs) {
-              const js = await runJsAsync(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
+              const js = await runRuleJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
               stage.content.status = js.ok ? (js.value ? 'passed' : 'failed') : 'needs_client_test';
               stage.content.error_kind = js.errorKind;
               (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'CONTENT', ...e }));
@@ -869,9 +894,14 @@ async function checkSource(source, opts = {}) {
     failed_stages: failed, failed_stage_labels: failedLabels,
     kuyue_groups: groups, kuyue_invalid_group_names: invalidGroups,
     sandbox_events: sandboxEvents,
+    isolation: { ...((isolationStore.getStore() && isolationStore.getStore().isolation) || { isolated: true, degraded: false, reasons: [] }), scriptProbe },
     steps, log, evidence,
     checked_at: startedAt, duration_ms: Date.now() - started,
   };
+}
+
+function checkSource(source, opts) {
+  return isolationStore.run({ isolation: null }, () => checkSourceImpl(source, opts));
 }
 
 module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, expandPageBrackets, extractFirstBookFromJson, redact, redactUrl, failedStages, STAGE_LABELS };

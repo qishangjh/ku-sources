@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-28T06:03:45.431Z",
+  "timestamp": "2026-12-28T07:25:45.787Z",
   "node": "v22.22.3",
   "java": "20",
   "rhino": "1.9.3",
-  "jvmStartupMs": 61,
+  "jvmStartupMs": 58,
   "total": 12,
   "passed": 12,
   "failed": 0,
@@ -11,25 +11,25 @@
     {
       "name": "declarative: Node Cheerio vs JVM Jsoup 同规则同 HTML 输出一致",
       "ok": true,
-      "elapsedMs": 94,
+      "elapsedMs": 85,
       "detail": "16 expressions matched"
     },
     {
       "name": "jsonpath: Node jsonPath vs JVM Gson JSONPath 同规则同 JSON 输出一致",
       "ok": true,
-      "elapsedMs": 7,
+      "elapsedMs": 6,
       "detail": "9 JSONPath expressions matched"
     },
     {
       "name": "real snippets: 真实书源 JS 片段（AO3/笔趣阁/长佩）双引擎运行结果",
       "ok": true,
-      "elapsedMs": 650,
+      "elapsedMs": 642,
       "detail": "3 real snippets matched"
     },
     {
       "name": "js features: 语法/Java binding/jsLib 双引擎矩阵（Rhino 1.9.3）",
       "ok": true,
-      "elapsedMs": 2328,
+      "elapsedMs": 2292,
       "detail": [
         {
           "id": "expression_basic",
@@ -70,7 +70,7 @@
         {
           "id": "function_decl_return",
           "node": "ok",
-          "nodeValue": "",
+          "nodeValue": "6",
           "jvm": "ok",
           "jvmValue": "6",
           "nodeError": "",
@@ -150,20 +150,20 @@
         },
         {
           "id": "js_lib_function",
-          "node": "fail:JS_SANDBOX_ERROR",
-          "nodeValue": "",
+          "node": "ok",
+          "nodeValue": "[公共库]",
           "jvm": "ok",
           "jvmValue": "[公共库]",
-          "nodeError": "wrap is not defined",
+          "nodeError": "",
           "jvmError": "",
-          "nodeShim": "ok:"
+          "nodeShim": "ok:[公共库]"
         }
       ]
     },
     {
       "name": "variables: java.put/java.get 跨调用变量传递（Node sharedVars vs JVM vars）",
       "ok": true,
-      "elapsedMs": 329,
+      "elapsedMs": 292,
       "detail": {
         "node": "我的-second",
         "jvm": "我的-second"
@@ -172,7 +172,7 @@
     {
       "name": "node checkSource: CSS / JSON / 复杂 JS 样例源均四端通过",
       "ok": true,
-      "elapsedMs": 10042,
+      "elapsedMs": 10189,
       "detail": {
         "css": {
           "verdict": "valid",
@@ -194,14 +194,14 @@
           "contentProbe": [
             "JS[我的]:正文第一段，来自本地 mock 站点。正文第二段，用于双引擎对照。"
           ],
-          "isolation": "sandbox_compat (in-process vm, see audit)"
+          "isolation": "isolated low-privilege process"
         }
       }
     },
     {
       "name": "JVM multi-stage: CSS 样例 搜索→详情→目录→正文（java.ajax 经 Node 安全层）",
       "ok": true,
-      "elapsedMs": 4010,
+      "elapsedMs": 3863,
       "detail": {
         "name": "斗破苍穹-天蚕土豆",
         "info": "斗破苍穹",
@@ -213,17 +213,17 @@
     {
       "name": "JVM multi-stage: JS 样例变量传递、脚本取址与正文 JS（与 Node 结果一致）",
       "ok": true,
-      "elapsedMs": 3163,
+      "elapsedMs": 3158,
       "detail": {
         "name": "斗破苍穹·天蚕土豆",
-        "tocUrl": "http://127.0.0.1:40177/toc/1",
+        "tocUrl": "http://127.0.0.1:36953/toc/1",
         "content": "JS[我的]:正文第一段，来自本地 mock 站点。正文第二段，用于双引擎对照。"
       }
     },
     {
       "name": "security: Rhino 禁用 Java 类访问，仅允许显式桥接对象",
       "ok": true,
-      "elapsedMs": 10,
+      "elapsedMs": 9,
       "detail": [
         {
           "expected": "BLOCKED",
@@ -250,7 +250,7 @@
     {
       "name": "security: JVM java.ajax 复用 Node urlGuard（元数据/回环默认拒绝、响应体 2MiB 上限）",
       "ok": true,
-      "elapsedMs": 1931,
+      "elapsedMs": 1912,
       "detail": {
         "metadataError": "拒绝访问云元数据地址: 169.254.169.254",
         "bodyBytes": 2097152
@@ -259,17 +259,17 @@
     {
       "name": "limits: 超时与网络请求次数上限（Node 隔离进程 vs Rhino 指令观察器）",
       "ok": true,
-      "elapsedMs": 2528,
+      "elapsedMs": 2502,
       "detail": {
-        "nodeTimeoutMs": 955,
+        "nodeTimeoutMs": 974,
         "jvmTimeoutMs": 301,
         "bridgeRequests": 2
       }
     },
     {
-      "name": "audit note: 默认只读沙箱 vs 脚本实测 checkSource compat 路径",
+      "name": "audit note: 默认只读与脚本实测均走独立低权限沙箱（无同进程 compat）",
       "ok": true,
-      "elapsedMs": 151,
+      "elapsedMs": 146,
       "detail": {
         "defaultIsolation": {
           "isolated": true,

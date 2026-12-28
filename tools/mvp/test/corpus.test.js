@@ -1,0 +1,117 @@
+'use strict';
+/**
+ * 离线真实语料回归集：样本抽自 sources/full-670-normalized.json（656 条），
+ * 覆盖 6 类场景（CSS 声明式 / JSONPath / @js: 与 <js> / jsLib / 多阶段变量 / 请求头选项）。
+ * 所有请求均在本地 mock 数据上完成，绝不访问真实外网站点。
+ */
+process.env.KU_ALLOW_PRIVATE = '1';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { evaluateRule, selectElements, extractJs, extractInlineJs } = require('../src/rules');
+const { evalSimpleJsonPath, looksLikeJsonPathRule } = require('../src/jsonPath');
+const { runJsAsync } = require('../src/jsSandbox');
+const { parseSearchUrl } = require('../src/check');
+
+const CASES = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/corpus/cases.json'), 'utf-8'));
+const CATEGORY_LABELS = {
+  css: '纯 CSS 声明式', jsonpath: 'JSONPath 接口', js: '@js: / <js> 脚本',
+  jslib: 'jsLib 公共库', vars: '多阶段 java.put/get', headers: '请求头/选项规则',
+};
+
+function asText(v) {
+  if (v === undefined || v === null) return '';
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+
+/** 将真实规则拆为「声明式前缀 + 脚本体」，模拟 check.js 对规则的真实求值顺序。 */
+function splitRule(expr) {
+  const s = String(expr || '').trim();
+  const m = s.match(/@js:/i);
+  if (m) return { prefix: s.slice(0, m.index).trim(), code: extractInlineJs(s) || s.slice(m.index + 4).trim() };
+  const block = s.match(/<js>([\s\S]*?)<\/js>/i);
+  if (block) return { prefix: s.slice(0, block.index).trim(), code: block[1].trim() };
+  return { prefix: s, code: null };
+}
+
+const results = [];
+for (const c of CASES) {
+  test(`corpus[${c.category}] ${c.id} · ${c.sample}`, async () => {
+    let value = '';
+    let ok = true;
+    let errorKind = null;
+    const sharedVars = {};
+    try {
+      if (c.mode === 'twostep') {
+        const sel = selectElements(c.list_expr, c.html, 'http://x/');
+        assert.ok(sel.hits > 0, 'bookList 未命中');
+        const rowHtml = sel.$.html(sel.elements.eq(0));
+        value = asText(evaluateRule(c.expr, rowHtml, 'http://x/').value);
+      } else if (c.mode === 'evaluate') {
+        value = asText(evaluateRule(c.expr, c.html, 'http://x/').value);
+      } else if (c.mode === 'jsonpath') {
+        const r = evalSimpleJsonPath(JSON.parse(c.html), c.expr);
+        assert.equal(r.ok, true, `JSONPath 解析失败: ${c.expr}`);
+        value = Array.isArray(r.value) ? r.value.map(asText).join('\n') : asText(r.value);
+      } else if (c.mode === 'parse') {
+        const p = parseSearchUrl(c.url, 'http://x/');
+        assert.equal(p.error, undefined, p.error);
+        if (c.expect_option === 'headers') {
+          assert.ok(p.options && p.options.headers, '应解析出请求头选项');
+          value = JSON.stringify(p.options.headers);
+        }
+        if (c.expect_inline) {
+          assert.ok(p.inlineScript || p.script, '应解析出内联脚本');
+          value += (value ? '|' : '') + String(p.inlineScript || p.script).slice(0, 40);
+        }
+      } else if (c.mode === 'runjs') {
+        const { prefix, code } = splitRule(c.code);
+        let resultInput = c.result_input !== undefined ? c.result_input : (c.html || '');
+        if (prefix && looksLikeJsonPathRule(prefix)) {
+          const jr = evalSimpleJsonPath(JSON.parse(c.html), prefix);
+          resultInput = Array.isArray(jr.value) ? jr.value.map(asText).join(',') : asText(jr.value);
+        } else if (prefix) {
+          const pr = evaluateRule(prefix, c.html, 'http://x/');
+          resultInput = asText(pr.value);
+        }
+        const r = await runJsAsync(code || c.code, {
+          scriptProbe: true, html: c.html || '', baseUrl: 'http://x/',
+          result: resultInput, jsLib: c.source.jsLib, vars: c.vars || {},
+          sharedVars, timeoutMs: 4000, allowPrivate: false,
+        });
+        ok = r.ok;
+        errorKind = r.errorKind;
+        value = asText(r.value);
+        if (ok && c.capture_var) {
+          assert.ok(sharedVars[c.capture_var] !== undefined, `应捕获变量 ${c.capture_var}`);
+        }
+      }
+    } catch (e) {
+      ok = false;
+      errorKind = 'RUNNER_EXCEPTION';
+      value = String(e.message || e).slice(0, 160);
+    }
+    if (c.expect_error_kind) {
+      assert.equal(ok, false, `预期结构化诊断 ${c.expect_error_kind}`);
+      assert.equal(errorKind, c.expect_error_kind);
+      results.push({ id: c.id, category: c.category, passed: true, knownIssue: c.expect_error_kind });
+      return;
+    }
+    assert.equal(ok, true, `${c.id}: ${errorKind} ${value}`);
+    if (c.expect !== undefined) assert.equal(value, c.expect, c.id);
+    if (c.expect_contains !== undefined) assert.ok(value.includes(c.expect_contains), `${c.id}: ${value.slice(0, 160)}`);
+    results.push({ id: c.id, category: c.category, passed: true, knownIssue: null });
+  });
+}
+
+test.after(() => {
+  if (process.env.CORPUS_REPORT) {
+    fs.writeFileSync(process.env.CORPUS_REPORT, JSON.stringify({
+      total: CASES.length,
+      categories: Object.fromEntries(Object.keys(CATEGORY_LABELS).map((k) => [k, CASES.filter((c) => c.category === k).length])),
+      results,
+    }, null, 2) + '\n', 'utf-8');
+  }
+});

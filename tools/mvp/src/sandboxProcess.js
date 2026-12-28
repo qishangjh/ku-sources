@@ -20,9 +20,11 @@ const WORKER = path.join(__dirname, 'sandboxWorker.js');
 const MVP_ROOT = path.resolve(__dirname, '..');
 const SANDBOX_UID = 65534;
 const SANDBOX_GID = 65534;
-const MAX_PAYLOAD_BYTES = 256 * 1024;
-const MAX_OUTPUT_BYTES = 256 * 1024;
-const MEMORY_MB = 64;
+// P0-3：真实语料 jsLib 最大 1.42 MB（番茄小说），提高 payload 上限以容纳并给出精确诊断，
+// 不静默截断；同步提高堆上限，CPU/墙钟/输出/文件描述符限制保持不变。
+const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 512 * 1024;
+const MEMORY_MB = 256;
 
 let cachedNodeBin = null;
 

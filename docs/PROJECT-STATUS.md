@@ -4,7 +4,7 @@
 
 ## 一、一句话现状
 
-已完成 **670 条最初书源的全量清洗/去重/分类/校验**、**仓库 67 条漫画源补测**、**对齐酷阅客户端的分层校验体系**，并做出 **Node.js 单条执行 MVP**（网页提取书源 → 酷阅口径校验 → 逐环节日志 → 可复制 AI prompt）与 **本地源库 Web 工具**；安全 P0 已通过 PR #1 合入 `main`（`fd57c4f`），后端事务/迁移/备份恢复/持久化任务升级正在独立分支 `backend-upgrade` 上完成，所有产物与报告已归档在本仓库。
+已完成 **670 条最初书源的全量清洗/去重/分类/校验**、**仓库 67 条漫画源补测**、**对齐酷阅客户端的分层校验体系**，并做出 **Node.js 单条执行 MVP**（网页提取书源 → 酷阅口径校验 → 逐环节日志 → 可复制 AI prompt）与 **本地源库 Web 工具**；安全 P0 已通过 PR #1 合入 `main`（`fd57c4f`），后端事务/迁移/备份恢复/持久化任务升级已通过 PR #2 合并入 `main`（`backend-upgrade` 分支已完成历史使命），所有产物与报告已归档在本仓库。
 
 ## 二、已完成内容
 
@@ -30,7 +30,7 @@
 | 18. 全量书源已校验/未通过拆分 | `scripts/split_verified.py`：源池 798 条按 `identity_key` 去重，产出 `sources/verified.json`（154）与 `sources/not-passed.json`（644）+ 逐条诊断索引 | ✅ | 契约校验与离线 QA 通过 |
 | 19. 工具专用本地源库 | `tools/db/`（Node 内置 SQLite，默认只存不导出）：抓取入库、多选导出、校验全部、校验三天内未校验成功、导出已校验成功；成功自动记录当前时间点、规则变更失效 | ✅ | Web/CLI 晋江实测与离线 QA 通过 |
 | 20. 安全 P0 加固（SSRF / 响应体流控 / JS 沙箱） | 统一 `urlGuard`（协议白名单、IPv4/IPv6 私网与元数据拒绝、DNS 预解析锁定防 Rebinding、逐跳重定向校验、跨源剥离凭据）、`fetch` 2MB 流式上限（压缩前后/不信任 Content-Length）、独立低权限 JS 沙箱进程（nobody 降权、最小 env、权限模型 + `--disallow-code-generation-from-strings` 阻断宿主构造器逃逸）；经 PR #1 合并入 `main` | ✅ | 安全回归 19 项；全量 80→100 项通过；报告见 `docs/security/P0-SECURITY-AUDIT.md` |
-| 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ `backend-upgrade` 分支待合并 | 新增 DB 15 项 + Web 5 项；全量 100/100（MVP 53 + DB 32 + Web 15）；见 `docs/backend/BACKEND-UPGRADE.md` |
+| 21. 后端升级（事务/迁移/备份/持久化任务/统一 API） | 三类数据边界（种子库只读、运行库 `.runtime/library.sqlite`、备份目录 `.runtime/backups`）；`withTransaction`（`BEGIN IMMEDIATE` + SAVEPOINT + BUSY 重试）与 `replaceGroupWithMerged` 原子化/幂等；版本化 Migration `001~003`（checksum 漂移拒绝、迁移前自动备份、失败回滚停止）；原生 `VACUUM INTO` 备份/校验/保留策略/二次确认恢复/失败保护原库；`JobManager` 持久化任务（状态机、取消/重试/并发上限/幂等键/重启恢复防重复写入、`merged` 中间态）；统一 API 信封、参数校验、2MB 体限制、`X-Request-Id`、`/api/v1` 别名、旧接口全兼容；CLI 新增迁移/备份/恢复/任务命令 | ✅ 已通过 PR #2 合并入 `main` | 新增 DB 15 项 + Web 5 项；全量 100/100（MVP 53 + DB 32 + Web 15）；见 `docs/backend/BACKEND-UPGRADE.md` |
 
 ## 三、书源资产清单
 
@@ -82,7 +82,7 @@
 - ✅ 原 P1-6「回归与兼容」→ `validate_json.py` 修复与全量契约校验通过。
 
 ### 下一阶段优先级建议
-0. **P0 · 审阅并合并 `backend-upgrade`**：按 `docs/backend/BACKEND-UPGRADE.md` 复核提交后开 PR 合并到 `main`；合并前确认线上 `.runtime/` 数据未被提交、种子库 hash 未变。
+0. **P0 · 验收 Node 规则引擎生产升级第一轮 PR（Issue #4）**：分支 `node-rules-engine-upgrade` 已修复 4 个 P0、补齐 6 个高频 Java API 与结构化诊断，134/134 测试与 POC 12/12 通过；验收后再授权合并。
 1. **P0 · 人工确认候选集写回**：先复核 `reports/kuyue-candidates/diff.md`（154/119/13 条），确认后运行 `python3 scripts/build_kuyue_sources.py --confirm-write`，并保留备份以便回滚。
 2. **P0 · 补交逐条酷阅五列报告**：当前仓库只有 `kuyue-retest-meta.json` 汇总，缺逐条五列明细；把 `/workspace/processed/kuyue-alignment/*/kuyue-report.json` 归档后以 `--kuyue-report` 重跑生成器，即可实现真正的「五列矩阵 + 三态」联合筛选（`all_four_pass` 仅诊断，不参与启停）。
 3. **P1 · 校验历史与缓存新鲜度展示**：在 `tools/web/` 步骤 3 展示 `checked_at`/`expires_at`/`rules_hash`，规则变动即时标记「需重新校验」（Python `cache.py` 已有 TTL 与策略指纹，主要补 UI 与单条刷新入口）。
@@ -103,3 +103,10 @@
 2. 不包含任何个人账户凭据、密码、GitHub PAT 或 API Token；请勿在调试时填入 Cookie/登录信息并提交到公开仓库。
 3. 成人向站点规则仅作技术存档，不面向未成年人，请勿在受限环境或面向公众的场景分发。
 4. 按「现状」提供，不提供在线可用性承诺或技术支持保证；站点随时可能改版、失效或变更访问策略。
+
+## 2026-12-28 · Node 规则引擎生产升级（第一轮，Issue #4）
+
+- 分支：`node-rules-engine-upgrade`（基线 `main@91d0356`），PR 保持 open 等待验收。
+- 已完成：P0-1 `!n` 排除与 `class.x.N` 索引、P0-2 `return` 包装 ASI、P0-3 `jsLib`（2MiB payload / 256MB 堆、酷阅 `SharedJsScope` 语义、分阶段诊断）、P0-4 生产路径 `scriptProbe` 全面独立低权限进程（fail-closed，零 `sandbox_compat`）；P1-5 `@webjs:` 显式诊断、P1-6 六个高频 Java API、P1-7 `JAVA_API_UNSUPPORTED` 结构化诊断；P2-8 性能对照、P2-9 16 条真实语料离线回归、P2-10 三口径报告。
+- 实测：基线 100/100 → 升级后 **134/134 通过**（MVP 87 + DB 32 + Web 15）；POC 双引擎对照 **12/12 通过**；隔离脚本 median 152–159ms，同进程对照 0.42–0.67ms（仅对照，不作生产路径）。
+- 文档：`docs/rules-engine/NODE-ENGINE-UPGRADE.md`、`docs/rules-engine/perf-2026-12-28.json`、`docs/rules-engine/COMPATIBILITY-AUDIT.md`。
