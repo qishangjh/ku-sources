@@ -1,21 +1,102 @@
 # ku-sources · 书源傻瓜抓取 / 制作 / 校验 / 修改工具
 
-> 给一个网址，自动生成可编辑书源草稿；可视化改规则、逐环节验证命中，改不动就一键复制脱敏上下文找 AI 帮忙。附带一份整理好的书源库与分层校验引擎。
+> 给一个网址，自动生成可编辑书源草稿；可视化改规则、逐环节验证命中，改不动就一键复制脱敏上下文找 AI 帮忙。附带一份整理好的书源库、分层校验引擎与本地源库治理闭环。
 
 ## 核心能力
 
 | 能力 | 说明 |
 |---|---|
-| **网页抓取生成草稿** | 静态 HTML 提取：GET/POST 搜索表单（含隐藏字段）、分页 `{{page}}`、gb18030 编码、列表/书名/目录/正文候选、JSON 数据块与疑似 JSON API；JS 动态渲染页面给**可编辑草稿 + 中文原因**，不空白、不堆栈 |
+| **网页抓取生成草稿** | 静态 HTML 提取：GET/POST 搜索表单（含隐藏字段）、分页 `{{page}}` 与 Legado `<a,b,c>` 括号分页、相对地址、gb18030/GBK 编码；**结构化 HTML 书单优先**于内嵌 JSON 猜测，新增 `.book-li` / `.tt` / `.tjimg` / `.piclist-img` / `div.item` 等列表候选与打分；自动识别分类/榜单入口生成 `exploreUrl` + `ruleExplore`；JS 动态渲染页面给**可编辑草稿 + 中文原因**，不空白、不堆栈 |
 | **站点模板库** | 命中已知站点直接用已验证规则（首个：晋江文学城手机版）；可用 `--template off` 回退通用提取 |
 | **3 步傻瓜向导（Web）** | ① 输入网页 URL / HTML / 单条书源 JSON → ② 表单或 JSON 编辑、实时 S0 字段提示、粘贴 AI 返回 JSON → ③ 三态结论 + 五列矩阵 + 逐环节日志 + AI 求助 prompt |
-| **真实规则校验** | Node MVP 对齐酷阅 `BookSourceCheckRepository` 搜索/发现双分支 × 详情/目录/正文；`@js:` 只读 DOM 绑定（`java.getElement` 等）在 `node:vm` 沙箱内求值，联网脚本拒绝执行并记诊断 |
+| **真实规则校验** | Node MVP 对齐酷阅 `BookSourceCheckRepository` 搜索/发现双分支 × 详情/目录/正文；首选探测词「我的」+ 5 词换词复核；支持 POST 选项、相对 URL、内联 `@js:` 初始化、JSONPath（`$.[*]` / `$..key` / `[0,1]` / `{{$.field}}`）、`<,A>` 分页；输出 `failed_stages` 精确指向卡住的链路 |
+| **只读沙箱 + 脚本实测** | 默认只读 `node:vm` 沙箱求值 `@js:`/`<js>` 的 DOM 绑定（`java.getElement`、`Jsoup.parse` 等），联网脚本记 `needs_client_test` 不误判失效；勾选「脚本实测」或 `--script-probe` 后启用受控 Legado 运行时，通过同步 HTTP worker 真实执行 `java.ajax/get/post` 等联网脚本 |
+| **站点存活判定** | `siteAlive.js` 基于多轮探测输出 `PROTECTED_SUCCESS / ALIVE / ALIVE_BLOCKED / REDIRECT / UNKNOWN / DEAD` 六类；仅停服公告、默认页、域名停放、持续 DNS/连接失败、持续 404/502/503/504 等证据确凿才判 `DEAD`，避免误删 |
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
-| **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志 |
-| **本地源库（只存不导出）** | SQLite 小库 `tools/db/data/library.sqlite`（已随仓库预置 794 条书源及校验状态：成功 432 / 未通过 362，含手机客户端校验合并结果）存放已抓取/上传的源；默认不写 `sources/*.json`，用户按需多选导出、校验全部、校验三天内未校验成功的、导出已校验成功；**校验成功自动记录当前时间点** |
+| **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志；另有 `merge-client` 批量合并手机客户端导出的校验结果 |
+| **本地源库与治理闭环** | SQLite 小库 `tools/db/data/library.sqlite` 随仓库预置（当前 682 条：校验成功 422 / 未通过 260，含审核标记 153 条）；**成功基线保护**贯穿校验、合并、删除；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
 
-**安全边界**：所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘。
+**安全边界**：默认所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；只读沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；开启脚本实测后由独立 `scriptHttpWorker.js` 代理同步 HTTP，仅允许 http/https、拒绝本机/私网地址（防 SSRF）、受总耗时与请求次数上限约束；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘（本机源库单条读取例外放行规则内的公开 API `token=` 模板）。
+
+## 全流程总览
+
+```mermaid
+flowchart TD
+  A[输入层<br/>网页 URL / HTML / 单条书源 JSON / 客户端导出] --> B[抓取与草稿生成 extract.js]
+  B --> B1[站点模板 templates.js 命中?]
+  B1 -->|是| C[已验证规则草稿]
+  B1 -->|否| B2[HTML 结构分析<br/>表单/POST/分页/编码/列表打分/发现入口/JSON API]
+  B2 --> C
+  C --> D[可编辑草稿 + 中文提取说明]
+  D --> E[校验引擎 check.js]
+  E --> E0[S0 契约校验]
+  E0 --> E1[搜索分支 / 发现分支<br/>探测词「我的」→ 换词复核]
+  E1 --> E2[checkBook: 详情 / 目录前2章 / 正文]
+  E2 --> E3[五列矩阵 + failed_stages + 酷阅诊断分组]
+  E3 --> F[输出: 三态结论 / 逐环节日志 / 脱敏 AI prompt]
+  E1 -. 脚本规则 .-> G{脚本实测开关?}
+  E2 -. 脚本规则 .-> G
+  G -->|关 默认| G1[只读沙箱 jsSandbox.js<br/>DOM/Jsoup 求值，联网记 needs_client_test]
+  G -->|开 --script-probe| G2[受控 Legado 运行时<br/>java.ajax/get/post + scriptHttpWorker 公网桥接]
+  G1 --> E3
+  G2 --> E3
+  F --> H[源库写回 store.recordValidation]
+  H --> H1{成功基线保护<br/>原成功且本次失败?}
+  H1 -->|是| H2[仅写诊断 report_json<br/>保留成功时间与 ENABLE，不写失败标签]
+  H1 -->|否| H3[写 verdict / 成功时间 / 分组 未通过:原因]
+  H2 --> I[源库治理]
+  H3 --> I
+  I --> I1[查重与相似对比 → 合并 prompt → 应用合并替换]
+  I --> I2[分片校验 / 失败原因写回 / 审核标记]
+  I --> I3[站点存活复核 siteAlive.js → 仅真 DEAD 删除]
+  I --> I4[客户端实测证据闭环 / merge-client]
+  I --> I5[按需导出 sources/*.json 或 KUreader 导入]
+  I1 --> H
+  I2 --> H
+```
+
+### 子流程 1 · 抓取与草稿生成（`tools/mvp/src/extract.js` + `templates.js`）
+
+1. 识别编码（UTF-8 / gb18030 / GBK）与字符集声明，经唯一礼貌出口 `fetch.js` 取回页面。
+2. 命中站点模板则直接返回已验证规则；否则分析搜索表单（GET/POST + 隐藏字段）、分页变量 `{{page}}` 与 HTML 分页链接。
+3. 打分选择列表结构：优先结构化 HTML 书单，候选含 `div.book-list li`、`ul.book-list li`、`li.book-list`、`div.book-item`、`div.result-item`、`div.list-item`、`div.item`、`.book-li`、`.tt`、`.tjimg`、`.piclist-img`，按含链接比例、文本长度、语义类名评分，并排除 `nav/header/footer`。
+4. 内嵌 JSON 只有在数组元素确实同时具备书名与链接/ID 键时才当 JSON 书单处理，避免 Nuxt/SSR 页里的状态数组把 HTML 书单误判为 JSON 接口；其后才尝试从 `<script>` 静态字符串提取 JSON API 端点（忽略静态资源与动态拼接）。
+5. 从页面的分类/榜单链接自动生成 `exploreUrl` 与 `ruleExplore` 草稿；同时生成书名/作者/详情/目录/正文候选；遇到纯 JS 渲染页面输出可编辑草稿与中文说明。
+
+### 子流程 2 · 校验引擎（`tools/mvp/src/check.js`）
+
+1. **S0 契约校验**：`bookSourceName`、`bookSourceUrl`、`bookSourceType`、三处必需规则键；失败直接 `invalid / QUARANTINE`。
+2. **探测词策略**：首选 `我的`，按 `['我的','小说','三','a','abc123']` 顺序复核；通过 `looksLikeEmptySearch` 识别空 JSON 数组、空提示文案、极短无列表 HTML 等「内容状态」，换词重试，避免误判为「规则失效」；反爬/风控页单独识别，不归入空结果。
+3. **搜索地址解析**：支持 POST 选项 `url,{...}`、相对路径按 `bookSourceUrl` 补全、URL 末尾内联 `@js:` 初始化、`expandPageBrackets` 展开 `<,{{page}}.html>` 分页括号；`extractFirstBookFromJson` 支持 JSONPath 与 JSON 响应字段提取。
+4. **搜索/发现双分支 × checkBook**：任一分支拿到首条书后进入详情、目录（前 2 章）、正文校验，记录 `stage_matrix` 五列状态、`steps`、`evidence`、`sandbox_events` 与酷阅诊断分组。
+5. **失败定位**：`failedStages(stage)` 输出 `failed_stages`（如 `['toc']`、`['search']`），供 Web 与 CLI 打上「部分链路失败（目录）」等具体原因；`needs_client_test / timeout / auth_required / unknown` 属软失败，按 `REVIEW` 处理、绝不自动禁用。
+
+### 子流程 3 · 只读沙箱与脚本实测（`jsSandbox.js` + `scriptHttpWorker.js`）
+
+| 模式 | 开关 | 能力 | 边界 |
+|---|---|---|---|
+| 只读沙箱（默认） | 无 | `@js:` / `<js>` 中的 `java.getElement` / `getString` / `getHtml` / `getAllElement` / `getUrl`、`org.jsoup.Jsoup.parse().select()`、`source` / `cookie` / `cache`、IIFE 与尾表达式返回、Rhino `[a,b]=>` 箭头语法归一化 | 禁 `eval`/`require`/`process`/网络，单脚本 ≤3s；含 `Jsoup.connect` 等联网调用记 `needs_client_test`（`JS_RUNTIME_REQUIRED`），不写「目录失效」等误判 |
+| 脚本实测 | Web 勾选「脚本实测」；CLI `--script-probe`；API `scriptProbe: true` | 在上面基础上开放 `java.ajax/get/post/put`、`getCookie/putCookie/removeCookie`、`encodeURI/decodeURI`（支持 GBK 编码）、`base64Encode/Decode`、`md5Encode`、`sha256`、`source.getBook/getString/get`；`java.put/get` 共享变量贯穿 searchUrl 初始化与 bookList 提取 | 同步 HTTP 由 `scriptHttpWorker.js` 子进程桥接；仅 http/https、DNS 解析后拒绝私网/回环/本机、总耗时 ≤15s、请求数 ≤20、单次 ≤6s、凭据脱敏记入 `sandbox_events` |
+
+典型收益：`#184` 由 `needs_client_test` 实测转为通过，`#605` 发现分支脚本实测通过，`#647` 内联 `@js:` + JSON `<js>` 链路可按实测结果定位。
+
+### 子流程 4 · 站点存活判定与「网站失效」清理（`siteAlive.js`）
+
+针对历史「网站失效」标签的逐条复核（45 条两轮探测 → 5 条真失效删除、40 条重标为存活/反爬/超时/需客户端实测）：
+
+- `PROTECTED_SUCCESS`：已确定成功源直接保护，不删除。
+- `DEAD`：停服公告 / 服务器默认页 / 域名停放页（即使 HTTP 200）、全部探测 DNS 失败、全部连接失败、主页与搜索端点持续 502/503/504、非 API 域名持续 404/410。
+- `ALIVE` / `ALIVE_BLOCKED`：主页 2xx–3xx 或 401/403/429 反爬风控；API 域名根路径 404 不算失效。
+- `UNKNOWN`：超时、维护、偶发错误等证据不足，保留并标记审核。
+
+### 子流程 5 · 源库写回、保护与治理闭环（`tools/db/store.js`）
+
+- **成功基线保护（默认开启 `preserveSuccess=true`）**：`recordValidation` 对已成功源遇到失败只写 `report_json`（带 `baseline_protected: true` 诊断），保留成功时间与 `ENABLE`，清空失败标签；`replaceGroupWithMerged` 在组内已有成功基线且关键规则兼容时保留成功状态；Web `/api/library/delete` 拒绝删除已有成功时间的记录。合并重复共 89 组、88 组应用、删 93 条，成功基线 0 降级。
+- **失败原因可见化**：`failGroup` 写入 `group_name` 的 `未通过:<原因>` 标签（如 `未通过:部分链路失败（目录）`、`未通过:搜索失效`），不污染导出 JSON 里的 `bookSourceGroup`；再次通过自动清除；`backfillFailGroups` 支持历史标签升级回填。
+- **审核标记**：站点存活复核等中间结论写入 `审核:<结论>` 标签（当前 153 条），便于分片继续处理。
+- **重复/相似合并**：`dedupe` 找出相似组 → Web 并排对比或「生成合并 prompt 给 Agent」→ `apply-merge` 原地保留同身份记录（保留 id 与历史）并自动校验一次；`--no-validate` 可跳过。
+- **客户端结果合入**：`merge-client` 按 `identity_key` 对齐 KUreader 导出的 `bookSource.json`；无失效标签记成功，带失效标签或 `// Error: xxx` 记未通过，同时清理书源 JSON 与分组里的历史残留失效标签；`--dry-run` 预演、`--group-only` 只按分组判定。
 
 ## 快速开始
 
@@ -26,10 +107,10 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 15 + DB 13 + Web 7）
+npm test          # 全部离线回归（MVP 34 + DB 15 + Web 8 = 57）
 ```
 
-源库 `tools/db/data/library.sqlite` 已随仓库提交（794 条：校验成功 432、未通过 362，含手机客户端校验结果合并），克隆后无需导入即可直接使用；`.runtime/` 是本机备份/临时目录，不进仓库。
+源库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用；`.runtime/` 是本机备份/临时目录，不进仓库。
 
 ### 方式一：网页界面（推荐）
 
@@ -39,9 +120,9 @@ npm start
 # 浏览器打开 http://127.0.0.1:8765
 ```
 
-- **① 输入 → ② 预览/修改 → ③ 日志/求助**：单条即时流程，可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验。
-- **④ 源库**：抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。
-- **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
+- **① 输入 → ② 预览/修改 → ③ 日志/求助**：单条即时流程，可导出单条 JSON 导入 KUreader，或把 AI prompt 复制给 Agent 修规则后粘贴回步骤 2 复验；步骤 3 的校验同样支持「脚本实测」开关。
+- **④ 源库**：抓取/粘贴的源只入库不导出；支持全选/多选导出、校验全部、校验三天内未校验成功的、导出已校验成功，校验成功自动写入当前时间点，规则变更自动失效需重测。批量校验有实时进度条（`/api/library/validate/status`）与停止按钮（`/api/library/validate/stop`）；勾选「脚本实测」后批量校验会真实执行受控联网脚本（不同根域按并发数并行，同一根域仍严格 1 并发、间隔 ≥1000ms）。
+- **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次，返回 `baseline_protected` 说明；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
 - **合并手机客户端校验结果**：`merge-client --file bookSource.json` 读入酷阅/Legado 导出的书源数组，按 `identity_key` 对齐源库：`bookSourceGroup` 未带失效类标签（`失效` / `校验超时`）即记为校验成功（`valid/ENABLE`、写成功时间、清除旧 `未通过:` 标签）；带失效标签（如 `网站失效`、`搜索目录失效`、`js失效`、`校验超时`）或注释首行 `// Error: xxx`（如 `下载链接为空`）记为未通过，原因写入失败类型与分组 `未通过:<原因>`；同时剔除旧分组里客户端历史残留的失效标签（书源 JSON 的 `bookSourceGroup` 同步清理，规则字段不动）。导出中未命中的书源以 `unmatched` 列出并给出同站点候选。
 
 ### 方式二：源库命令行
@@ -52,11 +133,15 @@ node tools/db/cli.js import --url https://m.jjwxc.net/free   # 抓取入库（�
 node tools/db/cli.js stats                                   # 总数 / 成功 / 三天内未成功
 node tools/db/cli.js list --scope due --days 3               # 待校验队列
 node tools/db/cli.js validate --scope all                    # 校验全部
-node tools/db/cli.js validate --scope due                    # 校验三天内未校验成功的
+node tools/db/cli.js validate --scope due --script-probe     # 校验待重测源并开启脚本实测
+node tools/db/cli.js validate --scope selected --ids 1,2 --workers 4 --timeout 10000
 node tools/db/cli.js export --scope selected --ids 1,2 --out selected.json
 node tools/db/cli.js export --scope successful --out ok.json
-node tools/db/cli.js apply-merge --ids 650,635,797,798,680 --source merged.json  # 用合并结果替换重复组并自动校验（--no-validate 可跳过）
+node tools/db/cli.js dedupe [--threshold 0.86]               # 查重分组
+node tools/db/cli.js apply-merge --ids 650,635,797,798,680 --source merged.json  # 替换重复组并自动校验（--no-validate 可跳过）
 node tools/db/cli.js merge-client --file bookSource.json                          # 合并手机客户端导出的校验结果（--dry-run 预演，--group-only 只按分组判定）
+node tools/db/cli.js group --ids 1,2 --name "综合小说"          # 手工改分组
+node tools/db/cli.js delete --ids 1,2                         # 删除记录
 ```
 
 ### 方式三：单条 MVP 命令行
@@ -67,6 +152,7 @@ npm install --no-audit --no-fund
 node src/cli.js --url https://m.jjwxc.net/free          # 从网页抓取 -> 校验 -> 日志 -> prompt
 node src/cli.js --source examples/jjwxc-source.json     # 校验已有单条书源
 node src/cli.js --url https://m.jjwxc.net/free --template off   # 关闭站点模板，测试通用提取
+node src/cli.js --source my.json --script-probe         # 开启脚本实测（受控联网执行 Legado 脚本）
 ```
 
 输出目录生成 4 个文件：`source.json`（书源）、`report.json`（结构化结果）、`log.md`（逐环节日志）、`prompt.md`（可复制 AI 求助提示词）。
@@ -78,6 +164,19 @@ node src/cli.js --url https://m.jjwxc.net/free
 ```
 
 命中手机版模板 → `enabledExplore=true` → 搜索 / 发现 / 详情 / 目录 / 正文 **五列全通**（发现页 `@js:` 在沙箱内求值命中「桥头楼上」，正文 2753 字），结论 `valid / ENABLE`，沙箱事件 0。Web 端 `/api/extract` + `/api/validate` 结果一致。
+
+### Web API 一览
+
+| 接口 | 用途 |
+|---|---|
+| `POST /api/extract` | URL / HTML → 书源草稿与提取说明 |
+| `POST /api/validate` | 单条校验（支持 `scriptProbe`、`scope=rules_only`、`goal`），返回五列矩阵 + 日志 + prompt |
+| `GET /api/library`、`/api/library/stats`、`/api/library/:id` | 源库列表、统计、单条读取 |
+| `POST /api/library/import`、`/api/library/update`、`/api/library/delete`、`/api/library/group` | 入库、编辑书源（规则变更自动失效）、删除（保护成功源）、改分组 |
+| `POST /api/library/validate`、`/api/library/validate/stop`、`GET /api/library/validate/status` | 批量校验、中止与实时进度 |
+| `POST /api/library/dedupe`、`/api/library/similar`、`/api/library/merge-prompt`、`/api/library/apply-merge` | 查重、相似对比、生成合并 prompt、应用合并并校验 |
+| `POST /api/library/export` | 按需导出书源 JSON |
+| `POST /api/evidence`、`POST /api/prompt` | 客户端实测证据闭环、脱敏 AI 求助 prompt |
 
 ### 其他常用命令
 
@@ -100,18 +199,21 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 tools/
   web/                  3 步向导 + 源库管理 Web 服务与前端（server.js / public/ / test/）
-  db/                   本地 SQLite 源库（store.js / cli.js / client-merge.js / data/library.sqlite，gitignore）
+  db/                   本地 SQLite 源库（store.js / cli.js / client-merge.js / data/library.sqlite 随仓库提交）
   mvp/                  单条执行引擎（CLI、提取、规则求值、沙箱、日志、prompt）
     src/
       cli.js            CLI 入口
-      extract.js        静态 HTML 提取草稿
+      extract.js        静态 HTML 提取草稿（HTML 列表优先 + 发现入口 + JSON API）
       templates.js      站点提取模板库
       fetch.js          唯一礼貌网络出口
       rules.js          CSS / Legado 声明式规则引擎
-      jsSandbox.js      node:vm 只读 DOM 沙箱
-      check.js          五列矩阵与酷阅分组诊断
+      jsonPath.js       轻量 JSONPath 求值（$.[*] / $..key / [0,1] / {{$.field}}）
+      jsSandbox.js      node:vm 只读 DOM 沙箱 + 受控 Legado 脚本实测运行时
+      scriptHttpWorker.js 脚本实测同步 HTTP 桥接子进程（公网校验 / 防 SSRF）
+      siteAlive.js      站点存活六类判定纯函数（真失效证据门槛）
+      check.js          五列矩阵、多探测词复核、脚本实测与酷阅分组诊断
       prompt.js         脱敏 AI 求助 prompt
-    examples/           晋江已验证样例；test/ 离线单测
+    examples/           晋江已验证样例；test/ 离线单测（含 scriptProbe.test.js）
 scripts/
   validate_sources.py   Python S0–S5 + 酷阅五列统一校验入口
   validation/           规则解析、在线探测、缓存、报告与酷阅链路模块
@@ -122,6 +224,18 @@ data/client-verifications.json   脱敏证据库
 docs/                  产品需求、架构设计、进度总览与类图/时序图
 reports/               项目实测日志与清单
 ```
+
+## 当前源库快照与治理记录
+
+| 项目 | 当前状态 |
+|---|---|
+| 源库总数 / 成功 / 未通过 | 682 / 422 / 260（`tools/db/data/library.sqlite`） |
+| 审核标记 | 153 条 `审核:<结论>`（含站点存活、反爬拦截、超时待复核、域名迁移等） |
+| 查重与合并 | 89 组，88 组应用，删除 93 条，794 → 701；成功基线 0 降级 |
+| 仅目录失效专项 | 26 个候选，修复 4 条规则 + #393；成功 374 → 375 |
+| 发现失效专项 | 54 条处理，4 条写回（#6 / #152 / #222 / #547）；成功 375 → 377 |
+| 未通过全量复核 | 310 条带脚本实测复核，45 条新通过 → 422 成功，265 条写回失败原因 |
+| 「网站失效」清理 | 45 条两轮探测，5 条真失效删除（#84 / #239 / #369 / #207 / #160），40 条重标；总数 682 |
 
 ## 已有书源（顺带一提）
 
