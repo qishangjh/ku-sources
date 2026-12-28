@@ -15,7 +15,7 @@
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
 | **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志；另有 `merge-client` 批量合并手机客户端导出的校验结果 |
-| **本地源库与治理闭环** | SQLite 小库 `tools/db/data/library.sqlite` 随仓库预置（当前 682 条：校验成功 422 / 未通过 260，含审核标记 153 条）；**成功基线保护**贯穿校验、合并、删除；侧栏分组树与快捷视图筛选、分组管理与批量打标签、手工顺序（拖拽 / ↑↓，导出顺序同步）；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
+| **本地源库与治理闭环** | SQLite 小库种子 `tools/db/data/library.sqlite` 随仓库预置（682 条：校验成功 422 / 未通过 260，含审核标记 153 条），运行时自动复制到 `.runtime/library.sqlite`（版本化迁移 + 自动备份 + 一键恢复 + 持久化任务队列）；**成功基线保护**贯穿校验、合并、删除；侧栏分组树与快捷视图筛选、分组管理与批量打标签、手工顺序（拖拽 / ↑↓，导出顺序同步）；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
 
 **安全边界**：默认所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；只读沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；开启脚本实测后由独立 `scriptHttpWorker.js` 代理同步 HTTP，仅允许 http/https、拒绝本机/私网地址（防 SSRF）、受总耗时与请求次数上限约束；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘（本机源库单条读取例外放行规则内的公开 API `token=` 模板）。
 
@@ -98,6 +98,16 @@ flowchart TD
 - **重复/相似合并**：`dedupe` 找出相似组 → Web 并排对比或「生成合并 prompt 给 Agent」→ `apply-merge` 原地保留同身份记录（保留 id 与历史）并自动校验一次；`--no-validate` 可跳过。
 - **客户端结果合入**：`merge-client` 按 `identity_key` 对齐 KUreader 导出的 `bookSource.json`；无失效标签记成功，带失效标签或 `// Error: xxx` 记未通过，同时清理书源 JSON 与分组里的历史残留失效标签；`--dry-run` 预演、`--group-only` 只按分组判定。
 
+### 子流程 6 · 迁移、事务、备份恢复与持久化任务（后端升级）
+
+- **三类数据边界**：仓库种子库 `tools/db/data/library.sqlite` 只读（运行时直接打开会报 `SEED_DB_READONLY`，内容不被修改）；用户运行库默认 `.runtime/library.sqlite`（首次启动从种子库复制，`BOOKSOURCE_DB` 可覆盖）；备份目录默认 `.runtime/backups`（`BOOKSOURCE_BACKUP_DIR` 可覆盖）；`.runtime/` 不进 Git，运行数据不会写回仓库种子库。
+- **版本化迁移**：`tools/db/migrations/001~003` 依次建立/升级基线 schema、任务/备份表与查询索引；`schema_migrations` 记录每次执行状态（running/applied/failed）与 checksum（漂移拒绝），`schema_version` 与 `PRAGMA user_version` 同步；每个迁移在独立事务执行，失败回滚当前迁移并安全停止后续迁移；已有业务表的旧库迁移前自动用 `VACUUM INTO` 备份，备份失败则拒绝迁移。
+- **事务与并发**：`withTransaction` 使用 `BEGIN IMMEDIATE` + 嵌套 SAVEPOINT + 失败回滚 + `SQLITE_BUSY` 退避重试；合并替换（读旧行→删旧行→更新/插入→基线保护→一致性校验）、批量打标签、客户端结果合并、历史批量导入、删除/分组等写操作全部显式事务化；合并中途失败完整回滚，多连接并发合并同一重复组按 `identity_key` 幂等收敛，不产生重复/丢失/部分提交。
+- **备份与恢复**：备份使用 SQLite 原生 `VACUUM INTO` 一致快照（先临时文件 + `integrity_check` 再原子重命名），支持手动、周期（`intervalHours` 到期才创建）、保留策略（数量/天数，至少保留最新 1 个）、完整性校验；删除/合并/批量标签等重要写操作前默认自动备份；恢复必须 `confirm:true`（二次确认），恢复前自动创建安全备份，损坏备份拒绝恢复，恢复过程失败自动切回原库，成功后才启用新库并自动迁移旧备份。
+- **持久化 Job Manager**：`jobs` / `job_items` 落盘任务 ID、状态（queued/running/succeeded/failed/cancelled）、时间戳、total/completed/success/failed、当前项、错误、结果、进度与每项结果；支持取消（打断在途请求并保留已完成项）、失败/取消任务重试（已完成项不重跑）、并发上限、幂等键、历史清理；服务重启自动恢复未完成任务，网络校验在事务外执行、写库与标记项完成同事务原子提交；`apply_merge` 的「合并 + merged 中间态」原子提交，重启只补校验不重复合并。
+- **统一 API 契约**：成功 `{success:true,data,meta:{request_id,api_version,timestamp,duration_ms}}`，失败 `{success:false,error:{code,message,details},meta}`；保留旧版 `code:0` 与顶层业务字段、`/api/v1` 前缀别名；2MB 请求体上限（413）、统一参数校验/异常处理、`X-Request-Id` 与请求日志；`GET /api/meta` 暴露 schema/运行库/种子库/备份目录；`GET /api/library?page=&pageSize=` 支持可选分页（不传仍返回全部）。
+- **新接口**：`POST /api/jobs`（创建 validate / apply_merge 异步任务，202；支持幂等键）、`GET /api/jobs`、`GET/DELETE /api/jobs/:id`、`POST /api/jobs/:id/cancel|retry`、`POST /api/jobs/cleanup`；`GET/POST /api/backup`、`POST /api/backup/periodic|verify|prune|restore`。详细设计、Schema 变更、迁移方案、事务/任务架构与残余风险见 [`docs/backend/BACKEND-UPGRADE.md`](docs/backend/BACKEND-UPGRADE.md)。
+
 ## 快速开始
 
 ### 新设备 / 新 Agent 接手（一条龙）
@@ -107,10 +117,10 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 34 + DB 17 + Web 10 = 61）
+npm test          # 全部离线回归（MVP 53 + DB 32 + Web 14 = 99）
 ```
 
-源库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用；`.runtime/` 是本机备份/临时目录，不进仓库。
+种子库 `tools/db/data/library.sqlite` 已随仓库提交（682 条：校验成功 422、未通过 260，含审核标记 153 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
 
 ### 方式一：网页界面（推荐）
 
@@ -144,6 +154,14 @@ node tools/db/cli.js apply-merge --ids 650,635,797,798,680 --source merged.json 
 node tools/db/cli.js merge-client --file bookSource.json                          # 合并手机客户端导出的校验结果（--dry-run 预演，--group-only 只按分组判定）
 node tools/db/cli.js group --ids 1,2 --name "综合小说"          # 手工改分组
 node tools/db/cli.js delete --ids 1,2                         # 删除记录
+node tools/db/cli.js migrate                                  # 查看/执行 schema 迁移与迁移记录
+node tools/db/cli.js backup --reason manual                    # 原生 VACUUM INTO 手动备份
+node tools/db/cli.js backups                                   # 备份列表
+node tools/db/cli.js verify-backup --file backup-xxx.sqlite    # 备份完整性校验
+node tools/db/cli.js restore --file backup-xxx.sqlite --confirm # 一键恢复（必须 --confirm）
+node tools/db/cli.js periodic-backup --interval-hours 24        # 距上次备份到期才创建
+node tools/db/cli.js prune-backups --keep 20                   # 备份保留策略清理
+node tools/db/cli.js jobs [--status failed] [--type validate]  # 任务历史（job --id 查看详情）
 ```
 
 ### 方式三：单条 MVP 命令行
@@ -180,6 +198,11 @@ node src/cli.js --url https://m.jjwxc.net/free
 | `POST /api/library/dedupe`、`/api/library/similar`、`/api/library/merge-prompt`、`/api/library/apply-merge` | 查重、相似对比、生成合并 prompt、应用合并并校验 |
 | `POST /api/library/export` | 按需导出书源 JSON |
 | `POST /api/evidence`、`POST /api/prompt` | 客户端实测证据闭环、脱敏 AI 求助 prompt |
+| `GET /api/meta` | schema 版本与迁移记录、运行库/种子库/备份目录、功能列表 |
+| `POST /api/jobs`、`GET /api/jobs`、`GET/DELETE /api/jobs/:id`、`POST /api/jobs/:id/cancel`、`POST /api/jobs/:id/retry`、`POST /api/jobs/cleanup` | 持久化任务：异步校验/合并、取消、重试、幂等键、历史查询与清理（`/api/library/validate` 与 `/api/library/apply-merge` 旧同步接口内部同样走任务队列并保持响应兼容） |
+| `GET/POST /api/backup`、`POST /api/backup/periodic`、`POST /api/backup/verify`、`POST /api/backup/prune`、`POST /api/backup/restore` | 备份列表/手动备份、周期备份、完整性校验、保留清理、二次确认一键恢复 |
+
+> **统一响应契约**：所有接口成功返回 `{success:true, code:0, data, meta:{request_id, api_version, timestamp, duration_ms}, ...旧版顶层字段}`，失败返回 `{success:false, code:<HTTP状态>, message, error:{code,message,details}, meta}`；支持 `/api/v1/*` 别名。`POST /api/jobs` 返回 202 与 `Location`；请求体上限 2MB（413）；响应头 `X-Request-Id` 与 `meta.request_id` 一致。旧前端使用的顶层字段保持不变。
 
 ### 其他常用命令
 
@@ -194,7 +217,7 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（99 项）
 ```
 
 ## 目录结构（工具主线）
@@ -212,7 +235,7 @@ tools/
       similar.js        相似书源并排对比与合并应用
       formSchema.js     BookSource 8 分区 / 86 字段契约定义
       editor.js         视图导航、步骤 1/2/3 向导与字段表单
-  db/                   本地 SQLite 源库（store.js / cli.js / client-merge.js / data/library.sqlite 随仓库提交）
+  db/                   本地 SQLite 源库（store.js / jobs.js / backup.js / migrator.js / migrations/ / cli.js / client-merge.js / data/library.sqlite 种子库随仓库提交）
   mvp/                  单条执行引擎（CLI、提取、规则求值、沙箱、日志、prompt）
     src/
       cli.js            CLI 入口
