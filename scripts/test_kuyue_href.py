@@ -58,6 +58,41 @@ class KuyueHrefTest(unittest.TestCase):
         )
         self.assertEqual(book, {'bookUrl': 'https://chuangshi.qq.com/detail/44911618', 'tocUrl': ''})
 
+    def test_extract_first_href_combinator_scoped_to_ancestor(self):
+        html = (
+            '<a class="logo" href="//www.17k.com/">首页</a>'
+            '<dt class="read"><a href="/list/3377676.html" target="_blank">点击阅读</a></dt>'
+        )
+        self.assertEqual(kuyue._extract_first_href(html, 'dt.read a@href'), '/list/3377676.html')
+
+    def test_chapter_items_skip_pseudo_links_and_apply_replace_regex(self):
+        toc_html = (
+            '<dl class="Volume"><dt><a class="folding" href="javascript:">- 收起</a></dt>'
+            '<dd><a href="/chapter/3377676/45201020.html"><span class="ellipsis">第一章 收吗？</span></a></dd></dl>'
+            '<dl class="Volume"><dd><a href="/chapter/3377676/45207087.html"><span class="ellipsis">第二章 银针封穴</span></a></dd></dl>'
+        )
+        chapters = kuyue.extract_chapter_items(
+            toc_html, 'text/html',
+            {
+                'chapterList': '@css:dl.Volume>dd>a',
+                'chapterName': '@css:span.ellipsis@text',
+                'chapterUrl': 'href##^/chapter/##//h5.17k.com/chapter/##',
+            },
+            'https://www.17k.com/list/3377676.html',
+        )
+        self.assertEqual(chapters[0]['title'], '第一章 收吗？')
+        self.assertEqual(chapters[0]['url'], 'https://h5.17k.com/chapter/3377676/45201020.html')
+        self.assertEqual(chapters[1]['url'], 'https://h5.17k.com/chapter/3377676/45207087.html')
+
+    def test_json_url_template_interpolation(self):
+        body = '{"status":{"code":0},"data":{"lists":[{"id":3377676,"bookName":"我的透视超给力"}]}}'
+        book = kuyue.extract_first_book(
+            body, 'application/json', 'search',
+            {'bookList': '$.data.lists[*]', 'bookUrl': 'https://h5.17k.com/book/{{$.id}}.html'},
+            'http://api.17k.com/book/search/list',
+        )
+        self.assertEqual(book, {'bookUrl': 'https://h5.17k.com/book/3377676.html', 'tocUrl': ''})
+
     def test_empty_toc_url_falls_back_to_detail_url(self):
         detail_url = 'https://m.xiifan.com/novel/289790.html'
         detail_html = (
