@@ -125,6 +125,7 @@ export function showView(v, { updateHash = true } = {}) {
   window.scrollTo({ top: 0 });
   const sc = document.querySelector('.content');
   if (sc) sc.scrollTop = 0;
+  if (v === 'debug') actions.refreshDebugOptions?.();
 }
 document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => {
   if (b.dataset.view === 'step1') state.editingId = null;

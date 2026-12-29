@@ -65,15 +65,16 @@ test('Phase 1：成功基线三分口径严格互斥且合计一致', async (t) 
   });
 });
 
-test('Phase 1：前端筛选收敛到无异常基线，并保留 confirmed / baseline / diagnostic 三个可核对入口', () => {
+test('Phase 1：筛选收敛到无异常基线，并保留 confirmed / baseline / diagnostic 三个可核对入口', () => {
   const utils = fs.readFileSync(path.join(PUBLIC, 'js', 'utils.js'), 'utf8');
   const lib = fs.readFileSync(path.join(PUBLIC, 'js', 'library.js'), 'utf8');
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const filterJs = fs.readFileSync(path.join(__dirname, '..', 'filter.js'), 'utf8');
   assert.match(utils, /key: 'success', label: '成功基线（无复测异常）'/);
   assert.match(utils, /key: 'baseline', label: '全部成功基线/);
   assert.match(utils, /key: 'confirmed', label: '本地实测通过/);
-  assert.match(lib, /if \(key === 'success'\) return item\.successful === true && !item\.diagnostic;/);
-  assert.match(lib, /if \(key === 'confirmed'\) return item\.success_basis === 'local_four_pass';/);
+  assert.match(filterJs, /if \(key === 'success'\) return item\.successful === true && !item\.diagnostic;/);
+  assert.match(filterJs, /if \(key === 'confirmed'\) return item\.success_basis === 'local_four_pass';/);
   assert.match(lib, /const ok = \(state\.stats\.successful \?\?/, '统计卡主数字排除复测异常');
   assert.match(html, /成功基线（无复测异常）/);
   assert.match(lib, /复测异常.*另计/, '导出与统计脚注明确复测异常单列');

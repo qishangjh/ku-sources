@@ -7,7 +7,10 @@ COLS.forEach((c) => { if (typeof widths[c.key] !== 'number' || widths[c.key] < c
 
 export const state = {
   widths,
-  items: [],
+  items: [], // 当前页行（服务端分页，不再缓存全量 682 条）
+  pagination: { page: 1, page_size: 50, total: 0, pages: 1 },
+  facets: null, // 服务端分面计数（侧栏与筛选弹窗）
+  debugOptions: null, // 调试台下拉全量简表（进入调试台时按需加载）
   stats: { total: 0, successful: 0, due_not_successful_within_days: 0, days: 3, last_checked_at: null },
   groupStats: { groups: [], auto_tags: [], ungrouped: 0 },
   days: 3,

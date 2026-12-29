@@ -9,10 +9,12 @@ const STAGES = [
 let draftSource = null;
 let lastResult = null;
 
-export function refreshDebugOptions() {
+export async function refreshDebugOptions() {
   const sel = $('dbg-source-select');
   if (!sel) return;
-  const items = actions.getDebugSources?.() || [];
+  let items = [];
+  try { items = (await actions.getDebugOptions?.()) || actions.getDebugSources?.() || []; }
+  catch (_) { items = actions.getDebugSources?.() || []; }
   const prev = sel.value;
   sel.innerHTML = '<option value="">— 选择源库书源 —</option>' + items.map((x) =>
     `<option value="${x.id}">#${x.id} ${esc(x.name)}${x.successful ? ' · 成功基线' : ''}</option>`).join('');
