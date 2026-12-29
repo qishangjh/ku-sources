@@ -562,6 +562,24 @@ class LibraryStore {
     return { items, total, page: p, page_size: size, pages: Math.max(1, Math.ceil(total / size)) };
   }
 
+  /** 轻量全量投影：排除 source_json / log_md / prompt_md，供服务端筛选与分面计算，避免无谓的解析与传输。 */
+  listForFilter({ sort = 'manual' } = {}) {
+    this._ensureOpen();
+    const orderBy = SORT_MODES[sort] || SORT_MODES.manual;
+    const sql = `SELECT id, name, url, type, group_name, identity_key, origin, notes, template,
+      created_at, updated_at, last_checked_at, last_validated_at, last_validated_at_ms,
+      verdict, disposition, all_four_pass, report_json
+      FROM book_sources ORDER BY ${orderBy}`;
+    return this.db.prepare(sql).all().map((r) => {
+      const { report_json, ...rest } = r;
+      return {
+        ...rest,
+        result: report_json ? JSON.parse(report_json) : null,
+        all_four_pass: r.all_four_pass === null ? null : Boolean(r.all_four_pass),
+      };
+    });
+  }
+
   isDue(item, days = 3) {
     const cutoff = Date.now() - Number(days) * DAY_MS;
     return item.last_validated_at_ms === null || item.last_validated_at_ms < cutoff;
@@ -886,7 +904,8 @@ class LibraryStore {
   /** 分组总览：用户分组（含顺序、成功/未通过数）+ 自动标签统计 + 未分组数。 */
   groupStats() {
     this._ensureOpen();
-    const rows = this.list();
+    // 只取分组总览所需列，避免全量解析 source_json / report_json（与原 this.list() 结果完全等价）
+    const rows = this.db.prepare('SELECT group_name, last_validated_at_ms, disposition, verdict FROM book_sources').all();
     const catalog = this.db.prepare('SELECT name, sort_order FROM book_groups ORDER BY sort_order ASC, name ASC').all();
     const order = new Map(catalog.map((r, i) => [r.name, r.sort_order ?? i]));
     const users = new Map();

@@ -24,6 +24,7 @@ const { buildPrompt, selectKnowledgeSections, assertNoPlaintextSecrets, redactDe
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore, SEED_DB, isSuccess } = require('../db/store');
 const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
+const { filterItems, computeFacets, isDue, normalizeFilters } = require('./filter');
 const { detectDuplicates, findSimilar } = require('../db/dedupe');
 const { buildMergePrompt } = require('../db/merge-prompt');
 const { convertSource, detectFormat } = require('../mvp/src/converter');
@@ -650,6 +651,28 @@ async function createAndRunLegacyJob(app, spec) {
   return { job: done, items: jobs.getJobItems(job.id) };
 }
 
+/** 解析列表筛选参数：status/group/type/auto/search 与前端 state.filters 同名同值。 */
+function parseLibraryQuery(url) {
+  const days = [3, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 3;
+  const scope = url.searchParams.get('scope') || 'all';
+  const sort = url.searchParams.get('sort') || 'manual';
+  const filters = normalizeFilters({
+    status: url.searchParams.get('status') || 'all',
+    group: url.searchParams.get('group') || 'all',
+    type: url.searchParams.get('type') || 'all',
+    auto: url.searchParams.get('auto') || 'all',
+    search: url.searchParams.get('search') || '',
+  });
+  return { days, scope, sort, filters };
+}
+
+/** 兼容旧 scope=successful/due 参数；新前端一律 scope=all。 */
+function applyLegacyScope(items, scope, days) {
+  if (scope === 'successful') return items.filter((x) => x.last_validated_at !== null && x.disposition === 'ENABLE' && x.verdict === 'valid');
+  if (scope === 'due') return items.filter((x) => isDue(x, days));
+  return items;
+}
+
 async function dispatch(req, res, app, ctx) {
   const store = app.store;
   const jobs = app.jobs;
@@ -684,26 +707,40 @@ async function dispatch(req, res, app, ctx) {
     }
 
     if (pathname === '/api/library' || pathname === '/api/library/stats') {
-      const days = [3, 7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 3;
-      const scope = url.searchParams.get('scope') || 'all';
-      const search = url.searchParams.get('search') || '';
-      const sort = url.searchParams.get('sort') || 'manual';
+      const { days, scope, sort, filters } = parseLibraryQuery(url);
       if (pathname.endsWith('/stats')) return sendOk(res, ctx, { stats: store.stats(days) });
       const hasPage = url.searchParams.has('page') || url.searchParams.has('pageSize');
       if (hasPage) {
-        const page = Math.max(1, Number(url.searchParams.get('page')) || 1);
         const pageSize = Math.max(1, Math.min(500, Number(url.searchParams.get('pageSize')) || 50));
-        const paged = store.listPage({ scope, days, search, sort, page, pageSize });
-        const pagination = { page: paged.page, page_size: paged.page_size, total: paged.total, pages: paged.pages };
-        return sendOk(res, ctx, {
-          items: paged.items.map(briefItem), stats: store.stats(days), groups: store.groupStats(), pagination,
-        }, { meta: { pagination } });
+        const scoped = applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days);
+        const matched = filterItems(scoped, filters);
+        const total = matched.length;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), pages);
+        const items = matched.slice((page - 1) * pageSize, page * pageSize);
+        const stats = store.stats(days);
+        const groups = store.groupStats();
+        const facets = computeFacets(scoped, filters, stats, groups);
+        const pagination = { page, page_size: pageSize, total, pages };
+        return sendOk(res, ctx, { items, stats, groups, facets, pagination }, { meta: { pagination } });
       }
       return sendOk(res, ctx, {
-        items: store.list({ scope, days, search, sort }).map(briefItem),
+        items: store.list({ scope, days, search: filters.search, sort }).map(briefItem),
         stats: store.stats(days),
         groups: store.groupStats(),
       });
+    }
+    if (pathname === '/api/library/ids') {
+      const { days, scope, sort, filters } = parseLibraryQuery(url);
+      const matched = filterItems(applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days), filters);
+      return sendOk(res, ctx, { ids: matched.map((x) => x.id), total: matched.length });
+    }
+    if (pathname === '/api/library/options') {
+      const items = store.listForFilter({ sort: 'manual' }).map((x) => ({
+        id: x.id, name: x.name, url: x.url,
+        successful: x.last_validated_at !== null && x.disposition === 'ENABLE' && x.verdict === 'valid',
+      }));
+      return sendOk(res, ctx, { items });
     }
     if (pathname === '/api/library/groups') {
       return sendOk(res, ctx, { groups: store.groupStats() });
@@ -780,6 +817,14 @@ async function dispatch(req, res, app, ctx) {
   catch (e) {
     if (e instanceof ApiError) return sendFail(res, ctx, e.status, e.code, e.message, e.details);
     throw e;
+  }
+
+  // 分页后跨页保留选择：仅核验已勾选 id 是否仍存在，避免幽灵 id 影响批量操作
+  if (pathname === '/api/library/selection/valid') {
+    if (!Array.isArray(body.ids)) throw badRequest('ids 必须是数组', 'VALIDATION_ERROR');
+    const ids = [...new Set(body.ids.map(Number).filter(Number.isInteger))].slice(0, 5000);
+    const valid = new Set(ids.length ? store.selectByIds(ids).map((x) => x.id) : []);
+    return sendOk(res, ctx, { ids: ids.filter((id) => valid.has(id)) });
   }
 
   // ---- 向导：提取 / 单条校验 / prompt / 证据 ----

@@ -3,70 +3,51 @@ import { COLS, FILTERS, ICONS, $, api, download, esc, fmt, fmtShort, freshnessOf
 import { state, resetWidths, saveWidths } from './state.js';
 import { actions } from './bridge.js';
 
-actions.getDebugSources = () => state.items;
+actions.getDebugSources = () => state.debugOptions || state.items;
+actions.getDebugOptions = async () => {
+  if (!state.debugOptions) {
+    const d = await api('/api/library/options');
+    state.debugOptions = d.items || [];
+  }
+  return state.debugOptions;
+};
+
+/** 组装服务端分页与筛选查询串；筛选/分面口径由服务端 filter.js 唯一定义。 */
+function queryString(extra = {}) {
+  const params = new URLSearchParams({
+    days: String(activeDays()),
+    sort: state.sortMode,
+    page: String(state.page),
+    pageSize: String(state.pageSize || 50),
+    status: state.filters.status,
+    group: state.filters.group,
+    type: state.filters.type,
+    auto: state.filters.auto,
+    search: state.filters.search,
+    ...extra,
+  });
+  return params.toString();
+}
 
 export async function refreshLib() {
-  const data = await api('/api/library?days=' + activeDays() + '&sort=' + encodeURIComponent(state.sortMode));
+  const data = await api('/api/library?' + queryString());
   state.items = data.items || [];
+  state.pagination = data.pagination || { page: state.page, page_size: state.pageSize, total: state.items.length, pages: 1 };
+  state.page = state.pagination.page;
+  state.facets = data.facets || null;
   state.stats = data.stats || state.stats;
   if (data.groups) state.groupStats = data.groups;
-  const valid = new Set(state.items.map((x) => x.id));
-  [...state.selected].forEach((id) => { if (!valid.has(id)) state.selected.delete(id); });
+  // 跨页选择保留：只剔除已从库中删除的 id
+  if (state.selected.size) {
+    try {
+      const d = await api('/api/library/selection/valid', { ids: [...state.selected] });
+      state.selected = new Set(d.ids || []);
+    } catch (_) { /* 核验失败不阻断列表渲染 */ }
+  }
   actions.renderAll();
-  actions.refreshDebugOptions?.();
 }
 
 function activeDays() { return state.filters.status.startsWith('due') ? Number(state.filters.status.slice(3)) : state.days; }
-function matchCol(item, col, key) {
-  if (key === 'all') return true;
-  const tags = splitTags(item.group_name);
-  if (col === 'status') {
-    if (key === 'success') return item.successful === true && !item.diagnostic;
-    if (key === 'baseline') return item.successful === true;
-    if (key === 'confirmed') return item.success_basis === 'local_four_pass';
-    if (key === 'diagnostic') return item.successful === true && Boolean(item.diagnostic);
-    if (key === 'fail') return item.successful !== true;
-    if (key === 'null') return item.last_validated_at === null;
-    if (key === 'audit') return tags.some((t) => t.startsWith('审核:'));
-    if (key === 'ungrouped') return !tags.some((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
-    return isDue(item, Number(key.slice(3)));
-  }
-  if (col === 'group') {
-    if (key === '__empty__') return !tags.some((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
-    return tags.includes(key);
-  }
-  if (col === 'auto') return tags.includes(key);
-  if (col === 'type') return String(item.type_label || '') === key;
-  return true;
-}
-function matchSearch(item, q) {
-  if (!q) return true;
-  return [item.name, item.url, item.group_name, item.id, item.error_label].some((v) => String(v ?? '').toLowerCase().includes(q));
-}
-function filtered(ignoreCol = null) {
-  const q = String(state.filters.search || '').trim().toLowerCase();
-  return state.items.filter((x) => ['status', 'group', 'type', 'auto'].every((col) => col === ignoreCol || matchCol(x, col, state.filters[col])) && matchSearch(x, q));
-}
-function distinctOptions(col) {
-  const counts = new Map();
-  for (const x of filtered(col)) {
-    if (col === 'group') {
-      const u = splitTags(x.group_name).filter((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'));
-      for (const t of (u.length ? u : ['__empty__'])) counts.set(t, (counts.get(t) || 0) + 1);
-    } else {
-      const k = String(x.type_label || '') || '__empty__';
-      counts.set(k, (counts.get(k) || 0) + 1);
-    }
-  }
-  return [...counts.entries()].map(([key, count]) => ({
-    key,
-    label: col === 'group' ? (key === '__empty__' ? '（空分组）' : key) : (key === '__empty__' ? '（未知类型）' : key),
-    count,
-  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-}
-function filterCount(col, key) {
-  return filtered(col).filter((x) => matchCol(x, col, key)).length;
-}
 function filterLabel(col) {
   const key = state.filters[col];
   if (key === 'all') return '';
@@ -106,11 +87,11 @@ export function renderHead() {
   $('lib-cols').innerHTML = COLS.map((c) => '<col style="width:' + state.widths[c.key] + 'px">').join('');
   // 表格宽度随列宽之和自适应；不再硬性拉宽到 1300px，否则标准屏下「操作」列会被挤出视口
   $('lib-table').style.width = Math.max(1024, COLS.reduce((s, c) => s + state.widths[c.key], 0)) + 'px';
-  const all = filtered();
+  const all = state.items;
   const allSel = all.length > 0 && all.every((x) => state.selected.has(x.id));
   $('lib-thead').innerHTML = COLS.map((c) => {
     let inner;
-    if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前筛选结果"></div>';
+    if (c.key === 'check') inner = '<div class="th-inner align-center"><input type="checkbox" id="check-all" ' + (allSel ? 'checked' : '') + ' title="全选/取消当前页（全选筛选结果请用顶部「全选」按钮）"></div>';
     else if (c.key === 'order') inner = '<div class="th-inner align-center"><span class="th-label">顺序</span></div>';
     else if (c.filter) {
       const active = state.filters[c.filter] !== 'all';
@@ -129,12 +110,17 @@ export function renderHead() {
   document.querySelectorAll('.col-resizer').forEach(bindResize);
 }
 
-async function saveOrder(orderedIds) {
+async function saveOrder(pageOrderedIds) {
   if (state.sortMode !== 'manual') {
     state.sortMode = 'manual';
     $('lib-sort').value = 'manual';
   }
   try {
+    // 分页后只拿到当前页顺序，先取全库有序 id，再替换当前页对应位置，避免覆盖其它页顺序
+    const full = await api('/api/library/ids?sort=manual');
+    const inPage = new Set(pageOrderedIds);
+    let k = 0;
+    const orderedIds = (full.ids || []).map((id) => (inPage.has(id) ? pageOrderedIds[k++] : id));
     await api('/api/library/reorder', { ordered_ids: orderedIds });
     await refreshLib();
     toast('✓ 已保存书源顺序，导出顺序同步更新', 'ok');
@@ -190,18 +176,15 @@ function bindOrderEvents(rows) {
 }
 
 export function renderBody() {
-  const rows = filtered();
-  const pageSize = state.pageSize || 50;
-  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  if (state.page > pages) state.page = pages;
-  const start = (state.page - 1) * pageSize;
-  const pageRows = rows.slice(start, start + pageSize);
+  const rows = state.items;
+  const start = (state.page - 1) * (state.pageSize || 50);
+  const total = state.pagination?.total ?? rows.length;
   if (!rows.length) {
     $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换左侧分组 / 快捷视图，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
     $('empty-clear').addEventListener('click', () => clearFilters());
     return;
   }
-  $('lib-tbody').innerHTML = pageRows.map((r, i) => {
+  $('lib-tbody').innerHTML = rows.map((r, i) => {
     const diag = Boolean(r.successful && r.diagnostic);
     const errCls = diag ? 'warn' : (r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : ''));
     const errText = diag ? '复测：' + esc(r.diagnostic.error_label || '未通过') : (r.successful ? '—' : esc(r.error_label || '—'));
@@ -215,7 +198,7 @@ export function renderBody() {
       '<td data-label="" style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" aria-label="选中书源 #' + r.id + '" ' + (state.selected.has(r.id) ? 'checked' : '') + '></td>' +
       '<td data-label=""><div class="order-cell"><span class="drag-handle" title="按住拖动调整顺序（导出顺序同步）">⋮⋮</span>' +
         '<button class="order-btn" data-dir="-1" title="上移一位" aria-label="上移书源 #' + r.id + '"' + (start + i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button class="order-btn" data-dir="1" title="下移一位" aria-label="下移书源 #' + r.id + '"' + (start + i === rows.length - 1 ? ' disabled' : '') + '>↓</button></div></td>' +
+        '<button class="order-btn" data-dir="1" title="下移一位" aria-label="下移书源 #' + r.id + '"' + (start + i === total - 1 ? ' disabled' : '') + '>↓</button></div></td>' +
       '<td class="id-cell" data-label="ID">' + r.id + '</td>' +
       '<td data-label="名称"><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
       '<td data-label="分组"><input class="group-input" data-id="' + r.id + '" list="group-datalist" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="可输入或从已有分组选择，Enter 保存，不影响成功时间" aria-label="书源 #' + r.id + ' 分组"></td>' +
@@ -267,7 +250,7 @@ async function saveGroup(inp) {
     if (idx >= 0) state.items[idx] = { ...state.items[idx], ...data.item };
     if (data.groups) state.groupStats = data.groups;
     inp.value = data.item.group_name || '';
-    renderSidebar();
+    await refreshLib();
     toast('✓ 已保存 #' + id + ' 分组「' + (data.item.group_name || '空') + '」，成功时间未变动', 'ok');
   } catch (e) {
     const old = state.items.find((x) => x.id === id);
@@ -279,19 +262,18 @@ async function saveGroup(inp) {
 export function renderSidebar() {
   const groups = state.groupStats.groups || [];
   const autos = state.groupStats.auto_tags || [];
+  const qc = state.facets?.quick || {};
   const total = state.stats.total ?? state.items.length;
-  const ok = (state.stats.successful ?? state.items.filter((x) => x.successful === true).length)
-    - (state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length);
-  const confirmed = state.stats.successful_local ?? state.items.filter((x) => x.success_basis === 'local_four_pass').length;
-  const audit = state.items.filter((x) => splitTags(x.group_name).some((t) => t.startsWith('审核:'))).length;
-  const diagnostic = state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length;
+  const ok = qc.success ?? ((state.stats.successful ?? 0) - (state.stats.successful_diagnostic ?? 0));
+  const confirmed = qc.confirmed ?? (state.stats.successful_local ?? 0);
+  const diagnostic = qc.diagnostic ?? (state.stats.successful_diagnostic ?? 0);
   const quick = [
     { col: 'status', key: 'all', label: '全部书源', count: total, dot: '' },
     { col: 'status', key: 'success', label: '成功基线（无异常）', count: ok, dot: 'ok' },
     { col: 'status', key: 'confirmed', label: '本地实测通过', count: confirmed, dot: 'ok' },
     { col: 'status', key: 'diagnostic', label: '基线保护·复测异常', count: diagnostic, dot: 'warn' },
-    { col: 'status', key: 'due3', label: '待重测（3 天）', count: state.items.filter((x) => isDue(x, 3)).length, dot: 'warn' },
-    { col: 'status', key: 'audit', label: '审核中', count: audit, dot: 'info' },
+    { col: 'status', key: 'due3', label: '待重测（3 天）', count: qc.due3 ?? 0, dot: 'warn' },
+    { col: 'status', key: 'audit', label: '审核中', count: qc.audit ?? 0, dot: 'info' },
     { col: 'status', key: 'ungrouped', label: '未分组', count: state.groupStats.ungrouped ?? 0, dot: '' },
   ];
   $('sidebar-quick').innerHTML = quick.map((q) =>
@@ -315,17 +297,16 @@ export function renderSidebar() {
     state.page = 1;
     actions.renderAll();
     closePopover();
-    if (col !== 'status' || key.startsWith('due')) refreshLib().catch((e) => toast('刷新统计失败：' + e.message, 'err'));
+    actions.closeSidebar?.();
+    refreshLib().catch((e) => toast('刷新统计失败：' + e.message, 'err'));
   }));
 }
 function renderStats() {
-  const total = state.stats.total ?? state.items.length;
-  const ok = (state.stats.successful ?? state.items.filter((x) => x.successful === true).length)
-    - (state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length);
+  const total = state.stats.total ?? 0;
+  const ok = (state.stats.successful ?? 0) - (state.stats.successful_diagnostic ?? 0);
   const d = activeDays();
-  const due = d === 3 ? (state.stats.due_not_successful_within_days ?? state.items.filter((x) => isDue(x, d)).length)
-    : state.items.filter((x) => isDue(x, d)).length;
-  const last = state.stats.last_checked_at || state.items.reduce((m, x) => (x.last_checked_at && x.last_checked_at > m ? x.last_checked_at : m), '');
+  const due = state.stats.due_not_successful_within_days ?? 0;
+  const last = state.stats.last_checked_at || '';
   $('st-total').textContent = total;
   $('st-success').textContent = ok;
   const loc = state.stats.successful_local ?? 0;
@@ -344,10 +325,9 @@ function renderStats() {
   document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', state.filters.status === b.dataset.stat));
 }
 export function renderCounts() {
-  const f = filtered().length;
   $('cnt-sel').textContent = state.selected.size;
-  $('cnt-filtered').textContent = f;
-  $('cnt-total').textContent = state.stats.total ?? state.items.length;
+  $('cnt-filtered').textContent = state.pagination?.total ?? 0;
+  $('cnt-total').textContent = state.stats.total ?? 0;
   $('vsel-n').textContent = '(' + state.selected.size + ')';
   $('esel-n').textContent = '(' + state.selected.size + ')';
   $('dsel-n').textContent = '(' + state.selected.size + ')';
@@ -370,31 +350,30 @@ export function renderCounts() {
 }
 export function renderAll() { renderHead(); renderBody(); renderSidebar(); renderStats(); renderCounts(); renderPager(); }
 function renderPager() {
-  const total = filtered().length;
-  const pages = Math.max(1, Math.ceil(total / (state.pageSize || 50)));
-  if (!$( 'page-info')) return;
-  $('page-info').textContent = `第 ${state.page} / ${pages} 页 · 共 ${total} 条（每页 ${state.pageSize || 50}）`;
-  $('page-prev').disabled = state.page <= 1;
-  $('page-next').disabled = state.page >= pages;
+  const p = state.pagination || { page: 1, pages: 1, total: 0, page_size: state.pageSize || 50 };
+  if (!$('page-info')) return;
+  $('page-info').textContent = `第 ${p.page} / ${p.pages} 页 · 共 ${p.total} 条（每页 ${p.page_size}）`;
+  $('page-prev').disabled = p.page <= 1;
+  $('page-next').disabled = p.page >= p.pages;
   const ps = $('page-size');
-  if (ps) ps.value = String(state.pageSize || 50);
+  if (ps) ps.value = String(p.page_size);
 }
+const reload = (msg = '刷新失败') => refreshLib().catch((e) => toast(msg + '：' + e.message, 'err'));
 $('page-size')?.addEventListener('change', (e) => {
   state.pageSize = Number(e.target.value) || 50;
   state.page = 1;
-  actions.renderAll();
+  reload();
 });
-$('page-prev').addEventListener('click', () => { state.page = Math.max(1, state.page - 1); actions.renderAll(); });
+$('page-prev').addEventListener('click', () => { state.page = Math.max(1, state.page - 1); reload(); });
 $('page-next').addEventListener('click', () => {
-  const pages = Math.max(1, Math.ceil(filtered().length / (state.pageSize || 50)));
-  state.page = Math.min(pages, state.page + 1); actions.renderAll();
+  state.page = Math.min(state.pagination?.pages || 1, state.page + 1);
+  reload();
 });
 
 export async function setFilter(col, key) {
   state.filters[col] = key;
   state.page = 1;
   if (col === 'status' && key.startsWith('due')) state.days = Number(key.slice(3));
-  actions.renderAll();
   closePopover();
   try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
 }
@@ -403,15 +382,15 @@ export async function clearFilters() {
   state.page = 1;
   $('top-search').value = '';
   $('top-search-clear').classList.add('hidden');
-  actions.renderAll(); closePopover();
+  closePopover();
   try { await refreshLib(); } catch (e) { toast('刷新统计失败：' + e.message, 'err'); }
 }
 export function openFilterPopover(anchor, col) {
   const pop = $('filter-pop');
   state.popoverCol = col;
-  const opts = col === 'status' ? FILTERS.map((f) => ({ key: f.key, label: f.label, count: filterCount('status', f.key) }))
-    : [{ key: 'all', label: '全部', count: filtered(col).length },
-      ...distinctOptions(col).map((o) => ({ ...o, count: filterCount(col, o.key) }))];
+  const opts = (state.facets?.options?.[col] || []).map((o) => col === 'status'
+    ? { ...o, label: FILTERS.find((f) => f.key === o.key)?.label || o.key }
+    : o);
   const searchable = col === 'group';
   const renderOpts = (list) => '<button class="pop-opt ' + (list.key === state.filters[col] ? ' active' : '') + '" data-key="' + esc(list.key) + '"><span class="pop-radio"></span><span>' + esc(list.label) + '</span><span class="pop-count num">' + list.count + '</span></button>';
   $('filter-options').innerHTML = (searchable ? '<input type="text" id="pop-search" placeholder="搜索分组…" style="width:100%;margin-bottom:8px">' : '')
@@ -443,11 +422,11 @@ $('top-search').addEventListener('input', (e) => {
   const q = e.target.value;
   $('top-search-clear').classList.toggle('hidden', !q);
   clearTimeout(state.searchTimer);
-  state.searchTimer = setTimeout(() => { state.filters.search = q; state.page = 1; actions.renderAll(); }, 180);
+  state.searchTimer = setTimeout(() => { state.filters.search = q; state.page = 1; reload('搜索失败'); }, 180);
 });
 $('top-search-clear').addEventListener('click', () => {
   $('top-search').value = ''; $('top-search-clear').classList.add('hidden');
-  state.filters.search = ''; state.page = 1; actions.renderAll();
+  state.filters.search = ''; state.page = 1; reload('清除搜索失败');
 });
 $('lib-sort').addEventListener('change', (e) => {
   state.sortMode = e.target.value;
@@ -459,7 +438,15 @@ $('btn-reset-width').addEventListener('click', () => {
   renderHead();
   toast('已恢复默认列宽', 'ok');
 });
-$('btn-select-all').addEventListener('click', () => { filtered().forEach((x) => state.selected.add(x.id)); actions.renderAll(); toast('已全选当前筛选的 ' + filtered().length + ' 条书源'); });
+$('btn-select-all').addEventListener('click', async () => {
+  try {
+    const d = await api('/api/library/ids?' + queryString({ page: '1', pageSize: '1' }));
+    const ids = d.ids || [];
+    ids.forEach((id) => state.selected.add(id));
+    actions.renderAll();
+    toast('已全选当前筛选的 ' + ids.length + ' 条书源');
+  } catch (e) { toast('全选失败：' + e.message, 'err'); }
+});
 $('btn-clear-sel').addEventListener('click', () => { state.selected.clear(); actions.renderAll(); });
 
 $('btn-export-success').addEventListener('click', async () => {
@@ -618,8 +605,8 @@ $('repair-body').addEventListener('click', async (e) => {
 export async function runValidate(scope) {
   if (state.validating) return;
   const scopeLabel = scope === 'selected' ? '校验选中' : scope === 'due' ? '校验窗口内未成功' : '校验全部';
-  const total = scope === 'all' ? (state.stats.total ?? state.items.length)
-    : scope === 'due' ? (state.stats.due_not_successful_within_days ?? state.items.filter((x) => isDue(x, activeDays())).length)
+  const total = scope === 'all' ? (state.stats.total ?? 0)
+    : scope === 'due' ? (state.stats.due_not_successful_within_days ?? 0)
       : state.selected.size;
   if (!total) return toast('当前范围没有需要校验的书源');
   state.validating = true;
