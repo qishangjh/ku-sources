@@ -248,7 +248,7 @@ async function refreshPrompt() {
   if (!state.step3.source || !state.step3.result) return;
   try {
     const data = await api('/api/prompt', { source: state.step3.source, result: state.step3.result, extractNotes: state.extractNotes,
-      scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim() });
+      scope: $('s3-scope-rules').checked ? 'rules_only' : 'full', goal: $('s3-goal').value.trim(), includeKnowledge: true });
     state.step3.prompt = data.prompt;
     $('s3-prompt').value = data.prompt;
   } catch (e) { toast('刷新 prompt 失败：' + e.message, 'err'); }

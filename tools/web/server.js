@@ -20,7 +20,7 @@ const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
 const { checkSource, validateS0, failedStages, STAGE_LABELS } = require('../mvp/src/check');
-const { buildPrompt, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
+const { buildPrompt, selectKnowledgeSections, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore, SEED_DB, isSuccess } = require('../db/store');
 const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
@@ -327,7 +327,7 @@ async function evaluateLibraryRow(row, { timeoutMs = 10000, signal = null, scrip
     : await checkSource(row.source, { timeoutMs, signal, scriptProbe });
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
-  const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes });
+  const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes, includeKnowledge: true });
   return { result, logMd, promptMd, failGroup: failGroupLabel(result) };
 }
 
@@ -847,8 +847,13 @@ async function dispatch(req, res, app, ctx) {
   if (pathname === '/api/prompt') {
     const { source, result, extractNotes = [], scope, goal } = body;
     if (!source || !result) throw badRequest('缺少 source 或 result');
-    const prompt = buildPrompt({ source, result, extractNotes, scope: scope === 'rules_only' || scope === 'compact' ? scope : 'full', goal: goal || '' });
-    return sendOk(res, ctx, { prompt });
+    const useKnowledge = body.includeKnowledge === true;
+    const prompt = buildPrompt({
+      source, result, extractNotes,
+      scope: scope === 'rules_only' || scope === 'compact' ? scope : 'full',
+      goal: goal || '', includeKnowledge: useKnowledge,
+    });
+    return sendOk(res, ctx, { prompt, knowledge_sections: useKnowledge ? selectKnowledgeSections(result) : [] });
   }
 
   if (pathname === '/api/evidence') {

@@ -34,6 +34,65 @@ function recordIsolation(js) {
 async function runRuleJs(code, ctx) { return recordIsolation(await runJsAsync(code, ctx)); }
 const { looksLikeJsonPathRule, evalSimpleJsonPath } = require('./jsonPath');
 
+/** 全局 source.header 中被禁止覆盖的底层/走私危险头（其余合法头名按 Legado 语义透传）。
+ *  DNS pinning、请求预算与跨源重定向剥离凭据等安全边界仍在 fetch.js 统一生效。 */
+const SOURCE_HEADER_DENY = new Set([
+  'host', 'content-length', 'connection', 'transfer-encoding', 'upgrade',
+  'proxy-authorization', 'proxy-connection', 'keep-alive', 'te', 'trailer',
+]);
+function parseSourceHeader(raw) {
+  if (!raw) return {};
+  let obj = {};
+  if (typeof raw === 'object' && !Array.isArray(raw)) obj = raw;
+  else if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (s.startsWith('{')) {
+      try { obj = JSON.parse(s); } catch (_) { return {}; }
+    } else {
+      for (const line of s.split(/\r?\n/)) {
+        const m = line.match(/^\s*([\w-]+)\s*:\s*(.+?)\s*$/);
+        if (m) obj[m[1]] = m[2];
+      }
+    }
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    const lk = String(k).toLowerCase();
+    if (SOURCE_HEADER_DENY.has(lk) || !/^[a-z0-9-]{1,64}$/.test(lk)) continue;
+    const val = String(v ?? '').trim();
+    if (val && val.length <= 1024 && !/[\r\n\0]/.test(val)) out[k] = val;
+  }
+  return out;
+}
+function cookieOrigin(url) {
+  try { return new URL(String(url)).origin; } catch (_) { return ''; }
+}
+/** 按同源合并 Set-Cookie 到本地内存 Cookie 罐（仅本次校验生命周期，不写库、不写日志）。 */
+function mergeSetCookie(jar, url, setCookies) {
+  const origin = cookieOrigin(url);
+  if (!origin || !Array.isArray(setCookies) || !setCookies.length) return;
+  const get = (k) => (jar instanceof Map ? jar.get(k) : jar[k]);
+  const set = (k, v) => (jar instanceof Map ? jar.set(k, v) : (jar[k] = v));
+  const del = (k) => (jar instanceof Map ? jar.delete(k) : delete jar[k]);
+  const cur = new Map();
+  for (const part of String(get(origin) || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) cur.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+  }
+  for (const raw of setCookies) {
+    const first = String(raw || '').split(';')[0];
+    const i = first.indexOf('=');
+    if (i <= 0) continue;
+    const name = first.slice(0, i).trim();
+    const expired = /max-age\s*=\s*0+|expires\s*=\s*thu,\s*01 jan 1970/i.test(String(raw));
+    if (expired) cur.delete(name);
+    else cur.set(name, first.slice(i + 1).trim());
+  }
+  const joined = [...cur].map(([k, v]) => `${k}=${v}`).join('; ');
+  if (joined) set(origin, joined.slice(0, 2048));
+  else del(origin);
+}
+
 /** 搜索探测词：首选「我的」（常见字，站点命中率高），无结果时按候选顺序复核，避免把「空搜索结果」误判为「规则失效」。 */
 const PROBE_KEYS = ['我的', '小说', '三', 'a', 'abc123'];
 /** 空结果页特征：搜索端点正常返回，但没有任何匹配书籍。 */
@@ -351,15 +410,29 @@ async function checkSourceImpl(source, opts = {}) {
       url: safe, finalUrl: safe, error: reason, error_kind: 'INVALID_URL',
     };
   };
+  // 全局 header / 同源 Cookie 参与所有阶段请求（对齐 Tthfyth/source 的 source.header 与 CookieStore 语义）
+  const sourceHeaders = parseSourceHeader(source.header);
+  const sharedCookies = new Map();
+  const withSourceRequestOpts = (url, requestOpts = {}) => {
+    const headers = { ...sourceHeaders, ...(requestOpts.headers || {}) };
+    const origin = cookieOrigin(url);
+    const hasCookie = Object.keys(headers).some((k) => k.toLowerCase() === 'cookie');
+    if (origin && sharedCookies.get(origin) && !hasCookie) headers.Cookie = sharedCookies.get(origin);
+    return { ...requestOpts, ...(Object.keys(headers).length ? { headers } : {}) };
+  };
+  const absorbCookies = (url, resp) => {
+    if (resp && resp.setCookies) mergeSetCookie(sharedCookies, resp.finalUrl || url, resp.setCookies);
+    return resp;
+  };
   const guardedHttpRequest = async (url, requestOpts, phase) => {
     const bad = validateRequestUrl(url);
     if (bad) return invalidUrlResponse(url, phase, bad);
-    return httpRequest(url, requestOpts);
+    return absorbCookies(url, await httpRequest(url, withSourceRequestOpts(url, requestOpts)));
   };
   const guardedHttpGet = async (url, getOpts, phase) => {
     const bad = validateRequestUrl(url);
     if (bad) return invalidUrlResponse(url, phase, bad);
-    return httpGet(url, getOpts);
+    return absorbCookies(url, await httpGet(url, withSourceRequestOpts(url, getOpts)));
   };
 
   // 脚本实测开关：默认关闭（只读沙箱，不自动联网）；开启后由独立低权限进程自行创建受控 syncHttp
@@ -373,6 +446,7 @@ async function checkSourceImpl(source, opts = {}) {
   const probeCtx = (extra = {}) => ({
     scriptProbe,
     sharedVars,
+    sharedCookies,
     vars,
     timeoutMs: opts.scriptProbeTimeoutMs || opts.timeoutMs || 10000,
     maxRequests: opts.maxRequests,
@@ -390,6 +464,22 @@ async function checkSourceImpl(source, opts = {}) {
     return { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', stage_matrix: stage, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], steps, log, evidence, sandbox_events: [], isolation: { isolated: true, degraded: false, reasons: [], scriptProbe }, checked_at: startedAt, duration_ms: Date.now() - started, s0_errors: s0 };
   }
   addLog('S0', '契约校验通过（字段类型与必需规则键齐全）', { status: 'passed' });
+
+  // loginUrl 前置登录态建立（对齐 Legado / Tthfyth）：仅同源 Cookie 进入共享罐，失败软降级，不影响主判据
+  const loginUrl = typeof source.loginUrl === 'string' ? source.loginUrl.trim() : '';
+  if (loginUrl && !validateRequestUrl(loginUrl)) {
+    try {
+      const lr = await guardedHttpRequest(loginUrl, {
+        timeoutMs: Math.min(4000, opts.timeoutMs || 10000),
+        headers: source.loginHeader ? parseSourceHeader(source.loginHeader) : undefined,
+      }, 'LOGIN');
+      addLog('LOGIN', lr.ok
+        ? `登录态初始化完成（HTTP ${lr.status}），继续校验`
+        : `登录态初始化返回 HTTP ${lr.status}，继续按公开内容校验`, { status: lr.ok ? 'passed' : 'failed' });
+    } catch (e) {
+      addLog('LOGIN', '登录态初始化异常，继续按公开内容校验：' + redact(String(e.message || e)).slice(0, 120), { status: 'failed' });
+    }
+  }
 
   let entryBook = null;
   let entryBranch = null;

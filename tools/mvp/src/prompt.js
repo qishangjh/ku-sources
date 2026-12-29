@@ -8,6 +8,8 @@
  * - 出口断言覆盖 session= / Cookie: 形态，同时保护规则内合法 token= 代码
  * - scope=compact + 结构化 goal + 返回契约 + 长度预算 + 模板版本 ID
  */
+const fs = require('node:fs');
+const path = require('node:path');
 const PROMPT_TEMPLATE_VERSION = '2.0.0';
 
 // 顺序约定：0-3 为强凭据形态，4 为宽泛关键词形态，5-6 为凭据长度形态
@@ -145,7 +147,65 @@ function buildJsonSection(safeSource, scope) {
   return { text, truncated };
 }
 
-function buildPrompt({ source, result, extractNotes = [], scope = 'full', goal = '' }) {
+/** Legado JSON 书源规则知识库（移植自 Tthfyth/source，MIT）：按失败阶段按需注入，避免整份塞满上下文。 */
+const KNOWLEDGE_PATH = path.join(__dirname, '..', 'assets', 'rule-knowledge-base.md');
+let knowledgeCache = null;
+function loadRuleKnowledge() {
+  if (knowledgeCache) return knowledgeCache;
+  let text = '';
+  try { text = fs.readFileSync(KNOWLEDGE_PATH, 'utf8'); } catch (_) { return { sections: {}, names: [] }; }
+  const sections = {};
+  const names = [];
+  let current = null;
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^##\s+(\d+、[^\n]+)/);
+    if (m) { current = m[1].trim(); names.push(current); sections[current] = [line]; }
+    else if (current) sections[current].push(line);
+  }
+  knowledgeCache = {
+    sections: Object.fromEntries(names.map((n) => [n, sections[n].join('\n').trim()])),
+    names,
+  };
+  return knowledgeCache;
+}
+/** 按失败类型选择最相关的知识章节；总长有上限，保证 AI 上下文仍以真实日志与规则为主。 */
+function selectKnowledgeSections(result = {}) {
+  const { names } = loadRuleKnowledge();
+  const byPrefix = (n) => names.find((x) => x.startsWith(n));
+  const picks = new Set([byPrefix('11、'), byPrefix('1、')]); // AI 输出要求 + 语法说明
+  const kind = String(result.error_kind || '');
+  const failed = Array.isArray(result.failed_stages) ? result.failed_stages : [];
+  if (/CONTRACT_INVALID|CSS_TOKEN_MISS|EMPTY_SEARCH_RESULT|HTTP_/.test(kind) || !failed.length) {
+    for (const n of [byPrefix('4、'), byPrefix('5、'), byPrefix('6、')]) if (n) picks.add(n);
+  }
+  if (/JS_RUNTIME|WEBJS|JAVA/.test(kind)) {
+    for (const n of [byPrefix('3、'), byPrefix('10、')]) if (n) picks.add(n);
+  }
+  for (const st of failed) {
+    const map = { info: '7、', toc: '8、', content: '9、', search: '5、', discovery: '6、' };
+    const n = byPrefix(map[st]);
+    if (n) picks.add(n);
+  }
+  return [...picks].filter(Boolean);
+}
+function buildRuleKnowledgeSection(result) {
+  const { sections } = loadRuleKnowledge();
+  const names = selectKnowledgeSections(result);
+  const chunks = [];
+  let total = 0;
+  for (const n of names) {
+    const body = sections[n] || '';
+    if (total + body.length > 7000) continue;
+    chunks.push(body);
+    total += body.length;
+  }
+  return {
+    text: chunks.length ? ['## 8. Legado JSON 书源规则速查（按当前失败环节精选）', ...chunks].join('\n\n') : '',
+    sections: chunks.length ? names : [],
+  };
+}
+
+function buildPrompt({ source, result, extractNotes = [], scope = 'full', goal = '', includeKnowledge = false }) {
   const effectiveScope = ['compact', 'rules_only', 'full'].includes(scope) ? scope : 'full';
   const safeSource = redactDeep(source);
   const { text: jsonText, truncated: jsonTruncated } = buildJsonSection(safeSource, effectiveScope);
@@ -209,7 +269,9 @@ function buildPrompt({ source, result, extractNotes = [], scope = 'full', goal =
     '',
     '## 7. 我想让你做什么',
     buildGoalSection(goal),
+    '- 请按「探测当前失败环节 → 立刻给出该环节字段修正 → 说明如何复验」的渐进步骤作答，不要一次性猜测整份规则；',
     '- 请按「搜索 → 发现 → 详情 → 目录 → 正文」逐项说明原因，优先给出声明式（CSS/JSONPath）修复方案；',
+    includeKnowledge ? buildRuleKnowledgeSection(result).text : '',
     '- 若必须使用 `@js:` / `<js>`，请说明依赖的客户端环境与可能的登录要求，不要索要任何凭据；',
     '- **返回契约**：只输出可直接替换的字段或 1 条完整书源 JSON，保持 `bookSourceUrl` 与 `bookSourceType` 不变；不得臆造未出现的接口或站点字段；如需登录态请说明客户端环境而非索要凭据；用 ```json 代码块包裹，方便我直接粘贴回工具复验。',
     `- 长度预算：模板 ${PROMPT_TEMPLATE_VERSION}；已截断 ${truncatedItems} 项。`,
@@ -224,4 +286,4 @@ function buildPrompt({ source, result, extractNotes = [], scope = 'full', goal =
   return finished;
 }
 
-module.exports = { buildPrompt, redactDeep, assertNoPlaintextSecrets, PROMPT_TEMPLATE_VERSION, GOAL_TEMPLATES };
+module.exports = { buildPrompt, redactDeep, assertNoPlaintextSecrets, PROMPT_TEMPLATE_VERSION, GOAL_TEMPLATES, buildRuleKnowledgeSection, selectKnowledgeSections };

@@ -517,7 +517,8 @@ function runJsCore(rawCode, ctx = {}) {
   let lastAjaxMeta = null;
   // 同一条书源的多次脚本调用共享 java.put/java.get 状态（如 searchUrl 存 key，bookList 再读取）
   const store = ctx.sharedVars || Object.create(null);
-  const cookies = new Map();
+  // 若上层 checkSource 已建立同源 Cookie 罐，则与其共享，保证搜索→详情→目录→正文的登录态连续
+  const cookies = ctx.sharedCookies instanceof Map ? ctx.sharedCookies : new Map();
   const cacheStore = new Map();
   const sourceObj = {
     key: baseUrl,
