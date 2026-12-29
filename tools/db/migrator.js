@@ -29,8 +29,20 @@ class MigrationError extends Error {
   }
 }
 
+/**
+ * 迁移文件的规范 checksum：统一按 LF 换行计算，避免 Windows core.autocrlf=true
+ * 将仓库中的 LF 文件检出为 CRLF 后与种子库/CI（LF）记录的 checksum 不一致。
+ */
 function fileChecksum(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  return contentChecksum(fs.readFileSync(file).toString('utf8').replace(/\r\n/g, '\n'));
+}
+
+function rawFileChecksum(file) {
+  return contentChecksum(fs.readFileSync(file));
+}
+
+function contentChecksum(content) {
+  return crypto.createHash('sha256').update(content).digest('hex');
 }
 
 function loadMigrations(dir = MIGRATIONS_DIR) {
@@ -43,7 +55,7 @@ function loadMigrations(dir = MIGRATIONS_DIR) {
     if (!mod || !Number.isInteger(mod.version) || typeof mod.up !== 'function') {
       throw new MigrationError(`迁移文件格式非法：${file}（需要导出 version 与 up(db, ctx)）`, { code: 'MIGRATION_FILE_INVALID' });
     }
-    list.push({ ...mod, file: full, filename: file, checksum: fileChecksum(full) });
+    list.push({ ...mod, file: full, filename: file, checksum: fileChecksum(full), checksumRaw: rawFileChecksum(full) });
   }
   list.sort((a, b) => a.version - b.version);
   const seen = new Set();
@@ -105,7 +117,8 @@ function runMigrations(db, options = {}) {
 
   const list = (injected || loadMigrations(migrationsDir)).map((m) => ({
     ...m,
-    checksum: m.checksum || (m.file && fs.existsSync(m.file) ? fileChecksum(m.file) : crypto.createHash('sha256').update(String(m.version) + ':' + String(m.name)).digest('hex')),
+    checksum: m.checksum || (m.file && fs.existsSync(m.file) ? fileChecksum(m.file) : contentChecksum(String(m.version) + ':' + String(m.name))),
+    checksumRaw: m.checksumRaw || (m.file && fs.existsSync(m.file) ? rawFileChecksum(m.file) : (m.checksum || contentChecksum(String(m.version) + ':' + String(m.name)))),
   })).sort((a, b) => a.version - b.version);
 
   const existingTablesBefore = tableNames(db);
@@ -117,7 +130,8 @@ function runMigrations(db, options = {}) {
   // 已应用迁移的 checksum 不允许漂移（防止悄悄改写历史）
   for (const m of list) {
     const row = appliedMap.get(m.version);
-    if (row && row.status === 'applied' && row.checksum !== m.checksum) {
+    // 兼容两种行尾下已应用的历史 checksum，但内容真正漂移仍会安全停止
+    if (row && row.status === 'applied' && row.checksum !== m.checksum && row.checksum !== m.checksumRaw) {
       throw new MigrationError(`迁移 v${m.version} 已应用但 checksum 不一致，已安全停止（请恢复原迁移文件或新增版本）`, {
         code: 'MIGRATION_CHECKSUM_MISMATCH', version: m.version, name: m.name,
       });

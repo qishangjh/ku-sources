@@ -37,7 +37,10 @@ function runComparison(source, { timeoutMs = 10000 } = {}) {
   fs.writeFileSync(file, serialized, 'utf8');
   const started = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(bin, [file], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
+    // Windows 无法直接执行带 #!/bin/sh shebang 的脚本，按 shebang 交给 sh 解释
+    const child = (process.platform === 'win32' && /\.(sh|bash)$/i.test(bin))
+      ? spawn('sh', [bin.split(path.sep).join('/'), file.split(path.sep).join('/')], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } })
+      : spawn(bin, [file], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env } });
     let stdout = '', stderr = '', done = false;
     const finish = (payload) => {
       if (done) return;

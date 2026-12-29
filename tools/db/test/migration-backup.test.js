@@ -265,3 +265,34 @@ test('备份保留策略、周期备份与重要写操作前自动备份', () =>
     } finally { store2.close(); }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('迁移 checksum 跨平台：LF/CRLF 行尾差异不误报，真实内容漂移仍拦截', () => {
+  const tmp = tmpDir();
+  try {
+    const file = path.join(tmp, '001_cross_platform.js');
+    const body = "module.exports = { version: 1, name: 'cross_platform', up(db) { db.exec('CREATE TABLE cp (id INTEGER)'); } };\n";
+    fs.writeFileSync(file, body.replace(/\n/g, '\r\n'));
+    const dbPath = path.join(tmp, 'crlf.sqlite');
+    const db = new DatabaseSync(dbPath);
+    runMigrations(db, { dbPath, migrationsDir: tmp });
+    assert.equal(getSchemaInfo(db).schema_version, 1);
+    const applied = db.prepare('SELECT checksum FROM schema_migrations WHERE version=1').get().checksum;
+    assert.equal(applied, crypto.createHash('sha256').update(body).digest('hex'), '新库应登记 LF 规范 checksum');
+    db.close();
+
+    // 切换成 LF 后再打开同一库，不应因行尾差异报 checksum 漂移
+    fs.writeFileSync(file, body);
+    const db2 = new DatabaseSync(dbPath);
+    assert.doesNotThrow(() => runMigrations(db2, { dbPath, migrationsDir: tmp }));
+    db2.close();
+
+    // 真正修改迁移内容后仍必须拒绝
+    fs.writeFileSync(file, body + '// tampered\n');
+    const db3 = new DatabaseSync(dbPath);
+    assert.throws(
+      () => runMigrations(db3, { dbPath, migrationsDir: tmp }),
+      (e) => e instanceof MigrationError && e.code === 'MIGRATION_CHECKSUM_MISMATCH',
+    );
+    db3.close();
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
