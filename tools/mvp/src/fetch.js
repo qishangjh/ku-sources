@@ -12,12 +12,27 @@ const zlib = require('node:zlib');
 const { resolvePinnedUrl, makePinnedLookup, redactUrl } = require('./urlGuard');
 
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+const DEFAULT_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 const hostLocks = new Map();
 const MIN_HOST_INTERVAL_MS = 1000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
-const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization']);
+const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorization', 'referer']);
+// 礼貌退避重试：仅对幂等 GET/HEAD 的非挑战类 403/429/503 重试一次，不求解任何验证挑战
+const RETRYABLE_STATUSES = new Set([403, 429, 503]);
+const RETRY_BACKOFF_MS = 400;
+
+/** 识别站点要求浏览器人机验证的挑战响应（如 Cloudflare Turnstile），不做任何求解或规避。 */
+function isBrowserChallenge(resp) {
+  if (!resp) return false;
+  const headers = resp.headers || {};
+  const body = String(resp.body || '');
+  if (/challenge/i.test(String(headers['cf-mitigated'] || ''))) return true;
+  if (/cloudflare/i.test(String(headers.server || ''))
+      && /Just a moment|Attention Required|Checking your browser|cf-challenge/i.test(body)) return true;
+  return false;
+}
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -128,6 +143,7 @@ function singleRequest(pinned, { method, headers, body, maxBytes, signal }) {
     const transport = isHttps ? https : http;
     const reqHeaders = {
       'User-Agent': UA,
+      'Accept': DEFAULT_ACCEPT,
       'Accept-Language': 'zh-CN,zh;q=0.9',
       ...headers,
       Host: pinned.url.host,
@@ -215,6 +231,9 @@ async function httpRequest(rawUrl, opts = {}) {
       ...(opts.headers || {}),
     };
     let redirectCount = 0;
+    const maxBlockRetries = Number.isFinite(Number(opts.maxBlockRetries))
+      ? Math.max(0, Math.min(2, Number(opts.maxBlockRetries))) : 1;
+    let retryCount = 0;
 
     while (true) {
       // 每次请求（含每次重定向）都重新解析并锁定 DNS，确保校验目标与连接目标一致
@@ -245,11 +264,22 @@ async function httpRequest(rawUrl, opts = {}) {
       const ct = r.resp.headers['content-type'] || '';
       const ctCharset = (ct.match(/charset\s*=\s*([a-zA-Z0-9_-]+)/i) || [])[1];
       const { text, charset } = decodeBuffer(r.buf, ctCharset);
+      // 礼貌退避：仅对幂等 GET/HEAD 的非挑战类 403/429/503 重试一次；
+      // 浏览器验证挑战页不重试，交给用户人工验证后继续，避免对站点加压
+      if (retryCount < maxBlockRetries && RETRYABLE_STATUSES.has(status)
+          && !isBrowserChallenge({ headers: r.resp.headers, body: text })
+          && (method === 'GET' || method === 'HEAD') && !ac.signal.aborted) {
+        retryCount++;
+        await sleep(RETRY_BACKOFF_MS);
+        if (ac.signal.aborted) throw Object.assign(new Error('请求超时/取消'), { code: 'REQUEST_ABORTED' });
+        continue;
+      }
       hostLocks.set('__last__' + host, Date.now());
       return {
         ok: status >= 200 && status < 300, status, url: currentUrl, finalUrl: currentUrl,
         method, contentType: ct, charset, body: text, bytes: r.bytes,
-        elapsedMs: Date.now() - started, truncated: r.truncated, redirectCount,
+        elapsedMs: Date.now() - started, truncated: r.truncated, redirectCount, retryCount,
+        headers: r.resp.headers,
         setCookies: r.resp.headers['set-cookie'] || [],
       };
     }
@@ -264,4 +294,4 @@ function httpGet(url, opts = {}) {
   return httpRequest(url, { ...opts, method: 'GET' });
 }
 
-module.exports = { httpGet, httpRequest, decodeBuffer, MIN_HOST_INTERVAL_MS, MAX_BYTES };
+module.exports = { httpGet, httpRequest, decodeBuffer, isBrowserChallenge, MIN_HOST_INTERVAL_MS, MAX_BYTES };

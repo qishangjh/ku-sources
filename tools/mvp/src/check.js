@@ -6,7 +6,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
  * first-result early stop, volume filtering, first 2 chapters, nextUrl,
  * 10 diagnostic groups, full step-by-step evidence log.
  */
-const { httpGet, httpRequest } = require('./fetch');
+const { httpGet, httpRequest, isBrowserChallenge } = require('./fetch');
 const { evaluateRule, selectElements, loadDoc, fillTemplate, isScriptRule, extractJs, extractInlineJs, splitPutRule, parsePutMap, resolveGetVars } = require('./rules');
 const {
   parseSearchUrl: parseSearchTemplate,
@@ -254,14 +254,17 @@ async function extractFirstBookFromJson(body, baseUrl, rule, branch, stepLog, js
 }
 
 /**
- * 反爬 / 风控拦截页识别（WAF 拦截页、验证码页、429 限频等）。
- * 工具不绕过反爬校验，只如实给出中文原因，并按软失败处理（不自动禁用书源）。
+ * 反爬 / 风控拦截页识别（浏览器挑战页、WAF 拦截页、验证码页、429 限频等）。
+ * 工具不求解任何验证挑战，只如实给出中文原因与人工验证入口，并按软失败处理（不自动禁用书源）。
  */
 function detectAntiCrawl(resp, { isSearch = false } = {}) {
   if (!resp) return null;
   const status = Number(resp.status || 0);
   const body = String(resp.body || '');
-  if (status === 429) return { kind: 'RATE_LIMITED', reason: '站点限频（HTTP 429），请降低校验频率后重试' };
+  if (isBrowserChallenge(resp)) {
+    return { kind: 'CF_CHALLENGE', reason: '站点启用浏览器人机验证（Cf-Mitigated: challenge），工具不求解挑战；请在浏览器完成验证后使用「人工验证后继续」传入会话 Cookie，或改用站点公开静态入口' };
+  }
+  if (status === 429) return { kind: 'RATE_LIMITED', reason: '站点限频（HTTP 429），已按礼貌退避重试；请降低校验频率后稍后再试' };
   // 搜索「无匹配结果」是内容状态，不是反爬拦截；按软失败处理，避免误判为站点失效
   if (isSearch && looksLikeEmptySearch(resp)) return { kind: 'EMPTY_SEARCH_RESULT', reason: '搜索词无匹配结果（站点返回空结果/空列表），不代表规则失效' };
   // 正常内容页里常内嵌隐藏的验证码弹层（如 <div id="popup-captcha" style="display:none">），
@@ -273,10 +276,16 @@ function detectAntiCrawl(resp, { isSearch = false } = {}) {
   const hiddenCaptchaOnly = weakMarker.test(body) && visibleText.length > 60 && !/(人机验证|安全验证|验证码|访问拦截)/.test(visibleText.slice(0, 200));
   if (body.length > 0 && body.length < 30000 && !looksLikeContent && !hiddenCaptchaOnly
       && (strongMarker.test(body) || (status !== 200 && weakMarker.test(body)))) {
-    return { kind: 'ANTI_CRAWL_BLOCK', reason: `站点返回反爬/风控拦截页（HTTP ${status}），工具不绕过反爬校验；请降低频率稍后重试，或改用站点公开的静态入口` };
+    return { kind: 'ANTI_CRAWL_BLOCK', reason: `站点返回反爬/风控拦截页（HTTP ${status}），工具不求解验证挑战；请降低频率稍后重试，或改用站点公开的静态入口` };
   }
-  if (status === 403) return { kind: 'HTTP_403', reason: '站点拒绝访问（HTTP 403），可能触发了反爬风控' };
+  if (status === 403) return { kind: 'HTTP_403', reason: '站点拒绝访问（HTTP 403），可能触发了反爬风控；已按礼貌退避重试，仍被拒绝时可在浏览器完成验证后使用「人工验证后继续」' };
   return null;
+}
+
+/** Legado 客户端手动验证语义：loginUrl 中调用 startBrowserAwait 时需由用户在浏览器完成人机验证。 */
+function needsManualBrowserVerification(source) {
+  if (!source || typeof source !== 'object') return false;
+  return /startBrowserAwait\s*\(/.test(String(source.loginUrl || ''));
 }
 
 function pickRule(ruleObj, keys) {
@@ -413,11 +422,34 @@ async function checkSourceImpl(source, opts = {}) {
   // 全局 header / 同源 Cookie 参与所有阶段请求（对齐 Tthfyth/source 的 source.header 与 CookieStore 语义）
   const sourceHeaders = parseSourceHeader(source.header);
   const sharedCookies = new Map();
+  // 一次性人工验证会话（由调用方内存态传入）：仅按 origin 注入，不写库、不写日志、不进导出/prompt
+  const sessionCookies = opts.sessionCookies instanceof Map ? opts.sessionCookies
+    : (opts.sessionCookies && typeof opts.sessionCookies === 'object' ? opts.sessionCookies : null);
+  const sessionUserAgent = typeof opts.sessionUserAgent === 'string'
+    ? opts.sessionUserAgent.trim().slice(0, 256) : '';
+  const hasHeader = (headers, name) => Object.keys(headers).some((k) => k.toLowerCase() === name);
+  const mergeCookiePairs = (session, existing) => {
+    const jar = new Map();
+    for (const part of String(session || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0) jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+    }
+    for (const part of String(existing || '').split(';')) {
+      const i = part.indexOf('=');
+      if (i > 0) jar.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+    }
+    return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  };
   const withSourceRequestOpts = (url, requestOpts = {}) => {
     const headers = { ...sourceHeaders, ...(requestOpts.headers || {}) };
     const origin = cookieOrigin(url);
-    const hasCookie = Object.keys(headers).some((k) => k.toLowerCase() === 'cookie');
-    if (origin && sharedCookies.get(origin) && !hasCookie) headers.Cookie = sharedCookies.get(origin);
+    const existingCookie = hasHeader(headers, 'cookie') ? headers.Cookie || headers.cookie : '';
+    const sessionCookie = origin && sessionCookies ? (sessionCookies.get(origin) || '') : '';
+    const jarCookie = sharedCookies.get(origin) || '';
+    const merged = mergeCookiePairs(jarCookie, mergeCookiePairs(sessionCookie, existingCookie));
+    if (merged) headers.Cookie = merged;
+    else if (existingCookie) headers.Cookie = existingCookie;
+    if (sessionUserAgent && !hasHeader(headers, 'user-agent')) headers['User-Agent'] = sessionUserAgent;
     return { ...requestOpts, ...(Object.keys(headers).length ? { headers } : {}) };
   };
   const absorbCookies = (url, resp) => {
@@ -479,6 +511,9 @@ async function checkSourceImpl(source, opts = {}) {
     } catch (e) {
       addLog('LOGIN', '登录态初始化异常，继续按公开内容校验：' + redact(String(e.message || e)).slice(0, 120), { status: 'failed' });
     }
+  }
+  if (needsManualBrowserVerification(source)) {
+    addLog('LOGIN', '该源 loginUrl 使用 java.startBrowserAwait：需由用户在浏览器完成人机验证，再通过「人工验证后继续」传入会话 Cookie', { status: 'needs_client_test' });
   }
 
   let entryBook = null;
@@ -566,7 +601,7 @@ async function checkSourceImpl(source, opts = {}) {
         }
         if (searchBlock) {
           stage.search = { status: 'failed', error_kind: searchBlock.kind, latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
-          kuyueGroups.add(/403|429|RATE_LIMITED|ANTI_CRAWL/i.test(searchBlock.kind) ? '反爬拦截' : '网站失效');
+          kuyueGroups.add(/403|429|RATE_LIMITED|CF_CHALLENGE|ANTI_CRAWL/i.test(searchBlock.kind) ? '反爬拦截' : '网站失效');
           addLog('SEARCH', `HTTP ${resp.status} · ${searchBlock.reason}`, { status: 'failed', http_status: resp.status });
           break;
         }
@@ -1004,4 +1039,4 @@ function checkSource(source, opts) {
   return isolationStore.run({ isolation: null }, () => checkSourceImpl(source, opts));
 }
 
-module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, expandPageBrackets, extractFirstBookFromJson, redact, redactUrl, failedStages, STAGE_LABELS };
+module.exports = { checkSource, validateS0, parseSearchUrl, parseExploreUrls, expandPageBrackets, extractFirstBookFromJson, redact, redactUrl, failedStages, STAGE_LABELS, needsManualBrowserVerification };
