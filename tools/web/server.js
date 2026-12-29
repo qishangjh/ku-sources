@@ -27,6 +27,7 @@ const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
 const { detectDuplicates, findSimilar } = require('../db/dedupe');
 const { buildMergePrompt } = require('../db/merge-prompt');
 const { convertSource, detectFormat } = require('../mvp/src/converter');
+const fanhuaAdapter = require('../sidecar/fanhua-adapter');
 const { planClientMerge } = require('../db/client-merge');
 const { repairSource } = require('./repair');
 
@@ -938,6 +939,35 @@ async function dispatch(req, res, app, ctx) {
       entries: plan.entries.slice(0, 100),
       unmatched: plan.unmatched.slice(0, 50),
       note: '仅预览匹配规划；写回请使用 CLI merge-client 并人工确认，Web 端不自动改写成功基线',
+    });
+  }
+
+  // 双引擎对照诊断（只读）：第二引擎仅作补充证据，永不接管 ENABLE 门禁
+  if (pathname === '/api/debug/compare') {
+    let source = body.source;
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      assertNoPlaintextSecrets(JSON.stringify(source), { allowRuleTokens: true });
+    } else if (body.id !== undefined) {
+      const row = store.get(Number(body.id));
+      if (!row) throw notFound('书源不存在');
+      source = row.source;
+    } else throw badRequest('缺少 source 或 id');
+    const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeout_ms || body.timeoutMs) || 10000));
+    const evaluated = await evaluateLibraryRow({ source, notes: '' }, { timeoutMs });
+    const r = evaluated.result;
+    const sm = r.stage_matrix || {};
+    const primaryHit = ['search', 'discovery'].some((k) => sm[k] && sm[k].status === 'passed' && /命中首条书/.test(sm[k].reason || ''));
+    const secondary = await fanhuaAdapter.runComparison(source, { timeoutMs });
+    return sendOk(res, ctx, {
+      saved_to_library: false,
+      enable_written: false,
+      primary: {
+        status: r.verdict, error_kind: r.error_kind, all_four_pass: Boolean(r.all_four_pass),
+        elapsed_ms: r.duration_ms, real_hit: primaryHit,
+      },
+      secondary,
+      union_hit: primaryHit || secondary.real_hit === true,
+      secondary_evidence_only: !primaryHit && secondary.real_hit === true,
     });
   }
 

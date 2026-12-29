@@ -86,4 +86,32 @@ $('dbg-from-editor')?.addEventListener('click', () => {
   toast('✓ 已载入当前编辑书源', 'ok');
 });
 
+$('dbg-compare')?.addEventListener('click', async () => {
+  const id = $('dbg-source-select').value;
+  const payload = { timeout_ms: Number($('dbg-timeout').value) || 8000 };
+  if (draftSource && !id) payload.source = draftSource;
+  else if (id) payload.id = Number(id);
+  else return toast('请先选择源库书源，或点「载入当前编辑书源」', 'err');
+  const btn = $('dbg-compare');
+  btn.disabled = true; btn.textContent = '对照中…';
+  try {
+    const d = await api('/api/debug/compare', payload);
+    $('dbg-compare-card').classList.remove('hidden');
+    const sec = d.secondary || {};
+    $('dbg-compare-summary').textContent = sec.available
+      ? `并集命中：${d.union_hit ? '是' : '否'} · 仅第二引擎命中：${d.secondary_evidence_only ? '是' : '否'}`
+      : '对照引擎未安装';
+    $('dbg-compare-body').innerHTML = `<div class="dbg-grid">
+      <div class="dbg-card ${d.primary.real_hit ? 'ok' : 'warn'}"><strong>本项目门禁引擎</strong>
+        <div class="dbg-reason">${d.primary.real_hit ? '真实命中' : '未命中'} · ${esc(d.primary.status || '—')}${d.primary.error_kind ? ' · ' + esc(d.primary.error_kind) : ''}</div>
+        <div class="hint">${d.primary.elapsed_ms || 0}ms · 唯一 ENABLE 判据</div></div>
+      <div class="dbg-card ${sec.real_hit ? 'ok' : ''}"><strong>第二引擎对照</strong>
+        <div class="dbg-reason">${sec.available ? (sec.real_hit ? '真实命中 ' + sec.sample_count + ' 条' : '未命中（空结果不计通过）') : esc(sec.reason || '未安装')}</div>
+        <div class="hint">${sec.available ? (sec.elapsed_ms || 0) + 'ms · 仅补充诊断证据' : '设置 KU_FANHUA_BIN 可启用'}</div></div>
+    </div>`;
+    toast('✓ 对照诊断完成（未写库、未改成功时间）', 'ok');
+  } catch (e) { toast('对照失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '对照第二引擎'; }
+});
+
 actions.refreshDebugOptions = refreshDebugOptions;
