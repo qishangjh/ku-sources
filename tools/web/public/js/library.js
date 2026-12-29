@@ -18,7 +18,9 @@ function matchCol(item, col, key) {
   if (key === 'all') return true;
   const tags = splitTags(item.group_name);
   if (col === 'status') {
-    if (key === 'success') return item.successful === true;
+    if (key === 'success') return item.successful === true && !item.diagnostic;
+    if (key === 'baseline') return item.successful === true;
+    if (key === 'confirmed') return item.success_basis === 'local_four_pass';
     if (key === 'diagnostic') return item.successful === true && Boolean(item.diagnostic);
     if (key === 'fail') return item.successful !== true;
     if (key === 'null') return item.last_validated_at === null;
@@ -275,12 +277,15 @@ export function renderSidebar() {
   const groups = state.groupStats.groups || [];
   const autos = state.groupStats.auto_tags || [];
   const total = state.stats.total ?? state.items.length;
-  const ok = state.stats.successful ?? state.items.filter((x) => x.successful === true).length;
+  const ok = (state.stats.successful ?? state.items.filter((x) => x.successful === true).length)
+    - (state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length);
+  const confirmed = state.stats.successful_local ?? state.items.filter((x) => x.success_basis === 'local_four_pass').length;
   const audit = state.items.filter((x) => splitTags(x.group_name).some((t) => t.startsWith('审核:'))).length;
   const diagnostic = state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length;
   const quick = [
     { col: 'status', key: 'all', label: '全部书源', count: total, dot: '' },
-    { col: 'status', key: 'success', label: '成功基线', count: ok, dot: 'ok' },
+    { col: 'status', key: 'success', label: '成功基线（无异常）', count: ok, dot: 'ok' },
+    { col: 'status', key: 'confirmed', label: '本地实测通过', count: confirmed, dot: 'ok' },
     { col: 'status', key: 'diagnostic', label: '基线保护·复测异常', count: diagnostic, dot: 'warn' },
     { col: 'status', key: 'due3', label: '待重测（3 天）', count: state.items.filter((x) => isDue(x, 3)).length, dot: 'warn' },
     { col: 'status', key: 'audit', label: '审核中', count: audit, dot: 'info' },
@@ -312,7 +317,8 @@ export function renderSidebar() {
 }
 function renderStats() {
   const total = state.stats.total ?? state.items.length;
-  const ok = state.stats.successful ?? state.items.filter((x) => x.successful === true).length;
+  const ok = (state.stats.successful ?? state.items.filter((x) => x.successful === true).length)
+    - (state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length);
   const d = activeDays();
   const due = d === 3 ? (state.stats.due_not_successful_within_days ?? state.items.filter((x) => isDue(x, d)).length)
     : state.items.filter((x) => isDue(x, d)).length;
@@ -323,7 +329,7 @@ function renderStats() {
   const cli = state.stats.successful_client ?? 0;
   const diag = state.stats.successful_diagnostic ?? 0;
   const base = state.stats.successful_baseline ?? 0;
-  $('st-success-foot').textContent = `本地实测 ${loc} · 客户端标签 ${cli} · 复测异常 ${diag} · 历史基线 ${base}`;
+  $('st-success-foot').textContent = `本地实测 ${loc} · 客户端标签 ${cli} · 历史基线 ${base} · 复测异常 ${diag} 另计`;
   $('st-due-label').textContent = d + ' 天前未成功';
   $('st-due').textContent = due;
   $('st-due-foot').textContent = '对应统计 days=' + d;
@@ -450,7 +456,10 @@ $('btn-export-success').addEventListener('click', async () => {
   try {
     const data = await api('/api/library/export', { scope: 'successful' });
     download('sources-successful.json', JSON.stringify(data.items, null, 2) + '\n');
-    toast('✓ 已导出 ' + data.count + ' 条已校验成功书源', 'ok');
+    const diag = data.basis?.diagnostic_protected || 0;
+    toast(diag
+      ? `✓ 已导出 ${data.count} 条成功基线（含 ${diag} 条复测异常，受保护未禁用）`
+      : `✓ 已导出 ${data.count} 条成功基线`, 'ok');
   } catch (e) { toast('导出失败：' + e.message, 'err'); }
 });
 $('btn-export-selected').addEventListener('click', async () => {

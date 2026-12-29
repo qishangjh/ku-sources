@@ -1140,7 +1140,14 @@ async function dispatch(req, res, app, ctx) {
     const exported = store.exportJson(items);
     // 本机源库导出与 GET /api/library/:id 同一信任边界：规则内嵌站点公开 API 的 token= 字面值保真导出；
     // PAT / ghp_ / Bearer / JWT / session= / Cookie: 等强凭据形态仍由 sendOk 默认 fail-closed 阻断。
-    return sendOk(res, ctx, { scope, count: exported.length, items: exported }, { allowRuleTokens: true });
+    const st = scope === 'successful' ? store.stats() : null;
+    const basis = st ? {
+      local_four_pass: st.successful_local,
+      client_evidence: st.successful_client,
+      imported_baseline: st.successful_baseline,
+      diagnostic_protected: st.successful_diagnostic,
+    } : null;
+    return sendOk(res, ctx, { scope, count: exported.length, basis, items: exported }, { allowRuleTokens: true });
   }
 
   if (pathname === '/api/library/delete') {
