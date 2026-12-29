@@ -41,6 +41,7 @@ from .probe import (
     ProbeResponse,
     check_rule_match,
     css_tokens_count_typed,
+    attr_token_count,
     css_tokens_typed,
     extract_anchor_href_by_token,
     extract_elements_by_token,
@@ -168,13 +169,31 @@ def _cell_from_response(
     return StageCell("passed", None, list(groups or []), response.latency_ms, stage, digest_text(response.message_digest, 180))
 
 
+_ANCHOR_TAG_RE = re.compile(r"""<a\b([^>]*)>""", re.IGNORECASE | re.DOTALL)
+_ANCHOR_HREF_RE = re.compile(r"""\bhref\s*=\s*(["'])(.*?)\1""", re.IGNORECASE | re.DOTALL)
+_NON_NAVIGABLE_HREF_RE = re.compile(r"^\s*(?:javascript|data|mailto|tel):|^#", re.IGNORECASE)
+
+
+def _iter_navigable_hrefs(html: str):
+    """按 DOM 顺序遍历可导航的 <a href>，跳过 javascript: 等伪链接。"""
+    for match in _ANCHOR_TAG_RE.finditer(html or ""):
+        attrs = match.group(1)
+        found = _ANCHOR_HREF_RE.search(attrs)
+        if not found:
+            continue
+        href = found.group(2).strip()
+        if href and not _NON_NAVIGABLE_HREF_RE.match(href):
+            yield attrs, href
+
+
 def _extract_first_href(html: str, selector: str) -> str:
-    for kind, name in css_tokens_typed(selector):
-        href = extract_anchor_href_by_token(html, kind, name)
-        if href:
+    tokens = css_tokens_typed(selector)
+    for attrs, href in _iter_navigable_hrefs(html):
+        if any(attr_token_count(attrs, kind, name) > 0 for kind, name in tokens):
             return href
-    found = re.search(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["']""", html, re.IGNORECASE)
-    return found.group(1) if found else ""
+    for _, href in _iter_navigable_hrefs(html):
+        return href
+    return ""
 
 
 def _extract_first_item(body: str, content_type: str, list_expr: str) -> Any:
@@ -465,10 +484,14 @@ class KuyueChainSimulator:
                 info = _cell_from_response(response, "KUYUE_INFO")
                 evidences.append(make_evidence("KUYUE_INFO", response))
             else:
-                toc_href = _extract_first_href(response.body, str(info_rules.get("tocUrl") or ""))
+                toc_expr = str(info_rules.get("tocUrl") or "")
+                toc_href = _extract_first_href(response.body, toc_expr) if toc_expr else ""
                 item = _extract_first_item(response.body, response.content_type, str(info_rules.get("name") or ""))
                 toc_json = str((item.get("tocUrl") or "") if isinstance(item, dict) else "")
-                book["tocUrl"] = urljoin(response.final_url or book["bookUrl"], toc_href or toc_json)
+                # Legado 语义：ruleBookInfo.tocUrl 为空时以详情页(bookUrl)作为目录入口，
+                # 不把页面首个 <a>（常见为 javascript: 返回按钮）误当作目录地址。
+                detail_url = response.final_url or book["bookUrl"]
+                book["tocUrl"] = urljoin(detail_url, toc_href or toc_json or detail_url)
                 if book["tocUrl"]:
                     info = StageCell("passed", None, [], response.latency_ms, "KUYUE_INFO", "详情页解析出目录地址")
                 else:
