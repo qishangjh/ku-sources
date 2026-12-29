@@ -186,13 +186,33 @@ def _iter_navigable_hrefs(html: str):
             yield attrs, href
 
 
-def _extract_first_href(html: str, selector: str) -> str:
+def _extract_first_href(html: str, selector: str, require_token_match: bool = False) -> str:
     tokens = css_tokens_typed(selector)
     for attrs, href in _iter_navigable_hrefs(html):
         if any(attr_token_count(attrs, kind, name) > 0 for kind, name in tokens):
             return href
+    if require_token_match:
+        return ""
     for _, href in _iter_navigable_hrefs(html):
         return href
+    return ""
+
+
+_LIST_ITEM_TAG_RE = re.compile(r"<(li|tr|div|article|section)\b([^>]*)>", re.IGNORECASE)
+
+
+def _first_list_item_fragment(html: str, list_expr: str) -> str:
+    """按 bookList 的 class/id token 粗定位首个列表项 HTML 片段。"""
+    tokens = css_tokens_typed(list_expr)
+    if not tokens:
+        return ""
+    for match in _LIST_ITEM_TAG_RE.finditer(html or ""):
+        attrs = match.group(2)
+        if all(attr_token_count(attrs, kind, name) > 0 for kind, name in tokens):
+            tag = match.group(1).lower()
+            tail = re.search(r"</" + re.escape(tag) + r"\s*>", html[match.end():], re.IGNORECASE)
+            end = match.end() + (tail.end() if tail else 2000)
+            return html[match.start():min(end, match.start() + 20000)]
     return ""
 
 
@@ -237,6 +257,15 @@ def extract_first_book(
             return None
         return {"bookUrl": urljoin(base_url, book), "tocUrl": urljoin(base_url, toc) if toc else ""}
     href = _extract_first_href(body, book_url_expr)
+    # Legado 允许 bookUrl 用「祖先 class + 子 a」形式（如 class.book-head a@href）。
+    # 若规则 token 未直接落在 <a> 自身上，整页回退会误取站点导航链接；
+    # 此时改从 bookList 命中的首个列表项片段内取首个可导航链接。
+    if not _extract_first_href(body, book_url_expr, require_token_match=True):
+        fragment = _first_list_item_fragment(body, list_expr)
+        if fragment:
+            frag_href = _extract_first_href(fragment, book_url_expr, require_token_match=True) or _extract_first_href(fragment, "")
+            if frag_href:
+                href = frag_href
     if not href:
         return None
     return {"bookUrl": urljoin(base_url, href), "tocUrl": ""}

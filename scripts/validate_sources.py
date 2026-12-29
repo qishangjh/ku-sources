@@ -305,6 +305,17 @@ def main(argv: list[str] | None = None) -> int:
         http_status: int | None = None
         if policy.mode in ("probe", "full") and s0_passed and s2_passed:
             s3, search_resp = run_s3(source, analysis, policy, budget, throttle)
+            if not s3.passed and s3.error_kind in ("HTTP_410", "SEARCH_EMPTY"):
+                # 部分站点对默认无结果词 abc123 返回 410 而非 200 空列表；
+                # 与 Node PROBE_KEYS 对齐，用源 checkKeyWord / 常用中文词复核，避免误判站点失效。
+                check_keyword = str((source.get("ruleSearch") or {}).get("checkKeyWord") or "")
+                for alt_keyword in (check_keyword, "我的", "小说"):
+                    if not alt_keyword or alt_keyword == "abc123":
+                        continue
+                    s3_alt, resp_alt = run_s3(source, analysis, policy, budget, throttle, keyword=alt_keyword)
+                    if s3_alt.passed and resp_alt is not None:
+                        s3, search_resp = s3_alt, resp_alt
+                        break
             stages.append(s3)
             if s3.evidence:
                 latency_ms += s3.evidence.latency_ms
