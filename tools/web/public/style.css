@@ -475,3 +475,30 @@ table.lib tbody tr.drag-over td { border-top: 2px solid var(--primary); }
   .toasts { right: 10px; left: 10px; bottom: 10px; align-items: stretch; }
   .toast { max-width: 100%; }
 }
+
+/* Phase 3 · 可视化规则图与分阶段调试台 */
+.vk-wrap { display: flex; flex-direction: column; gap: 14px; }
+.vk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+.vk-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.vk-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 13px; }
+.vk-url { font-family: var(--mono); font-size: 10.5px; color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vk-fields { display: flex; flex-direction: column; gap: 6px; }
+.vk-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11.5px; }
+.vk-row code { font-family: var(--mono); color: var(--primary); font-weight: 600; }
+.vk-val { font-family: var(--mono); color: var(--muted-foreground); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vk-badge { font-size: 10px; font-weight: 600; border-radius: 4px; padding: 0 5px; line-height: 17px; border: 1px solid var(--line); background: var(--surface); color: var(--muted-foreground); }
+.vk-css { color: var(--primary); border-color: var(--primary); }
+.vk-js { color: var(--status-warning, #b45309); border-color: var(--status-warning, #b45309); }
+.vk-json { color: var(--status-success, #15803d); border-color: var(--status-success, #15803d); }
+.vk-warn { color: var(--status-danger, #b91c1c); border-color: var(--status-danger, #b91c1c); }
+.dbg-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dbg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.dbg-card { border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 9px; padding: 10px 12px; background: var(--surface-2); display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.dbg-card.ok { border-left-color: #15803d; }
+.dbg-card.danger { border-left-color: #b91c1c; }
+.dbg-card.warn { border-left-color: #b45309; }
+.dbg-card.muted { opacity: .6; }
+.dbg-reason { font-size: 11.5px; line-height: 1.45; word-break: break-word; }
+.dbg-log { max-height: 240px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; font-size: 11.5px; }
+.dbg-log-line { padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.dbg-log-line.danger { color: var(--status-danger, #b91c1c); }

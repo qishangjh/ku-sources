@@ -3,6 +3,8 @@ import { COLS, FILTERS, ICONS, $, api, download, esc, fmt, fmtShort, freshnessOf
 import { state, resetWidths, saveWidths } from './state.js';
 import { actions } from './bridge.js';
 
+actions.getDebugSources = () => state.items;
+
 export async function refreshLib() {
   const data = await api('/api/library?days=' + activeDays() + '&sort=' + encodeURIComponent(state.sortMode));
   state.items = data.items || [];
@@ -11,6 +13,7 @@ export async function refreshLib() {
   const valid = new Set(state.items.map((x) => x.id));
   [...state.selected].forEach((id) => { if (!valid.has(id)) state.selected.delete(id); });
   actions.renderAll();
+  actions.refreshDebugOptions?.();
 }
 
 function activeDays() { return state.filters.status.startsWith('due') ? Number(state.filters.status.slice(3)) : state.days; }

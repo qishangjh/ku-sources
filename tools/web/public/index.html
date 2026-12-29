@@ -22,6 +22,7 @@
       <button class="nav-item" data-view="step1"><span class="nav-num">1</span><span>输入网址 / JSON</span></button>
       <button class="nav-item" data-view="step2"><span class="nav-num">2</span><span>预览与修改</span></button>
       <button class="nav-item" data-view="step3"><span class="nav-num">3</span><span>日志与 AI 求助</span></button>
+      <button class="nav-item" data-view="debug"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M3 12h18M3 18h18"/><circle cx="7" cy="6" r="2" fill="currentColor"/><circle cx="13" cy="12" r="2" fill="currentColor"/><circle cx="18" cy="18" r="2" fill="currentColor"/></svg><span>分阶段调试台</span></button>
       <div class="nav-group-title side-title" style="margin-top:14px">快捷视图<button class="side-mini-btn" id="btn-group-manage" title="新建 / 重命名 / 删除 / 排序分组">管理分组</button></div>
       <div id="sidebar-quick"></div>
       <div class="nav-group-title side-title" style="margin-top:12px">我的分组 <span class="side-hint" id="sidebar-group-count"></span></div>
@@ -193,7 +194,7 @@
       <!-- VIEW: STEP 2 -->
       <section class="view" id="view-step2">
         <div class="page-head sticky-head">
-          <div><h1 class="page-title" id="s2-title">单条制作 · 预览与修改</h1><p class="page-desc" id="s2-desc">检查草稿字段与规则，表单或 JSON 两种编辑方式实时同步。</p></div>
+          <div><h1 class="page-title" id="s2-title">单条制作 · 预览与修改</h1><p class="page-desc" id="s2-desc">检查草稿字段与规则，表单 / 可视化规则图 / JSON 三种编辑方式实时同步。</p></div>
           <div class="page-actions">
             <button class="btn" id="s2-back">← 返回输入</button>
             <button class="btn" id="s2-paste-ai">粘贴 AI 返回 JSON</button>
@@ -235,7 +236,7 @@
         <div class="wizard-grid">
           <div class="card">
             <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 16px;flex-wrap:wrap;gap:8px">
-              <div class="seg" id="s2-tabs" style="margin:8px 0"><button class="active" data-tab="form">表单编辑（全部字段）</button><button data-tab="json">JSON 编辑（双向同步）</button></div>
+              <div class="seg" id="s2-tabs" style="margin:8px 0"><button class="active" data-tab="form">表单编辑（全部字段）</button><button data-tab="visual">可视化规则图</button><button data-tab="json">JSON 编辑（双向同步）</button></div>
               <span class="hint">修改规则会使该源的「成功时间」失效</span>
             </div>
             <div class="card-pad" id="s2-form-pane">
@@ -254,6 +255,13 @@
                 <div><button class="btn sm" id="s2-json-from-form">从表单同步</button> <button class="btn sm primary" id="s2-json-apply">应用 JSON 到表单</button></div>
               </div>
               <textarea aria-label="书源 JSON 编辑" id="s2-json-editor" rows="24" style="width:100%;font-family:var(--mono);font-size:11.5px" spellcheck="false"></textarea>
+            </div>
+            <div class="card-pad hidden" id="s2-visual-pane">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+                <span class="hint">规则链路图与规则类型徽标（与表单/JSON 共享同一编辑态）；仅限图源字段互转，转换结果只进编辑器不自动写库</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm" id="s2-convert">Legado ↔ 异次元互转预览</button><button class="btn sm primary hidden" id="s2-convert-apply">应用转换结果</button></div>
+              </div>
+              <div id="s2-visual-body"></div>
             </div>
             <div style="border-top:1px solid var(--line);padding:10px 16px" class="hint" id="s2-dirty-hint">提交校验按钮在页面右上角（滚动时吸顶）；校验通过会自动记录成功时间，修改规则会使成功时间失效。</div>
           </div>
@@ -314,6 +322,34 @@
             <div class="form-field"><label for="s3-ev-notes">实测摘要（勿填 Cookie / Token）</label><input type="text" id="s3-ev-notes" placeholder="搜索/详情/目录/正文实测通过"></div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;margin-top:12px"><button class="btn" id="s3-ev-submit">登记证据</button><span class="hint" id="s3-ev-status"></span></div>
+        </div>
+      </section>
+
+      <!-- VIEW: DEBUG -->
+      <section class="view" id="view-debug">
+        <div class="page-head">
+          <div><h1 class="page-title">分阶段调试台</h1><p class="page-desc">搜索 → 发现 → 详情 → 目录 → 正文逐级实测；只读调试，不写库、不改成功时间。</p></div>
+          <div class="page-actions">
+            <button class="btn" id="dbg-from-editor">载入当前编辑书源</button>
+            <button class="btn primary" id="dbg-run">开始调试</button>
+          </div>
+        </div>
+        <div class="card card-pad" style="margin-bottom:14px">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+            <div style="flex:1;min-width:220px"><label class="field-label" for="dbg-source-select">从源库选择书源</label><select id="dbg-source-select" style="width:100%" aria-label="从源库选择书源"></select></div>
+            <div><label class="field-label" for="dbg-step">调试阶段</label><select id="dbg-step" aria-label="调试阶段"><option value="all">全部链路</option><option value="search">搜索</option><option value="discovery">发现</option><option value="info">详情</option><option value="toc">目录</option><option value="content">正文</option></select></div>
+            <div style="width:110px"><label class="field-label" for="dbg-timeout">超时(ms)</label><input id="dbg-timeout" type="number" value="8000" min="1000" max="30000" step="1000" aria-label="单阶段超时毫秒"></div>
+          </div>
+          <div id="dbg-status" class="hint" style="margin-top:10px">选择源库中的书源，或点「载入当前编辑书源」，再点开始调试。</div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 16px;flex-wrap:wrap;gap:8px">
+            <div class="seg" id="dbg-tabs" style="margin:8px 0"><button class="active" data-tab="visual">可视化</button><button data-tab="steps">解析结果</button><button data-tab="log">原始日志</button></div>
+            <span class="hint" id="dbg-summary">—</span>
+          </div>
+          <div class="card-pad" id="dbg-visual-pane"><div id="dbg-visual-body" class="hint">尚无调试结果。</div></div>
+          <div class="card-pad hidden" id="dbg-steps-pane"><pre class="mono" id="dbg-steps-body" style="white-space:pre-wrap;font-size:11.5px;max-height:520px;overflow:auto"></pre></div>
+          <div class="card-pad hidden" id="dbg-log-pane"><pre class="mono" id="dbg-log-body" style="white-space:pre-wrap;font-size:11.5px;max-height:520px;overflow:auto"></pre></div>
         </div>
       </section>
 
