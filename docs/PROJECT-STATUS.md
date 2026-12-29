@@ -142,3 +142,10 @@
 - 飞卢：删除两条重复的 `wap.faloo.com` 源（#134、#252），新增 `https://www.faloo.com` 源（#799，`飞卢小说网(www)`，正版书城），保留 `tongren.faloo.com` 同人站（#89）；新源经 Node 四链实测与 Python 权威引擎双通过，写入 `valid / ENABLE / all_four_pass=true` 及本次实测日志。
 - 统计：种子库 **682 → 681 条**（成功 422 → 421：本地实测 59 → 60，客户端证据 309 → 307，复测异常 54 不变，未通过 260 不变）。
 - 同步：更新 `tools/web/test/quality-baseline.test.js`、`report-fixes.test.js`、`serverPagination.test.js` 的数量断言，以及 `README.md` 统计数字；备份原种子库至 `/workspace/backups/seed-db-20261229-20261229T054420Z/`。
+
+## 2026-12-29 · 失效源修复示范：#99 行轻小说（`s.sfacg.com`）
+
+- 原状态：`rule_mismatch / QUARANTINE`（`SEARCH_EMPTY`），`ruleSearch.bookList` 依赖表单内表格序号 `tag.form@tag.table.-2@tag.ul`，无稳定 class token，权威引擎无法静态核验；`checkKeyWord` 缺失导致探针词 `abc123` 命中空结果页；`enabledCookieJar=false` 且 `loginUrl` 指向过期登录页，正文阶段被误判 `JS_UNOBSERVABLE`。
+- 修复内容：`ruleSearch.bookList` 改为 `class.comic_cover@tag.ul`，补 `checkKeyWord: 我的`，启用 `enabledCookieJar`，清空过期 `loginUrl`，更新 `bookSourceComment`；`group_name` 清除过期失败标签。
+- 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/sfacg/`（搜索/详情/目录/正文），Node `checkSource` 与 Python 权威引擎在离线四链均为 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/sfacgRepair.test.js` 回归锚点。
+- 在线结论：权威引擎搜索/详情/目录均通过；正文需站点阅读 Cookie（`sf_reading_book`），权威引擎按合规边界不注入 Cookie，故如实写入 `needs_client_test / REVIEW`（`COOKIE_REQUIRED_CLIENT_TEST`），不冒充成功基线。种子库总数 681、成功 421 不变，仅 #99 的 `source_json` 有变更；备份见 `/workspace/.backup-20261229T073818Z/library.sqlite`。

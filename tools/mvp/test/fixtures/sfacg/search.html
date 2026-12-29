@@ -1,0 +1,611 @@
+
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "//www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+
+<html xmlns="//www.w3.org/1999/xhtml">
+<head><title>
+	SF综合搜索
+</title><link href="//rs.sfacg.com/css/commonality.css" rel="stylesheet" type="text/css" /><link href="//rs.sfacg.com/css/comic.css" rel="stylesheet" type="text/css" />
+    <script type="text/javascript" src="//rs.sfacg.com/JS/jquery-1.7.2.min.js"></script>
+    <script type="text/javascript" src="//rs.sfacg.com/JS/jquery.bigautocomplete.js"></script>
+    <script type="text/javascript" src="/JS/common.js"></script>
+</head>
+<body>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0">
+  <tr>
+    <td width="300"><img src="//rs.sfacg.com/images/sflogo.gif" width="271" height="89" /></td>
+    <td align="right"><table width="660" height="70" border="0" cellpadding="0" cellspacing="0">
+      <tr>
+        <td align="center"> </td>
+      </tr>
+    </table></td>
+  </tr>
+</table>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0">
+  <tr>
+    <td height="63" valign="top" class="Menu_bg"><table width="100%" border="0" cellspacing="0" cellpadding="0">
+      <tr class="F14PX white_link1">
+        <td width="60" height="40" align="center" bgcolor="#FFAB00"><a href="//www.sfacg.com"><b>首 页</b></a></td>
+        <td width="60" align="center"><a href="https://manhua.sfacg.com/">漫 画</a></td>
+        <td width="80" align="center"><a href="//book.sfacg.com/">轻小说</a></td>
+        <td width="80" align="center"><a href="https://passport.sfacg.com/">我的SF</a></td>
+      </tr>
+    </table></td>
+  </tr>
+</table>
+<table width="980" border="0" align="center" cellpadding="1" cellspacing="1" bgcolor="#dfdfdf" class="space10px">
+  <tr>
+    <td bgcolor="#FFFFFF"><table width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#f6f6f6">
+      <tr>
+        <td width="68%" height="36" style="padding-left: 8px;"><script src="/JS/SearchBox.js" type="text/javascript"></script><div id="searchlist" style="margin-left: 5px;float: left;"></div>
+          　<a href="#" class="Red_link1">帮助</a></td>
+        <td width="32%" align="center">
+		<table width="300" height="22" border="0" cellpadding="0" cellspacing="0">
+          <tr>
+            <td width="2" class="affiche_left"></td>
+            <td align="left" class="affiche_middle"></td>
+            <td width="2" class="affiche_right"></td>
+          </tr>
+        </table>
+		</td>
+      </tr>
+    </table></td>
+  </tr>
+</table>
+    <form method="post" action="./?Key=%u6211%u7684&amp;S=1&amp;SS=0" id="form1">
+<div class="aspNetHidden">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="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" />
+</div>
+
+<div class="aspNetHidden">
+
+	<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="CA0B0334" />
+</div>
+    
+
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0">
+  <tr>
+    <td height="30" class="font_gray gray_link1">您当前的位置：<a href="http://www.sfacg.com">首页</a> &gt; <a href="/">SF搜索</a> &gt; <span class="font_red">搜索结果</span></td>
+  </tr>
+</table>
+<table width="980"  border="0" align="center" cellpadding="0" cellspacing="0">
+  <tr>
+    <td width="66%" height="19" class="Tab_bg"><table width="84" height="27" border="0" align="left" cellpadding="0" cellspacing="1" bgcolor="#FFFFFF" class="Tab2_frame Tab_space" id="Tab_0">
+      <tr>
+        <td align="center" class="Tab_middle3 block_place" id="Menu_0">漫画</td>
+      </tr>
+    </table>
+    <table width="84" height="27" border="0" align="left" cellpadding="0" cellspacing="1" bgcolor="#CCCCCC" class="Tab_space" id="Tab_1">
+      <tr>
+        <td align="center" bgcolor="#ededed" class="block_place" id="Menu_1"><a href="javascript:redirect('S',1);" class="Tab1">轻小说</a></td>
+      </tr>
+    </table></td>
+  </tr>
+</table>
+<script>initial();</script>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0" style="margin-top: 1px;">
+  <tr>
+    <td height="30" align="center" bgcolor="#ededed"><h1 class="font_red"><b class="F14PX">我的</b><span style="font-size: 12px;font-weight: normal;">(共搜索到30个结果)</span></h1></td>
+  </tr>
+</table>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0" class="comic_cover Height_px22 font_gray">
+<tr>
+<td>
+<script language="javascript" src="http://comic.sfacg.com/AD/Inner/hysj2.js"></script>
+</td>
+</tr>
+</table>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0" class="comic_cover Height_px22 font_gray space10px">
+  <tr>
+    <td>
+    
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2019/11/c788d95b-b0d5-41df-8cfb-1fa228a7b733.jpg" id="SearchResultList1___ResultList_Cover_0" border="0" alt="我的徒儿竟然全是反派" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/173494" id="SearchResultList1___ResultList_LinkInfo_0" class="orange_link2">我的徒儿竟然全是反派</a></strong><br />
+	  综合信息： 徐夫人匕首/2022/10/12 22:17:41<br />      
+	  “徒儿们，尔等下山以后切记行侠仗义，替天行道，不可堕了为师的脸面。”
+“是！”
+多少年后。
+伪娘徒弟一号：“本座紫极魔尊。普天之下莫非王土，率土之滨莫非王臣。”
+萌妹徒弟二号：“本宫掌缘生灭，天下男儿皆为裙下走狗！”
+乖乖徒弟三号：“师尊，我突然发现自己魔族长公主转世……”
+秦钩：你们这群混账，为师来也！
+</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2021/04/029e8c9a-4236-47ab-be51-ea9b73b2c280.jpg" id="SearchResultList1___ResultList_Cover_1" border="0" alt="我的女徒弟们都是未来诸天大佬（徒弟个个是大佬）" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/292332" id="SearchResultList1___ResultList_LinkInfo_1" class="orange_link2">我的女徒弟们都是未来诸天大佬（徒弟个个是大佬）</a></strong><br />
+	  综合信息： 一白均/2025/6/5 19:27:31<br />      
+	  一不小心入了时空长河，一代道尊带着一身修为回到万载前？
+系统：叮，诸天师尊系统绑定宿主………等等，这个宿主的修为怎么那么不对劲？
+伸出手，道尊面无表情的将系统给镇压了。
+看着一系列的名字。
+诸天女人皇姬千凡：师尊，您就从了我吧~
+诸天魔祖苏长青：能征服师尊的，只有我！
+岁月天尊秦弦歌：得想个万全之策，排除危险可能把师尊拿下
+萝莉妖帝白青丘：师尊看我，我可甜可软又可萌！
+
+（本书要素过多，请细品～）...</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2019/05/46f5e0c5-adef-49d0-8502-5daa36b84932.jpg" id="SearchResultList1___ResultList_Cover_2" border="0" alt="我的女友是反派" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/154433" id="SearchResultList1___ResultList_LinkInfo_2" class="orange_link2">我的女友是反派</a></strong><br />
+	  综合信息： 铅笔/2023/6/14 0:51:46<br />      
+	  （已完结，狗粮厂新产品：《青梅竹马是BOSS》）
+“富婆”，是这个世界上的完美生物之一。
+而比富婆更加完美的，则是一种被称之为“富美少女”的生物。
+她们除了有钱以外，还拥有着能够让人倾心的样貌。
+然而———
+被一个有钱的美少女看上，真的是一件可能的事情吗？
+“呐～呐，darling，你想试试法式的恋爱吗～？”
+那种事情怎么样都好！现在快来个人救救我啊！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/09/6017fd6d-9617-41ba-a483-deced6d7fd4b.jpg" id="SearchResultList1___ResultList_Cover_3" border="0" alt="我的假女友正全力防御她们的进攻" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/87622" id="SearchResultList1___ResultList_LinkInfo_3" class="orange_link2">我的假女友正全力防御她们的进攻</a></strong><br />
+	  综合信息： 四处置花/2026/2/18 23:50:38<br />      
+	  某天，我突然被女孩子表白。为了拒绝她，不得不找了个假女友。没想到我这个为了避免麻烦的举动，却引来了更大的修罗场。</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/04/e79e7b11-34ad-460c-ac5b-beda373c6654.jpg" id="SearchResultList1___ResultList_Cover_4" border="0" alt="拯救我的魔堕师尊" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/262971" id="SearchResultList1___ResultList_LinkInfo_4" class="orange_link2">拯救我的魔堕师尊</a></strong><br />
+	  综合信息： 合雪丶/2020/10/11 0:59:58<br />      
+	  苏白十岁那年进入孤隐门。
+十七岁那年成为孤隐山掌教，收了个性格冰山，但偏偏觉醒成了媚狐的狐娘。
+
+十八岁那年收了个喜欢调戏师尊的萌萝莉。
+
+二十二岁那年收了个小公主。
+
+
+然而这都不是苏白想要的。
+
+
+他要杀去北域魔族，把那个叛逃的，夺走自己一切的师尊带回来，狠狠的，挂在孤隐山的树上，打屁股！
+
+___________
+
+写本有意思有趣的仙侠，主角非圣母
+
+群:671718386</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2021/01/aa728b8c-1971-4c15-bcbd-3b073db3434d.jpg" id="SearchResultList1___ResultList_Cover_5" border="0" alt="黑化少女观察日记与我的求生指南" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/333079" id="SearchResultList1___ResultList_LinkInfo_5" class="orange_link2">黑化少女观察日记与我的求生指南</a></strong><br />
+	  综合信息： 那盛开的繁华/2025/4/24 23:07:26<br />      
+	  【第八届征文金奖】
+我是林谦，一名【萝卜包】上的写黑深残小说的作者，现在我碰到了一件麻烦事...我笔下的那些不太正常的女人都从小说里跑出来了...她们正在找我...嘘...别说话，门外有人。
+【门外】“姐妹们，我们的创造者...林谦就住这里吗？”...“对，我要让他好好感受我对他的爱呀~诶嘿嘿！”
+“这可不行，是我先来的。”...“你们俩别吵了，门都还没进去呢，赶紧想想办法，看怎么样才能进门。”</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2018/11/9f199875-ce13-4bd4-b8cd-70b5298bb2b0.jpg" id="SearchResultList1___ResultList_Cover_6" border="0" alt="我的偶像未婚妻" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/120164" id="SearchResultList1___ResultList_LinkInfo_6" class="orange_link2">我的偶像未婚妻</a></strong><br />
+	  综合信息： LinkSakura/2021/4/23 20:10:26<br />      
+	  啊啊啊！好烦啊，为什么突然之间我就多了一个未婚妻呢？？重要是我这个未婚妻还是个超人气偶像。更重要的是我还和她同居!！！话说我会不会被砍死啊……
+ 我也不知道这本书是不是慢热，我只知道这本书一定会搞笑，毕竟这是我擅长的东西嘛！
+(=￣ω￣=)
+</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/08/e939cf15-63f8-424a-aa0d-194ac4394d59.jpg" id="SearchResultList1___ResultList_Cover_7" border="0" alt="她们都想成为我的女主角" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/520263" id="SearchResultList1___ResultList_LinkInfo_7" class="orange_link2">她们都想成为我的女主角</a></strong><br />
+	  综合信息： 白鹿鹿/2023/11/18 1:15:01<br />      
+	  穿越无女主的玄幻爽文世界，炎真成为书中的废柴主角，但只要他演好剧情，就能逆袭变强，登上顶峰。
+不是被打脸的憋屈反派，也不是拿来祭天的可怜龙套，扮演主角还不容易？
+然而——
+本该退婚的未婚妻立刻就要跟他洞房；
+设定高冷的女师尊上来便亲身教导；
+拉扯能力点满的白富美见面直接白给；
+与他有缘无分的剑仙子居然A了上来……
+炎真懵了：说好的无女主爽文呢？这不对吧？是谁、谁要陷害我？系统，是不是你？</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/04/e31b98a9-0949-41cc-8106-c8b50ab1082c.jpg" id="SearchResultList1___ResultList_Cover_8" border="0" alt="我的老婆你们惹不起" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/195046" id="SearchResultList1___ResultList_LinkInfo_8" class="orange_link2">我的老婆你们惹不起</a></strong><br />
+	  综合信息： 鸽子不高冷/2020/7/3 20:09:51<br />      
+	  (新书：欺负我家娘子难道有错吗）他曾一剑弑仙惊天下，他曾纵酒放歌闯大荒，他本要将这天给捅破，但现如今——他堕落了。
+
+　　李欢歌：“别说我不给你机会，我站着不动让你打，生死勿论。”
+
+　　正被摁在地上摩擦的反派：“小白脸，有本事让你老婆们松手！”
+
+　　在他面前，有黑衣魔女似笑非笑，有华袍丽人凤眸微眯，有白衣仙子磨刀霍霍......
+
+　　小白脸？我李欢歌，这辈子都不可能当！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/07/235af5fa-1a7c-41f5-be2a-1ca4204ef9cd.jpg" id="SearchResultList1___ResultList_Cover_9" border="0" alt="我的三国不可能这么可爱" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/291080" id="SearchResultList1___ResultList_LinkInfo_9" class="orange_link2">我的三国不可能这么可爱</a></strong><br />
+	  综合信息： 平凡的宅男/2026/12/11 17:35:23<br />      
+	  新书求收藏。
+慢热作，慢热作，慢热作。
+建议各位至少看完第二卷，三卷开始发力高甜，构思很久，相信各位看下去一定会喜欢。
+求收藏，求评论，请诸位一定要看完第二卷呀。
+—
+萧清很郁闷，因为他稀里糊涂的穿越到了三国。
+啥？这里曹操是美少女？是那个宁我负人毋人负我的曹操吗？
+啥？这赵云也是美少女？是那个一身是胆常胜将军的赵云吗？
+啥？一个是中二妹子，一个是银发娘？
+我的三国不可能这么可爱！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2019/03/8e9e59cc-1585-4740-8dbf-239d5b847c56.jpg" id="SearchResultList1___ResultList_Cover_10" border="0" alt="我的橘味恋爱日常" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/148525" id="SearchResultList1___ResultList_LinkInfo_10" class="orange_link2">我的橘味恋爱日常</a></strong><br />
+	  综合信息： 香草和布丁/2019/9/11 22:10:40<br />      
+	  一场车祸过后，在可爱的美少女体内重生。
+美丽，可爱，萌，但是穷。
+突然发现这只萝莉的身体，居然是个成年的大学生？不管了，总之先想办法解决上学和生计问题。
+打工是……一定要打工的，我是不可能吃软饭的……吗？
+大家都是女孩子，不要动手动嘴……咿！别过来！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/03/bb852e36-4905-4825-ad4f-e7ffd69cbe08.jpg" id="SearchResultList1___ResultList_Cover_11" border="0" alt="我的学生们都是问题大小姐" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/114367" id="SearchResultList1___ResultList_LinkInfo_11" class="orange_link2">我的学生们都是问题大小姐</a></strong><br />
+	  综合信息： 诡话连篇/2023/2/20 0:03:57<br />      
+	  本书原名《我的学生们都是病娇大小姐》。
+“同学们，下课了！”我站在讲台上整理了一下衣服：“所以你们能把我的手铐打开吗……”
+我的可爱学生们一齐答道：“啊咧，这怎么可以呢？合格的老师就应该二十四小时陪伴在学生身边吧？”
+什么？我拿你们当学生，你们却想上我？！
+还有坐在后面的同学，请务必放下你手中的柴刀……</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/02/b9f7a568-b3b0-4a45-bdb2-a58bdd53a738.jpg" id="SearchResultList1___ResultList_Cover_12" border="0" alt="我的校花养女最近有点怪" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/247710" id="SearchResultList1___ResultList_LinkInfo_12" class="orange_link2">我的校花养女最近有点怪</a></strong><br />
+	  综合信息： 叶怀仙/2020/12/12 4:55:36<br />      
+	  第二届《校园征文》金奖作品
+
+少年叶长安·吉影，只想过上平静的生活，带着他收养的养女们
+什么银发贵族少女、金发异色瞳双胞胎、黑长直大姐~
+直到突如其来的一场穿越
+长安：我竟来到了五年后！？
+而五年后的长安，要面对的……
+是已然成熟起来的一众养女！
+黑长直长女化身白富美，直言要“包养”爸爸！？
+（加更规则：累积200月票一加更，炎帝五更）</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2019/11/5bdd6d24-cb27-4097-8426-790b612a7be3.jpg" id="SearchResultList1___ResultList_Cover_13" border="0" alt="我的师傅全是女帝" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/196970" id="SearchResultList1___ResultList_LinkInfo_13" class="orange_link2">我的师傅全是女帝</a></strong><br />
+	  综合信息： 水淼/2020/8/26 22:54:08<br />      
+	  （非纯软饭文）
+作为云天宗唯一一名弟子，蒲宫一直以来都在七位女师傅的养育下生活。
+直到有一天，他意外得知自己的大师傅是上代执掌天地的女帝。
+然后他发现，整个云天宗，只有他一个是凡胎，自个儿的七位师傅全都是昔日执掌过天地的女帝！
+“我叫蒲宫，但我技能很多，真的很多。”
+身兼七女帝传承的蒲宫，如是说道。
+（加更规则见评论）
+</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/09/d8f46b83-cdb8-4f1c-8beb-aa891a2ed919.jpg" id="SearchResultList1___ResultList_Cover_14" border="0" alt="你老惦记当我的道侣干什么玩意" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/579164" id="SearchResultList1___ResultList_LinkInfo_14" class="orange_link2">你老惦记当我的道侣干什么玩意</a></strong><br />
+	  综合信息： 合雪丶/2023/7/3 17:22:14<br />      
+	  你好，我是隐剑峰排名第三十七的剑修江离。
+因为本剑修最近生活拮据，特此写下此戏本子，只需要购买一份，本剑修将教你如何在一年之内攻略那些漂亮师姐师妹，如何让冰山剑仙对我又爱又恨，如何让玄天道极宗宗主把我当做心肝宝贝。
+我是江离。
+一个无良剑修。</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/11/26a65ecb-940b-4ca8-b200-6f3eec129b51.jpg" id="SearchResultList1___ResultList_Cover_15" border="0" alt="问题校花离我的身体远一点啊！" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/558132" id="SearchResultList1___ResultList_LinkInfo_15" class="orange_link2">问题校花离我的身体远一点啊！</a></strong><br />
+	  综合信息： 小利刃/2023/5/16 6:01:49<br />      
+	  ＜男女主身体间歇性互换＞
+＜1v1纯爱甜文＞
+自从和校花身体互换之后，陆遇就没有没有好好闲下来过。
+拾起放弃的学业、还学起了琴棋书画……
+陆遇这辈子没觉得自己能有这么努力。
+可每次拿回身体，总是虚脱得让他双手扶墙。
+“你对我的身体做了什么啊！”
+校花：“……我说是我感冒了，你信么？”
+——
+她的光鲜亮丽都来自温柔的伪装。
+少年戴上了她的面具，将她从泥潭中拉了出来。
+这是一个拯救和被拯救的故事。</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2021/07/d0075328-e1af-4c7f-85fb-7f6ae6a567dd.jpg" id="SearchResultList1___ResultList_Cover_16" border="0" alt="我的萌神寝室" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/468609" id="SearchResultList1___ResultList_LinkInfo_16" class="orange_link2">我的萌神寝室</a></strong><br />
+	  综合信息： 飞逝流/2026/7/19 23:00:47<br />      
+	  打游戏时得罪了大佬，我的寝室四人都诅咒成女孩子了怎么办？面对身边坏女人们的窥视，我们要统一战线！
+老大——硕言，是寝室的老大哥 ，十分靠谱。
+老二——即本作主角郁礼，性格圆滑可靠。 
+老三——千泽星，变身前是老渣男，性格逗比。 
+老四——苏菓，变身前时候很可爱的男孩子、沉默寡言的学霸人设 。</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/06/48329a32-20be-49e2-962e-db94ec086947.jpg" id="SearchResultList1___ResultList_Cover_17" border="0" alt="圣女小姐霸占了我的地下城" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/345462" id="SearchResultList1___ResultList_LinkInfo_17" class="orange_link2">圣女小姐霸占了我的地下城</a></strong><br />
+	  综合信息： 拍耳朵233/2022/3/24 13:44:13<br />      
+	  【已完结】我是一名邪恶地下城主。
+我的幽深宫殿之中，栖息着各种各样的恐怖魔物。像什么僵尸啦，骷髅啦，魅魔和骨龙啦……
+但是除了它们以外，这里还有个略微有点奇怪的住客。
+一位浑身散发着洁白光辉的圣女小姐。
+……
+“那啥，你不觉得你在这里显得格格不入么？”
+“少啰嗦，快去帮我烧洗澡水。”
+“好的老婆！”
+</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2017/05/58214438-0642-489c-9f3e-6b5ad6161f2a.jpg" id="SearchResultList1___ResultList_Cover_18" border="0" alt="我的校园生活很无聊" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/46617" id="SearchResultList1___ResultList_LinkInfo_18" class="orange_link2">我的校园生活很无聊</a></strong><br />
+	  综合信息： 香菜不笑怎么/2018/12/12 16:16:08<br />      
+	  新书《真代同学难道是万能的吗》，欢迎收藏来看。我校的故事结束了，但是依旧有一个新的故事陪你。</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2021/10/e73f2157-d653-4b28-b584-e935ddc5f403.jpg" id="SearchResultList1___ResultList_Cover_19" border="0" alt="我的反派女友又有什么坏心思呢" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/453272" id="SearchResultList1___ResultList_LinkInfo_19" class="orange_link2">我的反派女友又有什么坏心思呢</a></strong><br />
+	  综合信息： 终点之后/2022/8/30 23:43:17<br />      
+	  　　有着一个拿了女主剧本的反派女朋友，是什么体验？
+　　挺急的，在线等。
+　　苏瑶作为未来财阀的唯一继承人，人美智商高，各项技能属性点满，运动能力一流，没有任何缺点。
+　　按理来说，林青拥有这样的女朋友，晚上睡觉都要笑醒了
+    　但是……
+　　这只是表面而已，实际上，苏瑶与常人最不同的一点。
+　　她喜欢杀人。
+       除此之外，诱惑力满满，总是喜欢拉他去床上，也是让人受不了啊啊啊啊！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2019/07/49ef5473-9d3a-4405-8c9a-c3453f871039.jpg" id="SearchResultList1___ResultList_Cover_20" border="0" alt="我的千金央求我恋爱" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/180862" id="SearchResultList1___ResultList_LinkInfo_20" class="orange_link2">我的千金央求我恋爱</a></strong><br />
+	  综合信息： 叶怀仙/2020/5/8 18:01:27<br />      
+	  
+又名《请问你今天要来点女儿吗》
+关于未来女儿穿越的恋爱轻喜剧，有甜有酸有笑有泪
+看抖S男子高中生该如何在女儿的穿越后适从
+占有欲强烈但性格有缺陷的小仙
+温柔可爱的羽音
+优秀腹黑的少女叶纤柔
+活泼外向的叶凤凌
+还有黑暗中唯一的萤火……
+果然——女儿真是太棒了！
+&
+校证新书：《我的校花养女最近有点怪》，绝对轻爽好
+求月票啦啦</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2017/08/6bb13084-4833-4452-9b9e-dcb92f46c09c.jpg" id="SearchResultList1___ResultList_Cover_21" border="0" alt="我的游戏角色穿越了？" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/47785" id="SearchResultList1___ResultList_LinkInfo_21" class="orange_link2">我的游戏角色穿越了？</a></strong><br />
+	  综合信息： 拔娜娜/2021/2/1 18:25:39<br />      
+	  三零一六年，一款名为「女神之泪」的游戏风靡全世界，在一次版本更新中，柳木（男主角）在维护前夕为了完成特别任务没有选择登出游戏，苏醒后发现自己竟然穿越到了异世界，可是自己并不是魂穿也不是本体穿而是游戏角色穿越了！最麻烦的是，自己的游戏角色，是个胸部很大的女孩子啊！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2024/04/4a99dfa5-e3cd-4295-9cca-4c0d53719082.jpg" id="SearchResultList1___ResultList_Cover_22" border="0" alt="不妙，我的超能力竟然是！" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/697729" id="SearchResultList1___ResultList_LinkInfo_22" class="orange_link2">不妙，我的超能力竟然是！</a></strong><br />
+	  综合信息： 菊花血/2026/6/14 23:13:05<br />      
+	  17岁，正是拯救世界的好年纪，获得超能力？刚好！正合我意！
+十七岁的黄休等待了十七年，终于迎来了那个不同的世界。
+虚界，现世，五大谱系......天都大学，黑塔，特异者......
+可是获得超能力的代价却似乎比想象中的要大一点？
+（1v1，正剧向，战斗，校园超能，成长，包含一点点渐变，再加上一点点心态转变，这就是本书）</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/04/d6ed2f7b-9c96-4d71-8331-856c480db73d.jpg" id="SearchResultList1___ResultList_Cover_23" border="0" alt="为什么我的现实成了死亡攻略游戏" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/264246" id="SearchResultList1___ResultList_LinkInfo_23" class="orange_link2">为什么我的现实成了死亡攻略游戏</a></strong><br />
+	  综合信息： terrde/2022/5/24 18:31:49<br />      
+	  新
+        想过galgame降临现实？
+
+　　当攻略选项出现在眼前， 唐逸觉得自己的下半身的幸福肯定稳了。
+    
+       但.......
+      
+        为什么遇到的第一个妹子就和他说了掏心窝子的话啊喂！
+        
+        （有脑爽文）
+　　</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/08/d48b7356-6ef0-47f3-9679-71ed03cad5c8.jpg" id="SearchResultList1___ResultList_Cover_24" border="0" alt="我的女友对我又恨又爱" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/106774" id="SearchResultList1___ResultList_LinkInfo_24" class="orange_link2">我的女友对我又恨又爱</a></strong><br />
+	  综合信息： 4674055/2023/12/2 4:28:05<br />      
+	  《唯独我的病娇女友很可怜》
+
+如果我说我的女友很可怜，你信吗？
+
+那么，問題來了，她究竟可怜在哪？
+
+请不要因为看見女友两字前方的「形容词」而心存疑虑。
+
+关于她的故事，请先等我体内的麻醉剂效果过了再说。
+
+嗯？你觉得我才是可怜的那位？
+
+不，你想多了…(心虚</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/05/f2ef3599-97fc-4298-98b6-829403d6a157.jpg" id="SearchResultList1___ResultList_Cover_25" border="0" alt="我的底牌是变身" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/554116" id="SearchResultList1___ResultList_LinkInfo_25" class="orange_link2">我的底牌是变身</a></strong><br />
+	  综合信息： 小名姐姐/2024/11/21 21:52:22<br />      
+	  本书又名《开局一张神级卡，代价是变身》
+(▼皿▼#) “你们为什么要逼我用底牌！”
+ (*≧▽≦) “你的底牌就是变成小姑娘？笑死人了！”
+(￣ε(#￣)☆╰╮o (▼ヘ▼#)
+穿着小裙子的风和寂寞如雪地踩在敌人脸上，看着卡牌上面的进程。
+娘化+1
+“我距离猛男，又远了一步呢！”</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2022/03/2b170bf2-4c5a-468b-b71b-1b4209fa8a88.jpg" id="SearchResultList1___ResultList_Cover_26" border="0" alt="我的好兄弟竟然是咖啡店猫耳娘" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/447412" id="SearchResultList1___ResultList_LinkInfo_26" class="orange_link2">我的好兄弟竟然是咖啡店猫耳娘</a></strong><br />
+	  综合信息： 萌萌的情兽/2022/6/30 22:48:12<br />      
+	  开学第一天，林沐晴就被好兄弟撞到自己穿女仆装赚外快，而且他还自己的新任老板！
+不过还不慌，就算被发现是女孩，林沐晴也依然相信好兄弟会替她保守秘密。
+他们肯定会做一辈子的好兄弟，不会馋对方身子的那种。
+然后
+“你在干嘛”
+“我在温水煮青蛙”
+“那……我帮你加点料吧，这样更棒”
+“好，谢谢”
+“客气啥，咱们可是好兄弟唉”
+蠢萝莉×腹黑男
+纯爱无毒，这糖保甜</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/07/e9194da8-f845-4820-9b08-c2ca6e775476.jpg" id="SearchResultList1___ResultList_Cover_27" border="0" alt="我的分身招惹了一群仙子大佬" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/360065" id="SearchResultList1___ResultList_LinkInfo_27" class="orange_link2">我的分身招惹了一群仙子大佬</a></strong><br />
+	  综合信息： 桐圣/2024/5/10 21:38:01<br />      
+	  （）陈浩羽作为一名穿越者，他唯一拥有的金手指就是分身术，原本他只想快乐的当个咸鱼，让分身们好好修炼就行了，可谁成想...
+
+“夫君～，快点修炼，妾身忍的很辛苦的。”
+
+“师弟～，你别想跑了。”
+
+“徒儿，连为师都不认识了吗，算了，过来让为师给你检查下身体。”
+
+“给本座跪下！哦？想让我原谅你，先把衣服给我脱了!”
+封面网图，侵权立删</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2023/08/ef5c4973-ad8b-4b02-8d50-b9d760290469.jpg" id="SearchResultList1___ResultList_Cover_28" border="0" alt="我的鬼妻们都想杀掉我？！" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/588649" id="SearchResultList1___ResultList_LinkInfo_28" class="orange_link2">我的鬼妻们都想杀掉我？！</a></strong><br />
+	  综合信息： 望天长叹帅/2024/1/24 10:29:33<br />      
+	  和厉鬼妻子生活的注意事项
+1：不要和她太亲密，否则她会太过喜欢你，而杀掉你。
+2：不要对她太过冷淡，否则她会直接杀掉你。
+3：她很容易吃醋，不管是对生人还是死人
+4：不要和她讲道理，马克思哲学无法普渡她。
+......(待补充）
+我叫李归，以上都是我的警告，但如果，我是说如果，厉鬼妻子，不止一位怎么办？</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	<ul style="width:100%">
+	<li class="Conjunction">
+	<img src="//rs.sfacg.com/web/novel/images/NovelCover/big/2020/10/d39c6aba-2c4c-4b30-86fe-3eb7b195fd04.jpg" id="SearchResultList1___ResultList_Cover_29" border="0" alt="沉睡万年后我的徒弟们全成大佬了" width="80" height="100" /></li>
+	<li><strong class="F14PX"><a href="https://book.sfacg.com/Novel/386906" id="SearchResultList1___ResultList_LinkInfo_29" class="orange_link2">沉睡万年后我的徒弟们全成大佬了</a></strong><br />
+	  综合信息： 人妻杀手曹某人/2021/5/29 12:05:29<br />      
+	  【加更规则：50月票加1更 炎帝15更】
+从棺材中一觉醒来，仙师萧荷以为自己被混蛋小徒弟们搞了！
+被连带着炼丹的祭坛一同扔到了海里
+结果后来才发现是自己搞错了
+自己这一觉睡了万年，曾经可爱小徒弟们都以为自己死了
+——
+桥豆麻袋！
+大徒弟咋成了道修第一大宗之首！
+二徒弟咋成了凡尘女帝！
+三徒弟咋成了妖皇！
+四徒弟....五徒弟...
+这里怎么还有一个魔修之主！
+都万年了，你们怎么还没飞升呀！！！</li>
+	</ul>
+	<hr size="1" noshade="noshade" />
+	
+	</td>
+  </tr>
+</table>
+<table width="980" border="0" align="center" cellpadding="0" cellspacing="0">
+  <tr>
+    <td height="28" valign="top" bgcolor="#ededed"><ul class="nav pagebar" style="margin-right: 5px;">
+      
+    </ul></td>
+  </tr>
+</table>
+    </form>
+    <table width="980" height="36"  border="0" align="center" cellpadding="8" cellspacing="0" class="space10px">
+  <tr class="font_gray gray_link1">
+    <td bgcolor="#e3e3e3"></td>
+    <td align="right" bgcolor="#e3e3e3" class="font_Gray">[C] 2005－2008 SKY-FIRE.COM All Rights Reserved</td>
+  </tr>
+</table>
+<div id="TJ2" style="position:absolute; width:0; height:0; overflow: hidden;">
+<script src="//v.sfacg.com/stats/tj.js?v=20180329"></script>
+</div>
+	<script type="text/javascript">
+		$(function(){
+			var t = GetArgsFromHref(location.href,"S");
+			if(t=="")t="0";
+			$("#SKey").bigAutocomplete({width:604,url:"/ajax/GetRelateWord.ashx?a=1&t="+t,callback:function(data){
+			}});
+			
+		
+		})
+	</script>
+</body>
+</html>
