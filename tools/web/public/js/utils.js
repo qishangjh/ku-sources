@@ -38,7 +38,7 @@ export const FILTERS = [
   { key: 'audit', label: '审核中（含审核标签）' },
   { key: 'ungrouped', label: '未分组' }
 ];
-export const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助', ops: '任务与备份' };
+export const VIEW_TITLES = { library: '源库管理', step1: '单条制作 · 输入', step2: '单条制作 · 预览与修改', step3: '单条制作 · 日志与 AI 求助', debug: '分阶段调试台', ops: '任务与备份' };
 export const REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似' };
 export const SIMILAR_REASON_ZH = { exact_root: '同根 URL', same_rules: '规则签名一致', similar_url: 'URL 高相似', similar_name: '名称高相似', same_host: '同域名' };
 

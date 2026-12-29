@@ -3,6 +3,7 @@ import { $, VIEW_TITLES, api, copyText, download, esc, fmt, toast } from './util
 import { state } from './state.js';
 import { actions } from './bridge.js';
 import { EXAMPLE_SOURCE, FORM_SCHEMA, NON_VALIDATED_FIELDS } from './formSchema.js';
+import { initVisual } from './visual.js';
 
 const state2 = { source: JSON.parse(JSON.stringify(EXAMPLE_SOURCE)), collapsed: new Set(), filter: '' };
 const fId = (s, f) => 'f2-' + (s.key || 'root') + '-' + f.k;
@@ -77,6 +78,7 @@ export function renderFormFields() {
       if (f.type === 'switch') el.parentElement.querySelector('span').textContent = v ? '已启用' : '未启用';
       renderS0Bar();
       if (!$('s2-json-pane').classList.contains('hidden')) syncJsonFromForm();
+      if (!$('s2-visual-pane').classList.contains('hidden')) visual.render();
     });
     if (f.type === 'select') el.addEventListener('change', () => el.dispatchEvent(new Event('input')));
   }));
@@ -272,12 +274,20 @@ $('s3-ev-submit').addEventListener('click', async () => {
 $('s2-filter').addEventListener('input', (e) => { state2.filter = e.target.value; renderFormFields(); });
 $('s2-expand-all').addEventListener('click', () => { state2.collapsed.clear(); renderFormFields(); });
 $('s2-collapse-all').addEventListener('click', () => { FORM_SCHEMA.forEach((s) => state2.collapsed.add(s.id)); renderFormFields(); });
+const visual = initVisual(() => state2.source, (s) => {
+  state2.source = s;
+  state2.collapsed.clear();
+  renderFormFields();
+  syncJsonFromForm();
+});
 document.querySelectorAll('#s2-tabs button').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('#s2-tabs button').forEach((v) => v.classList.toggle('active', v === b));
-  const isForm = b.dataset.tab === 'form';
-  $('s2-form-pane').classList.toggle('hidden', !isForm);
-  $('s2-json-pane').classList.toggle('hidden', isForm);
-  if (!isForm) syncJsonFromForm();
+  const tab = b.dataset.tab;
+  $('s2-form-pane').classList.toggle('hidden', tab !== 'form');
+  $('s2-visual-pane').classList.toggle('hidden', tab !== 'visual');
+  $('s2-json-pane').classList.toggle('hidden', tab !== 'json');
+  if (tab === 'visual') visual.render();
+  else syncJsonFromForm();
 }));
 $('s2-json-from-form').addEventListener('click', () => { syncJsonFromForm(); toast('已从表单同步完整 JSON', 'ok'); });
 $('s2-json-apply').addEventListener('click', () => {
@@ -339,4 +349,5 @@ export function resetEditor() {
   actions.hideSimilar();
 }
 
-Object.assign(actions, { openEditor, resetEditor, showView, renderFormFields, syncJsonFromForm });
+actions.getEditorSource = () => state2.source;
+Object.assign(actions, { openEditor, resetEditor, showView, renderFormFields, syncJsonFromForm, renderVisual: visual.render });

@@ -7,6 +7,8 @@ import './dedupe.js';
 import './detail.js';
 import './similar.js';
 import './editor.js';
+import './visual.js';
+import './debug.js';
 import './ops.js';
 
 export function closeModals() {

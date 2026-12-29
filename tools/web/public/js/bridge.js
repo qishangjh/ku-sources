@@ -16,6 +16,10 @@ export const actions = {
   loadSimilar: null, hideSimilar: null,
   // editor.js
   openEditor: null, resetEditor: null, showView: null, renderFormFields: null, syncJsonFromForm: null,
+  // debug.js / visual.js
+  refreshDebugOptions: null,
+  getDebugSources: null,
+  renderVisual: null,
   // main.js
   closeModals: null,
 };

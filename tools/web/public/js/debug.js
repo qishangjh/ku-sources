@@ -1,0 +1,89 @@
+/** 分阶段调试台：只读逐级实测，三视图展示（可视化 / 解析结果 / 原始日志） */
+import { $, api, esc, toast } from './utils.js';
+import { actions } from './bridge.js';
+
+const STAGES = [
+  { key: 'search', label: '搜索' }, { key: 'discovery', label: '发现' },
+  { key: 'info', label: '详情' }, { key: 'toc', label: '目录' }, { key: 'content', label: '正文' },
+];
+let draftSource = null;
+let lastResult = null;
+
+export function refreshDebugOptions() {
+  const sel = $('dbg-source-select');
+  if (!sel) return;
+  const items = actions.getDebugSources?.() || [];
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">— 选择源库书源 —</option>' + items.map((x) =>
+    `<option value="${x.id}">#${x.id} ${esc(x.name)}${x.successful ? ' · 成功基线' : ''}</option>`).join('');
+  if (prev && items.some((x) => String(x.id) === prev)) sel.value = prev;
+}
+
+function paintVisual(d) {
+  const sm = d.stage_matrix || {};
+  const cards = STAGES.map((st) => {
+    const c = sm[st.key];
+    if (!c) return `<div class="dbg-card muted"><strong>${st.label}</strong><span class="hint">未纳入本次筛选</span></div>`;
+    const cls = c.status === 'passed' ? 'ok' : c.status === 'failed' ? 'danger' : c.status === 'needs_client_test' ? 'warn' : '';
+    return `<div class="dbg-card ${cls}"><div><strong>${st.label}</strong> <span class="tag ${cls}">${esc(c.status || '—')}</span></div>
+      <div class="dbg-reason">${esc(c.reason || c.error_kind || '—')}</div>
+      <div class="hint">${Number(c.latency_ms || 0)}ms${c.error_kind ? ' · ' + esc(c.error_kind) : ''}</div></div>`;
+  }).join('');
+  const statusHtml = d.sample_count > 0
+    ? `<span class="tag ok">真实命中 ${d.sample_count} 条</span>`
+    : '<span class="tag warn">无真实命中（空结果不计通过）</span>';
+  $('dbg-visual-body').innerHTML = `<div class="dbg-meta">
+      <span class="tag ${d.status === 'valid' ? 'ok' : 'warn'}">${esc(d.status || '—')}</span>
+      ${statusHtml}<span class="tag">${Number(d.elapsed_ms || 0)}ms</span>
+      <span class="hint">只读调试 · 未写库 · 未改成功时间</span></div>
+    ${d.output_preview ? `<div class="callout" style="margin:10px 0"><span>${esc(d.output_preview)}</span></div>` : ''}
+    <div class="dbg-grid">${cards}</div>
+    <div style="margin-top:14px"><strong style="font-size:12.5px">分类日志（${(d.log || []).length} 条）</strong>
+      <div class="dbg-log">${(d.log || []).slice(0, 80).map((l) => `<div class="dbg-log-line ${l.status === 'failed' ? 'danger' : ''}"><span class="mono">[${esc(l.phase)}]</span> ${esc(l.message)}</div>`).join('')}</div></div>`;
+}
+
+function paintTab(tab) {
+  document.querySelectorAll('#dbg-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $('dbg-visual-pane').classList.toggle('hidden', tab !== 'visual');
+  $('dbg-steps-pane').classList.toggle('hidden', tab !== 'steps');
+  $('dbg-log-pane').classList.toggle('hidden', tab !== 'log');
+}
+
+export async function runDebug() {
+  const id = $('dbg-source-select').value;
+  const payload = {
+    step_filter: $('dbg-step').value,
+    timeout_ms: Number($('dbg-timeout').value) || 8000,
+  };
+  if (draftSource && !id) payload.source = draftSource;
+  else if (id) payload.id = Number(id);
+  else return toast('请先选择源库书源，或点「载入当前编辑书源」', 'err');
+  const btn = $('dbg-run');
+  btn.disabled = true;
+  btn.textContent = '调试中…';
+  $('dbg-status').textContent = '正在逐级实测（只读，不写库）…';
+  try {
+    const d = await api('/api/debug/stage', payload);
+    lastResult = d;
+    paintVisual(d);
+    $('dbg-steps-body').textContent = JSON.stringify(d.steps || [], null, 2);
+    $('dbg-log-body').textContent = JSON.stringify(d.log || [], null, 2);
+    $('dbg-summary').textContent = `阶段 ${d.step_filter} · 真实命中 ${d.sample_count} · ${d.elapsed_ms}ms · ${d.status}`;
+    $('dbg-status').textContent = '调试完成（只读，未写库、未改成功时间）。';
+    toast('✓ 分阶段调试完成', 'ok');
+  } catch (e) { $('dbg-status').textContent = '调试失败：' + e.message; toast('调试失败：' + e.message, 'err'); }
+  finally { btn.disabled = false; btn.textContent = '开始调试'; }
+}
+
+document.querySelectorAll('#dbg-tabs button').forEach((b) => b.addEventListener('click', () => paintTab(b.dataset.tab)));
+$('dbg-run')?.addEventListener('click', runDebug);
+$('dbg-from-editor')?.addEventListener('click', () => {
+  const s = actions.getEditorSource?.();
+  if (!s || !s.bookSourceUrl) return toast('当前编辑器没有可调试的书源', 'err');
+  draftSource = s;
+  $('dbg-source-select').value = '';
+  $('dbg-status').textContent = '已载入当前编辑书源（草稿），点「开始调试」即可只读实测。';
+  toast('✓ 已载入当前编辑书源', 'ok');
+});
+
+actions.refreshDebugOptions = refreshDebugOptions;

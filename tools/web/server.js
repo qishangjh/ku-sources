@@ -26,6 +26,7 @@ const { LibraryStore, SEED_DB, isSuccess } = require('../db/store');
 const { JobManager, TERMINAL: JOB_TERMINAL } = require('../db/jobs');
 const { detectDuplicates, findSimilar } = require('../db/dedupe');
 const { buildMergePrompt } = require('../db/merge-prompt');
+const { convertSource, detectFormat } = require('../mvp/src/converter');
 const { planClientMerge } = require('../db/client-merge');
 const { repairSource } = require('./repair');
 
@@ -176,7 +177,8 @@ function runEvidenceCli(args) {
 const STATIC_FILES = new Set([
   'index.html', 'style.css',
   'js/utils.js', 'js/state.js', 'js/bridge.js', 'js/library.js', 'js/groups.js',
-  'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js', 'js/ops.js', 'js/main.js',
+  'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js',
+  'js/visual.js', 'js/debug.js', 'js/ops.js', 'js/main.js',
 ]);
 
 function serveStatic(ctx, res, name) {
@@ -523,6 +525,7 @@ function createApp(store, opts = {}) {
   const app = {
     store, jobs,
     singleValidating: false,
+    debugBusy: false,
     evidenceBusy: false,
     repairState: { running: false, id: null, phase: '', detail: '', started_at: null },
     repairAbort: null,
@@ -936,6 +939,71 @@ async function dispatch(req, res, app, ctx) {
       unmatched: plan.unmatched.slice(0, 50),
       note: '仅预览匹配规划；写回请使用 CLI merge-client 并人工确认，Web 端不自动改写成功基线',
     });
+  }
+
+  // Legado ↔ 异次元字段映射预览（纯函数，只读，不写库）
+  if (pathname === '/api/convert') {
+    const source = body.source;
+    if (!source || typeof source !== 'object' || Array.isArray(source)) throw badRequest('缺少单条书源对象');
+    const out = convertSource(source);
+    return sendOk(res, ctx, { ...out, from_format: detectFormat(source) }, { allowRuleTokens: true });
+  }
+
+  // 只读分阶段调试台：对齐 FanhuaAwA run_source_tests 契约（step_filter / status / elapsed_ms / sample_count / output_preview）
+  // 复用 checkSource 全链路，但不写库、不改成功时间；空结果不计 sample_count，避免把假阳性当通过。
+  if (pathname === '/api/debug/stage') {
+    if (app.debugBusy || app.singleValidating || jobs.hasActiveJob(['validate', 'apply_merge'])) {
+      throw conflict('已有校验或修复任务进行中，请稍候', 'BUSY');
+    }
+    let source = body.source;
+    let id = null;
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      assertNoPlaintextSecrets(JSON.stringify(source), { allowRuleTokens: true });
+    } else if (body.id !== undefined) {
+      id = Number(body.id);
+      const row = Number.isInteger(id) && id > 0 ? store.get(id) : null;
+      if (!row) throw notFound('书源不存在');
+      source = row.source;
+    } else throw badRequest('缺少 source 或 id');
+
+    const allowedSteps = new Set(['search', 'discovery', 'info', 'toc', 'content', 'explore']);
+    const filter = body.step_filter === undefined || body.step_filter === 'all'
+      ? null
+      : String(body.step_filter).split(',').map((s) => s.trim()).filter((s) => allowedSteps.has(s));
+    if (body.step_filter !== undefined && body.step_filter !== 'all' && !filter?.length) {
+      throw badRequest('step_filter 仅支持 search / discovery / info / toc / content / explore');
+    }
+    const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeout_ms || body.timeoutMs) || 10000));
+    app.debugBusy = true;
+    const ac = new AbortController();
+    try {
+      const evaluated = await evaluateLibraryRow({ source, notes: '' }, {
+        timeoutMs, signal: ac.signal, scriptProbe: body.script_probe === true || body.scriptProbe === true,
+      });
+      const r = evaluated.result;
+      const sm = r.stage_matrix || {};
+      const stages = filter ? filter : Object.keys(sm);
+      const selected = Object.fromEntries(stages.filter((k) => sm[k]).map((k) => [k, sm[k]]));
+      const matched = Object.values(selected).filter((c) => c && c.status === 'passed' && /命中首条书/.test(c.reason || ''));
+      const sampleCount = matched.length
+        ? matched.length
+        : ((r.steps || []).some((s) => s.status === 'passed' && Number(s.hits) > 0) ? 1 : 0);
+      const preview = matched[0]?.reason || (r.steps || []).find((s) => s.status === 'passed' && s.value)?.value || '';
+      const failed = Array.isArray(r.failed_stages) ? r.failed_stages : failedStages(sm);
+      return sendOk(res, ctx, {
+        id, step_filter: filter ? filter.join(',') : 'all', saved_to_library: false,
+        status: r.verdict, verdict: r.verdict, disposition: r.disposition, error_kind: r.error_kind,
+        all_four_pass: Boolean(r.all_four_pass),
+        elapsed_ms: r.duration_ms, sample_count: sampleCount,
+        output_preview: String(preview).slice(0, 200),
+        failed_stages: failed,
+        stage_matrix: selected,
+        steps: r.steps || [], log: r.log || [],
+        prompt_md: evaluated.promptMd,
+      });
+    } finally {
+      app.debugBusy = false;
+    }
   }
 
   if (pathname === '/api/library/validate') {
