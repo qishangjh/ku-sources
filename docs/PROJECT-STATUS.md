@@ -174,3 +174,11 @@
 - 引擎语义修正：`scripts/validation/kuyue.py` 补齐 Legado JSON URL 模板 `{{$.id}}` 插值、`##regex##replacement##` 替换、组合选择器祖先片段定位、`dl/dt/dd` 等容器 token 定位、章节列表跳过 `javascript:` 伪链接；新增 3 项回归测试。`scripts/test_kuyue_href.py` 现 53 项 Python 单测。
 - 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/17k/`（搜索/榜单/详情/目录/正文）与 `tools/mvp/test/17kRepair.test.js`；Node `checkSource` 与 Python 权威引擎离线及在线均 `valid / ENABLE / all_four_pass=true`。
 - 入库与回库：Node `LibraryStore.updateSource(7)` + `recordValidation` 写回；种子库 **681 条不变**，成功 **422 → 423**，审核标记 153 不变；同步更新 Web 真实库基线断言与 README 统计。
+
+## 2026-12-29 · Web UI 以上游 shadcn/ui（New York v4 · Blue）改造
+
+- 上游依据：`github.com/shadcn-ui/ui` 的 `apps/v4/app/globals.css` 与 `apps/v4/registry/themes.ts`（blue），以及 `apps/v4/registry/new-york-v4/ui/` 下 button / badge / input / card / table / tabs / dialog / alert / progress 的 `data-slot` 与变体规范。
+- 令牌层：新增 `tools/web/public/tokens.css`，落地 oklch 语义变量（light/dark 双模式 + Blue 主题 primary、chart-1..5、sidebar-*、radius、selection），并提供旧业务变量兼容别名；`style.css` 删除重复 `:root` 与 78 处硬编码颜色，全站改为语义令牌；混色统一用 `in oklab` 避免 Chromium 在 `in oklch` 中与白色插值产生色相漂移（粉红），并加 `color-scheme: light/dark` 修复深色原生控件。
+- 组件对齐：Button（rounded-md / hover:primary 90% / destructive 实心 / focus-visible 3px ring）、Card、Badge（rounded-full）、Input、Tabs（line 底部 2px 指示条）、Table（muted/50 表头与行 hover）、Popover/Dialog/Sheet、Progress、Callout、Toast、Sidebar 均对齐上游；静态容器标注 `data-slot`，运行时由 `js/theme.js` 补齐组件级 `data-slot`（实测 138 处）。
+- 主题切换：新增 `tools/web/public/js/theme.js`（light / dark / system 三态循环、localStorage 持久化、跟随系统变化监听），`index.html` 顶栏加入切换按钮与首屏防闪烁内联脚本，`server.js` 白名单放行 `tokens.css` 与 `js/theme.js`。
+- 验证：新增 `tools/web/test/shadcn-theme.test.js` 4 项回归；无头 Chromium 截图复核浅色/深色两套主题无 JS 报错、无粉色漂移、深色复选框正常；全量门禁 Node 245/245、Python 53/53 通过；种子库 681 条与成功 423 不变。
