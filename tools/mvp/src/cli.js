@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { extractFromInput } = require('./extract');
+const { buildCandidates } = require('./candidates');
 const { checkSource, validateS0 } = require('./check');
 const { buildPrompt } = require('./prompt');
 
@@ -24,15 +25,34 @@ async function main() {
   const sourceFile = arg('source');
   let source = null;
   let extractInfo = null;
+  let pool = null;
+  const timeoutMs = Number(arg('timeout', 10000));
 
   if (sourceFile) {
     const parsed = JSON.parse(fs.readFileSync(sourceFile, 'utf-8'));
     source = Array.isArray(parsed) ? parsed[0] : parsed;
   } else if (url) {
-    extractInfo = await extractFromInput({ url, useTemplate: arg('template', 'auto') !== 'off' });
-    source = extractInfo.draft;
+    const strategy = ['auto', 'extract', 'library'].includes(arg('strategy', 'auto')) ? arg('strategy', 'auto') : 'auto';
+    const lookup = (strategy === 'auto' || strategy === 'library')
+      ? (() => {
+        const { LibraryStore } = require('../../db/store');
+        const { lookupCandidateSources } = require('../../db/candidateLookup');
+        const store = new LibraryStore();
+        return {
+          lookup: (u, o) => lookupCandidateSources(store, u, o),
+          close: () => store.close(),
+        };
+      })()
+      : null;
+    try {
+      pool = await buildCandidates({ url, strategy, timeoutMs, lookup: lookup && lookup.lookup });
+    } finally { lookup && lookup.close(); }
+    const selected = pool.candidates.find((c) => c.id === pool.selected);
+    source = selected ? selected.source : null;
+    if (!source) { console.error('未产出任何候选书源'); process.exit(1); }
+    extractInfo = { notes: pool.notes, template: 'generic' };
   } else {
-    console.error('用法: node cli.js --url <网页URL> | --source <单条书源.json> [--use-extracted]');
+    console.error('用法: node cli.js --url <网页URL> | --source <单条书源.json> [--strategy auto|extract|library] [--use-extracted]');
     process.exit(2);
   }
 
@@ -43,7 +63,7 @@ async function main() {
   const s0 = validateS0(source);
   const result = s0.length
     ? { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', authoritative: true, stage_matrix: {}, all_four_pass: false, kuyue_groups: [], kuyue_invalid_group_names: [], sandbox_events: [], steps: [], log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }], evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0 }
-    : await checkSource(source, { timeoutMs: Number(arg('timeout', 10000)), scriptProbe: process.argv.includes('--script-probe') });
+    : await checkSource(source, { timeoutMs, scriptProbe: process.argv.includes('--script-probe') });
   result.source_url = source.source_url || source.bookSourceUrl;
 
   const prompt = buildPrompt({ source, result, extractNotes: extractInfo ? extractInfo.notes : [], scope: arg('scope', 'full'), goal: arg('goal', '') });
@@ -83,6 +103,22 @@ async function main() {
     duration_ms: result.duration_ms,
     stage_matrix: result.stage_matrix,
     kuyue_groups: result.kuyue_groups,
+    ...(pool ? {
+      strategy: pool.strategy,
+      selected: pool.selected,
+      selected_reason: pool.selected_reason,
+      recommended_ids: pool.recommended_ids,
+      candidates: pool.candidates.map((c) => ({
+        id: c.id, origin: c.origin, origin_label: c.origin_label,
+        name: c.name, library_id: c.library_id,
+        verdict: c.check && c.check.verdict, disposition: c.check && c.check.disposition,
+        all_four_pass: c.check && c.check.all_four_pass,
+        passed_stages: c.check && c.check.passed_stages,
+        request_count: c.check && c.check.request_count,
+        duration_ms: c.check && c.check.duration_ms,
+        budget_exceeded: c.budget_exceeded,
+      })),
+    } : {}),
     outputs: ['source.json', 'report.json', 'log.md', 'prompt.md'].map((f) => path.join(outDir, f)),
   }, null, 2));
 }

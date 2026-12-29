@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="gbk"><title>飞卢小说网_搜索</title></head><body>
+<input id="key" type="text" autocomplete="off" placeholder="搜索书名/作者">
+<a class="search-btn" onclick="Search()">搜索</a>
+<script>
+function Search() {
+  var k = document.getElementById("key").value;
+  location = "/search?k=" + encodeURIComponent(k);
+}
+</script>
+<ul class="search-result">
+  <li><a href="/b/1">飞卢测试书名一</a></li>
+  <li><a href="/b/2">飞卢测试书名二</a></li>
+  <li><a href="/b/3">飞卢测试书名三</a></li>
+</ul>
+</body></html>

@@ -8,16 +8,26 @@
 const cheerio = require('cheerio');
 const { httpGet } = require('./fetch');
 const { redactUrl } = require('./check');
-const { matchTemplate } = require('./templates');
 
 const KW_EXCLUDE_RE = /(?:pass|pwd|secret|token|auth|email|phone|login|user|verify|captcha)/i;
-const KW_FIELD_RE = /(?:^|[_\-])(search|searchkey|keyword|key|words?|kw|q|s|query|sousuo)(?:$|[_\-])|搜索|关键词/i;
+const KW_FIELD_RE = /(?:^|[\s_\-])(search|searchkey|keyword|key|words?|kw|q|s|query|sousuo)(?:$|[\s_\-])|搜索|关键词/i;
 const STATIC_RES_RE = /\.(js|mjs|css|jsonp|webp|png|jpe?g|gif|svg|ico|woff2?|ttf|mp4|zip|rar)(?:\?|$)/i;
 const PAGINATION_RE = /([?&])(page|p|pg|nowpage|currentpage)=(\d+)(?:&|$)/i;
 const PAGINATION_PATH_RE = /\/(page|p)\/(\d+)(?:\/|$)/i;
 const JSON_API_RE = /["'`]([^"'`\s]*(?:api|search|query|book|sou)[^"'`\s]*)["'`]/i;
 const EXPLORE_LINK_RE = /分类|榜单|排行|最新|全部|玄幻|都市|言情|科幻|仙侠|历史|军事|游戏|漫画|fanlei|fenlei|category|sort|rank|top|list|booklist|hot/i;
 const EXPLORE_EXCLUDE_RE = /javascript:|^\s*#|login|register|user|search|about|help|vip|pay|cart|download/i;
+// E1: 无 <form> 时从 onclick / 内联脚本的 location 赋值中静态识别搜索入口（不执行页面 JS）
+const LOCATION_ASSIGN_RE = /(?:window\.)?location(?:\.href|\.assign|\.replace)?\s*=\s*["'`]([^"'`]*\?[^"'`]*=)["']/gi;
+const WINDOW_OPEN_RE = /window\.open\(\s*["'`]([^"'`]*\?[^"'`]*=)["']/gi;
+const CHAPTER_NAME_RE = /^(?:第[0-9零一二三四五六七八九十百千万两]+[章话节卷回篇]|Chapter\s*\d+|[0-9]+[\.、]|序章|楔子|番外)/i;
+const OG_NOVEL_FIELDS = [
+  ['og:novel:book_name', 'name'], ['og:title', 'name'],
+  ['og:novel:author', 'author'], ['og:novel:category', 'kind'],
+  ['og:novel:cover', 'coverUrl'], ['og:image', 'coverUrl'],
+  ['og:novel:last_chapter', 'lastChapter'], ['og:novel:word_count', 'wordCount'],
+  ['og:novel:intro', 'intro'],
+];
 
 function detectCharset($, resp = {}) {
   const fromResp = resp.charset || '';
@@ -70,11 +80,76 @@ function detectSearchForm($, baseUrl, charset, notes) {
       notes.push(`从 GET 搜索表单提取 searchUrl（参数 ${pname}${hidden.length ? `，附带 ${hidden.length} 个隐藏字段` : ''}）`);
     }
   });
-  if (/^gb/i.test(charset) && searchUrl) {
-    searchUrl = `${searchUrl},${JSON.stringify({ charset }, null, 2)}`;
-    notes.push(`页面编码为 ${charset}，searchUrl 已附带 charset 选项`);
-  }
   return { searchUrl, formMethod };
+}
+
+/** E2：GBK/GB2312 站点统一为 searchUrl 附加 charset 选项（覆盖表单、onclick、JSON API 全路径） */
+function ensureCharsetOption(searchUrl, charset, notes) {
+  if (!searchUrl || !/^gb/i.test(charset || '')) return searchUrl;
+  if (/"charset"\s*:/.test(searchUrl)) return searchUrl;
+  const normalized = /^gb/i.test(charset) ? 'gb18030' : charset;
+  notes.push(`页面编码为 ${normalized}，searchUrl 已附带 charset 选项`);
+  return `${searchUrl},${JSON.stringify({ charset: normalized }, null, 2)}`;
+}
+
+function rootDomain(host) {
+  const parts = String(host || '').toLowerCase().split('.');
+  return parts.length >= 2 ? parts.slice(-2).join('.') : String(host || '').toLowerCase();
+}
+
+/** E1：无 <form> 时静态识别 onclick / 内联脚本里的 location 搜索跳转 */
+function detectOnclickSearch($, baseUrl, notes) {
+  const keywordInput = $('input').toArray().find((el) => {
+    const meta = [el.attribs.name, el.attribs.id, el.attribs.class, el.attribs.placeholder].filter(Boolean).join(' ');
+    if (KW_EXCLUDE_RE.test(meta)) return false;
+    return KW_FIELD_RE.test(meta) || String(el.attribs.type || '').toLowerCase() === 'search';
+  });
+  if (!keywordInput) return '';
+
+  let base;
+  try { base = new URL(baseUrl); } catch (_) { return ''; }
+  const scripts = $('script').toArray().map((el) => $(el).html() || '').join('\n');
+  const onclickAttrs = $('[onclick],[onsearch]').toArray()
+    .map((el) => [$(el).attr('onclick') || '', $(el).attr('onsearch') || ''].join(' ')).join(' ');
+  const fnNames = [...new Set([...onclickAttrs.matchAll(/(?:^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]))];
+  const scopes = [];
+  for (const fn of fnNames) {
+    const re = new RegExp(`function\\s+${fn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\([^)]*\\)\\s*\\{`, 'g');
+    const m = re.exec(scripts);
+    if (!m) continue;
+    let depth = 1, i = m.index + m[0].length;
+    for (; i < scripts.length && depth > 0 && i - m.index < 4000; i++) {
+      if (scripts[i] === '{') depth++;
+      else if (scripts[i] === '}') depth--;
+    }
+    scopes.push(scripts.slice(m.index, i));
+  }
+  scopes.push(`${scripts}\n${onclickAttrs}`);
+
+  const prefixes = [];
+  for (const scope of scopes) {
+    for (const re of [LOCATION_ASSIGN_RE, WINDOW_OPEN_RE]) {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(scope))) prefixes.push(m[1]);
+    }
+    if (prefixes.length) break;
+  }
+  for (const prefix of prefixes) {
+    let u;
+    try { u = new URL(prefix, baseUrl); } catch (_) { continue; }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    if (u.origin !== base.origin && rootDomain(u.hostname) !== rootDomain(base.hostname)) continue;
+    const keys = [...u.searchParams.keys()];
+    const last = keys[keys.length - 1];
+    if (!last || KW_EXCLUDE_RE.test(last)) continue;
+    if (u.searchParams.get(last) !== '') continue;
+    u.searchParams.set(last, '__KEY_PLACEHOLDER__');
+    const url = u.toString().replace('__KEY_PLACEHOLDER__', '{{key}}');
+    notes.push(`从 onclick/脚本跳转静态识别搜索入口（参数 ${last}，未执行页面 JS）`);
+    return url;
+  }
+  return '';
 }
 
 function detectPagination(searchUrl, notes) {
@@ -315,37 +390,96 @@ function detectExplore($, baseUrl, notes) {
   return entries.map((e) => `${e.title}::${e.url}`).join('\n');
 }
 
-function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
-  if (opts.useTemplate !== false) {
-    const tpl = matchTemplate(baseUrl);
-    if (tpl) {
-      return {
-        draft: tpl.source,
-        notes: [tpl.note],
-        charset: detectCharset(cheerio.load(html, { xml: { decodeEntities: false } }), resp),
-        title: tpl.source.bookSourceName,
-        sourceUrl: redactUrl(baseUrl),
-        template: tpl.id,
-        jsonApi: false,
-        formMethod: 'TEMPLATE',
-      };
+/** E3：免费 / VIP 等多个章节容器合并为逗号分隔的 CSS 选择器组 */
+function detectTocContainers($, notes) {
+  const candidates = new Set([
+    '.chapter-list li', '.catalog-list li', '.mulu-list li', '.chapter-list a',
+    '#chapter-list li', '#catalog li', '.free-chapter li', '.vip-chapter li',
+    '.free-list li', '.vip-list li', 'ul.chapter li', 'ol.chapter li',
+    'div.chapter-item', 'a.chapter',
+  ]);
+  $('a[href]').each((_, el) => {
+    if (!CHAPTER_NAME_RE.test($(el).text().trim())) return;
+    const parent = $(el).parent();
+    if (!parent.length) return;
+    const tag = parent[0].tagName.toLowerCase();
+    const id = parent.attr('id');
+    const cls = (parent.attr('class') || '').trim().split(/\s+/).filter(Boolean);
+    if (id) candidates.add(`${tag}#${id}>a`);
+    else if (cls.length) candidates.add(`${tag}.${cls[0]}>a`);
+  });
+  const scored = [];
+  for (const sel of candidates) {
+    let els;
+    try { els = $(sel).toArray(); } catch (_) { continue; }
+    if (els.length < 2) continue;
+    let chapterLinks = 0;
+    for (const el of els) {
+      const $el = $(el);
+      const as = el.tagName === 'a' ? [$el] : $el.find('a[href]').toArray().map((a) => $(a));
+      for (const a of as) if (CHAPTER_NAME_RE.test(a.text().trim())) chapterLinks++;
+    }
+    if (chapterLinks < 2 || chapterLinks / els.length < 0.5) continue;
+    scored.push({ sel, count: chapterLinks, ratio: chapterLinks / els.length, specificity: (sel.match(/[.#]/g) || []).length });
+  }
+  scored.sort((a, b) => b.specificity - a.specificity || b.count - a.count || b.ratio - a.ratio);
+  const selected = [];
+  for (const c of scored) {
+    if (selected.length >= 4) break;
+    const dup = selected.some((s) => {
+      const a = $(s.sel).toArray(), b = $(c.sel).toArray();
+      return a.length === b.length && a.every((el, i) => el === b[i]);
+    });
+    if (!dup) selected.push(c);
+  }
+  if (selected.length < 2) return null;
+  notes.push(`合并 ${selected.length} 个章节容器（免费/VIP 分容器）：${selected.map((s) => s.sel).join('、')}`);
+  return {
+    chapterList: '@css:' + selected.map((s) => s.sel).join(','),
+    chapterName: 'text',
+    chapterUrl: 'tag.a@href',
+    containers: selected.length,
+  };
+}
+
+/** E4：从 og:novel:* / og:* meta 回退补充详情规则 */
+function extractOgNovelMeta($, notes) {
+  const found = new Map();
+  for (const [prop, field] of OG_NOVEL_FIELDS) {
+    if (found.has(field)) continue;
+    const el = $(`meta[property="${prop}"],meta[name="${prop}"]`).first();
+    if (el.length && (el.attr('content') || '').trim()) {
+      found.set(field, `@css:meta[property="${prop}"]@attr(content)`);
     }
   }
+  if (!found.size) return {};
+  notes.push(`从 og:novel / og meta 补充详情字段：${[...found.keys()].join('、')}`);
+  return Object.fromEntries(found);
+}
+
+function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
+  // E5：站点模板退出制作流程，统一以书源库为准；useTemplate 仅保留参数兼容
   const $ = cheerio.load(html, { xml: { decodeEntities: false } });
   const title = ($('title').first().text() || '').trim() || new URL(baseUrl).hostname;
   const notes = [];
   const charset = detectCharset($, resp);
 
   const form = detectSearchForm($, baseUrl, charset, notes);
-  const searchUrl = detectPaginationFromHtml($, detectPagination(form.searchUrl, notes), notes);
+  const onclickSearchUrl = form.searchUrl ? '' : detectOnclickSearch($, baseUrl, notes);
+  const rawSearchUrl = form.searchUrl || onclickSearchUrl;
+  const searchUrl = ensureCharsetOption(
+    detectPaginationFromHtml($, detectPagination(rawSearchUrl, notes), notes), charset, notes
+  );
   // 页面已有结构化 HTML 书单时优先按 CSS 选择器制作，避免把页面脚本里的接口字符串误判为 JSON 书单
   const picked = detectListStructure($, notes);
   const jsonApi = (searchUrl || picked) ? null : detectJsonApi($, baseUrl, searchUrl, notes);
   if (!searchUrl && !jsonApi) {
-    if (!form.searchUrl) notes.push('未识别到搜索表单，请手动填写 searchUrl');
+    if (!rawSearchUrl) notes.push('未识别到搜索表单或 onclick 搜索入口，请手动填写 searchUrl');
     detectJsRendered($, notes);
   }
   const exploreUrl = jsonApi ? '' : detectExplore($, baseUrl, notes);
+  const toc = detectTocContainers($, notes);
+  const ogInfo = extractOgNovelMeta($, notes);
   const exploreRule = (exploreUrl && picked) ? {
     bookList: picked.bookList, name: picked.name, bookUrl: picked.bookUrl,
     coverUrl: '', author: '', intro: '',
@@ -381,15 +515,23 @@ function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
       author: '',
       intro: '',
     },
-    ruleBookInfo: { name: nameSel ? `@css:${nameSel}@text` : 'tag.title@text', intro: '', coverUrl: '', tocUrl: tocSel ? `@css:${tocSel}@href` : '' },
-    ruleToc: { chapterList: '@css:a[href]', chapterName: 'tag.a@text', chapterUrl: 'tag.a@href' },
+    ruleBookInfo: {
+      ...ogInfo,
+      ...(nameSel ? { name: `@css:${nameSel}@text` } : {}),
+      ...(tocSel ? { tocUrl: `@css:${tocSel}@href` } : {}),
+    },
+    ruleToc: toc || { chapterList: '@css:a[href]', chapterName: 'tag.a@text', chapterUrl: 'tag.a@href' },
     ruleContent: { content: contentSel ? `@css:${contentSel}@text` : 'id.content@text||class.content@text' },
     ruleExplore: exploreRule,
   };
-  return { draft, notes, charset, title, sourceUrl: redactUrl(baseUrl), jsonApi: Boolean(jsonApi && jsonApi.jsonApi), formMethod: form.formMethod };
+  return {
+    draft, notes, charset, title, sourceUrl: redactUrl(baseUrl),
+    jsonApi: Boolean(jsonApi && jsonApi.jsonApi),
+    formMethod: form.searchUrl ? form.formMethod : (onclickSearchUrl ? 'ONCLICK' : form.formMethod),
+  };
 }
 
-async function extractFromInput({ url, html, useTemplate = true, signal = null } = {}) {
+async function extractFromInput({ url, html, useTemplate = false, signal = null } = {}) {
   if (html && String(html).trim()) {
     return extractFromHtml(String(html), url || 'https://example.com/', { charset: 'utf-8' }, { useTemplate });
   }
@@ -399,4 +541,7 @@ async function extractFromInput({ url, html, useTemplate = true, signal = null }
   return extractFromHtml(resp.body, resp.finalUrl, resp, { useTemplate });
 }
 
-module.exports = { extractFromHtml, extractFromInput, detectCharset, detectPagination, detectJsonApi, matchTemplate };
+module.exports = {
+  extractFromHtml, extractFromInput, detectCharset, detectPagination, detectJsonApi,
+  ensureCharsetOption, detectOnclickSearch, detectTocContainers, extractOgNovelMeta,
+};
