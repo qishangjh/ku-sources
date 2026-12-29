@@ -250,6 +250,7 @@ async function httpRequest(rawUrl, opts = {}) {
         ok: status >= 200 && status < 300, status, url: currentUrl, finalUrl: currentUrl,
         method, contentType: ct, charset, body: text, bytes: r.bytes,
         elapsedMs: Date.now() - started, truncated: r.truncated, redirectCount,
+        setCookies: r.resp.headers['set-cookie'] || [],
       };
     }
   } finally {
