@@ -40,6 +40,24 @@ class KuyueHrefTest(unittest.TestCase):
         self.assertEqual(kuyue._extract_first_href(html, ''), '/novel/289790.html')
         self.assertEqual(kuyue._extract_first_href(html, 'class.tit'), '/novel/289790.html')
 
+    def test_ancestor_class_book_url_scoped_to_first_list_item(self):
+        html = (
+            '<a href="//chuangshi.qq.com/">首页</a>'
+            '<a href="//chuangshi.qq.com/tab/20001">分类</a>'
+            '<ul class="book-box"><li class="book-list"><div class="book-simple">'
+            '<a href="//chuangshi.qq.com/detail/44911618" title="书一"><div class="cover w90"></div></a>'
+            '<div class="book-head"><a href="//chuangshi.qq.com/detail/44911618"><h4 class="book-title">书一</h4></a></div>'
+            '</div></li><li class="book-list"><div class="book-simple">'
+            '<a href="//chuangshi.qq.com/detail/61857485"><div class="cover w90"></div></a>'
+            '</div></li></ul>'
+        )
+        book = kuyue.extract_first_book(
+            html, 'text/html', 'search',
+            {'bookList': '@css:li.book-list', 'bookUrl': '.book-head a@href'},
+            'https://chuangshi.qq.com/search/%E6%88%91%E7%9A%84',
+        )
+        self.assertEqual(book, {'bookUrl': 'https://chuangshi.qq.com/detail/44911618', 'tocUrl': ''})
+
     def test_empty_toc_url_falls_back_to_detail_url(self):
         detail_url = 'https://m.xiifan.com/novel/289790.html'
         detail_html = (

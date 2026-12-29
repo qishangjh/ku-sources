@@ -157,3 +157,12 @@
 - 引擎语义修正：`scripts/validation/kuyue.py` 的 `_extract_first_href` 跳过 `javascript:` 等伪链接；`ruleBookInfo.tocUrl` 为空时按 Legado 语义回退到详情页 `bookUrl`，不再误取页面首个 `<a>`。新增 `scripts/test_kuyue_href.py` 回归锚点。
 - 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/xiifan/`（搜索/详情/目录/正文），Node `checkSource` 与 Python 权威引擎离线五列均为 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/xiifanRepair.test.js`。
 - 在线结论：站点 POST 搜索端点间歇 502 / `READ_TIMEOUT`，按软失败纪律如实写入 `unknown / REVIEW`，不冒充成功基线。种子库总数 681、成功 421 不变，仅 #382 的 `source_json` 有变更；备份见 `/workspace/.backup-20261229T082003Z/library.sqlite`。
+
+## 2026-12-29 · 主流平台覆盖盘点与失效源修复③：#6 创世中文（`chuangshi.qq.com`）
+
+- 覆盖目标：种子库需包含所有主流小说平台可用源。盘点结果：番茄、七猫、飞卢、书旗、掌阅、晋江、纵横、塔读、话本、磨铁、网易云、百度、豆瓣阅读、云起/潇湘、猫耳与主流漫画平台均有可用源；**起点中文、创世中文、17K、刺猬猫、腾讯漫画全失效**，红袖添香、知乎盐选、微信读书、懒人听书缺失，列为后续补齐清单。
+- 原状态：#6 创世中文 `unknown / REVIEW`（`PARTIAL_CHAIN`，仅目录失败）；旧 `ruleToc.chapterList=class.index_area@a`、`ruleBookInfo.tocUrl` 面向旧版页面；旧 `exploreUrl` 重定向首页，发现分支首条书误取站点导航链接。
+- 修复内容：搜索补 `checkKeyWord: 我的`；发现改绑现行榜单页 `/rank/{id}`（`ruleExplore.bookList=@css:.book-simple`）；`ruleBookInfo` 改取 `og:novel:*` 元信息并清空 `tocUrl` 以回退详情页；目录改为声明式 `@css:ul.catalogue>li.catalogue-list@tag.a`；正文由旧 `div.bookreadercontent` 改为 `id.article@html`；更新 `bookSourceComment`。
+- 引擎语义修正：`scripts/validation/kuyue.py` 的 `extract_first_book` 在 `bookUrl` 使用「祖先 class + 子 a」时，从 `bookList` 命中的首个列表项片段内取链接，避免整页回退到站点导航；`scripts/validate_sources.py` 的 S3 在默认词 `abc123` 返回 `HTTP_410` / `SEARCH_EMPTY` 时按 `checkKeyWord` 与常用中文词复核，避免误判站点失效。新增 `scripts/test_kuyue_href.py` 回归锚点。
+- 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/chuangshi/`（搜索/榜单/详情/正文/目录 API），Node `checkSource` 与 Python 权威引擎离线及在线均 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/chuangshiRepair.test.js`。
+- 在线结论：Node 与 Python 权威引擎均 `valid / ENABLE`，已写回种子库；同步更新 Web 真实库基线测试与 README 统计。种子库总数 **681 不变**，成功 **421 → 422**，审核标记 153 不变。
