@@ -5,11 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>书源傻瓜制作 · 校验 · 修改</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 7h14v18H9a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E">
+<script>
+// shadcn/ui 主题防闪烁：在样式加载前确定 .dark
+try {
+  var m = localStorage.getItem('ku-theme');
+  var dark = m === 'dark' || (m !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="/tokens.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <div class="sidebar-mask" id="sidebar-mask"></div>
 <div class="app">
-  <aside class="sidebar">
+  <aside class="sidebar" data-slot="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></div>
       <div><div class="brand-name">书源傻瓜制作</div><div class="brand-sub">提取 · 校验 · 修改 · 源库</div></div>
@@ -44,6 +54,7 @@
       <div class="topbar-right">
         <div class="global-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><input aria-label="搜索名称、网址、分组或 ID" type="text" id="top-search" placeholder="搜索名称 / 网址 / 分组 / ID…"><button class="search-clear hidden" id="top-search-clear" title="清除搜索">✕</button></div>
         <span class="last-sync" id="top-last-check">最近校验 —</span>
+        <button class="btn icon-only ghost theme-toggle" id="theme-toggle" type="button" aria-label="切换主题" title="切换主题"></button>
       </div>
     </header>
     <div class="privacy-bar">
@@ -65,14 +76,14 @@
           </div>
         </div>
 
-        <div class="stats" id="stats-row">
+        <div class="stats" id="stats-row" data-slot="card-grid">
           <button class="stat clickable" data-stat="all"><div class="stat-label">源库总数</div><div class="stat-val num" id="st-total">—</div><div class="stat-foot">点此查看全部</div></button>
           <button class="stat clickable" data-stat="success"><div class="stat-label">成功基线（无复测异常）</div><div class="stat-val num ok" id="st-success">—</div><div class="stat-foot" id="st-success-foot">受保护 · 不自动禁用</div></button>
           <button class="stat clickable" data-stat="due3"><div class="stat-label" id="st-due-label">3 天前未成功</div><div class="stat-val num warn" id="st-due">—</div><div class="stat-foot" id="st-due-foot">与列头筛选口径一致</div></button>
           <div class="stat"><div class="stat-label">最近校验</div><div class="stat-val" style="font-size:17px;padding-top:6px" id="st-last">—</div><div class="stat-foot">本机 SQLite · 仅本机保存</div></div>
         </div>
 
-        <div class="card toolbar">
+        <div class="card toolbar" data-slot="card">
           <div class="tool-row">
             <div class="tool-group">
               <span class="tool-caption">校验</span>
@@ -109,7 +120,7 @@
         <div class="card progress-banner hidden" id="progress-banner">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
           <div style="min-width:210px"><strong id="progress-label">批量校验中…</strong><div class="hint" id="progress-meta" style="color:#4338ca">礼貌限频 1s/根域，可能需数分钟</div></div>
-          <div class="progress-track"><div class="progress-fill" id="progress-fill"></div></div>
+          <div class="progress-track" data-slot="progress"><div class="progress-fill" id="progress-fill"></div></div>
           <span class="num" id="progress-num" style="font-weight:600">0 / 0</span>
         </div>
 
@@ -121,8 +132,8 @@
             </div>
             <div class="counts">已选 <b class="sel num" id="cnt-sel">0</b><span class="divider">/</span>当前筛选 <b class="num" id="cnt-filtered">—</b><span class="divider">/</span>共 <b class="num" id="cnt-total">—</b> 条</div>
           </div>
-          <div class="table-scroll" id="table-scroll">
-            <table class="lib" id="lib-table">
+          <div class="table-scroll" id="table-scroll" data-slot="table-container">
+            <table class="lib" id="lib-table" data-slot="table">
               <colgroup id="lib-cols"></colgroup>
               <thead><tr id="lib-thead"></tr></thead>
               <tbody id="lib-tbody"></tbody>
@@ -436,8 +447,8 @@
 </div>
 
 <!-- 详情抽屉 -->
-<div class="mask" id="drawer-mask"></div>
-<aside class="drawer" id="detail-drawer">
+<div class="mask" data-slot="dialog-overlay" id="drawer-mask"></div>
+<aside class="drawer" id="detail-drawer" data-slot="sheet-content">
   <div class="drawer-head">
     <div><h2 class="drawer-title" id="drawer-name">书源详情</h2><div class="drawer-sub" id="drawer-sub"></div></div>
     <button class="btn icon-only ghost" id="drawer-close" aria-label="关闭详情抽屉"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
@@ -453,7 +464,7 @@
 </aside>
 
 <!-- 恢复二次确认弹窗 -->
-<div class="modal" id="restore-modal">
+<div class="modal" data-slot="dialog-content" id="restore-modal">
   <div class="modal-head"><h2 class="modal-title">二次确认恢复数据库</h2><button class="btn icon-only ghost" id="restore-close" aria-label="关闭恢复确认弹窗">✕</button></div>
   <div class="modal-body">
     <p class="hint">恢复将用备份覆盖当前运行库 <code>.runtime/library.sqlite</code>，操作不可撤销；请先确保无进行中的任务。</p>
@@ -465,14 +476,14 @@
 </div>
 
 <!-- 修复结果弹窗 -->
-<div class="modal" id="repair-modal">
+<div class="modal" data-slot="dialog-content" id="repair-modal">
   <div class="modal-head"><h2 class="modal-title">重新抓取与修复结果</h2><button class="btn icon-only ghost" id="repair-close" aria-label="关闭修复结果弹窗">✕</button></div>
   <div class="modal-body" id="repair-body"></div>
   <div class="modal-foot"><button class="btn" id="repair-cancel">关闭</button></div>
 </div>
 
 <!-- 导入弹窗 -->
-<div class="modal" id="import-modal">
+<div class="modal" data-slot="dialog-content" id="import-modal">
   <div class="modal-head"><h2 class="modal-title">导入书源（只入库，不导出）</h2><button class="btn icon-only ghost" id="import-close" aria-label="关闭导入弹窗"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
   <div class="modal-body">
     <div class="seg" id="import-modes"><button class="active" data-mode="url">网页 URL</button><button data-mode="html">粘贴 HTML</button><button data-mode="source">粘贴单条书源 JSON</button><button data-mode="file">选择文件 / 批量导入</button></div>
@@ -493,7 +504,7 @@
 </div>
 
 <!-- 删除确认弹窗 -->
-<div class="modal" id="delete-modal">
+<div class="modal" data-slot="dialog-content" id="delete-modal">
   <div class="modal-head"><h2 class="modal-title">确认删除选中书源</h2><button class="btn icon-only ghost" id="delete-close" aria-label="关闭删除确认弹窗"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
   <div class="modal-body">
     <div class="callout warn" style="margin:0"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span id="delete-text">将从本机源库删除选中的书源，操作不可撤销；不会改动 sources/*.json。</span></div>
@@ -502,7 +513,7 @@
 </div>
 
 <!-- 查重弹窗 -->
-<div class="modal" id="dedupe-modal">
+<div class="modal" data-slot="dialog-content" id="dedupe-modal">
   <div class="modal-head"><h2 class="modal-title">检测重复 / 相似书源</h2><button class="btn icon-only ghost" id="dedupe-close" aria-label="关闭查重弹窗"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
   <div class="modal-body">
     <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
@@ -534,7 +545,7 @@
 </div>
 
 <!-- 分组管理弹窗 -->
-<div class="modal" id="group-modal">
+<div class="modal" data-slot="dialog-content" id="group-modal">
   <div class="modal-head"><h2 class="modal-title">分组管理</h2><button class="btn icon-only ghost" id="group-close" aria-label="关闭分组管理弹窗"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
   <div class="modal-body">
     <div class="group-manager">

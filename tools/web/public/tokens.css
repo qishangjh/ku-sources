@@ -1,0 +1,160 @@
+/* shadcn/ui (github.com/shadcn-ui/ui) · New York v4 · Blue theme tokens
+ * 上游 apps/v4/app/globals.css + apps/v4/registry/themes.ts (blue)
+ * 本文件仅定义设计令牌；业务组件样式仍在 style.css，通过兼容别名引用。
+ */
+
+:root {
+  color-scheme: light;
+  --radius: 0.625rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.488 0.243 264.376);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.967 0.001 286.375);
+  --secondary-foreground: oklch(0.21 0.006 285.885);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --destructive-foreground: oklch(0.97 0.01 17);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.546 0.245 262.881);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --surface: var(--sidebar);
+  --surface-foreground: var(--foreground);
+  --code: var(--surface);
+  --code-foreground: var(--surface-foreground);
+  --selection: oklch(0.488 0.243 264.376);
+  --selection-foreground: oklch(0.985 0 0);
+
+  /* 兼容别名：先用上游背景色令牌，再重映射旧业务语义 */
+  --bg: var(--background);
+  --surface-2: var(--muted);
+  --surface-3: var(--accent);
+  --line: var(--border);
+  --line-strong: var(--input);
+  --ink: var(--foreground);
+  --ink-2: var(--card-foreground);
+  --faint: color-mix(in oklab, var(--muted-foreground) 78%, transparent);
+  --primary-hover: oklch(0.424 0.199 265.638);
+  --primary-soft: color-mix(in oklab, var(--primary) 9%, var(--background));
+  --primary-line: color-mix(in oklab, var(--primary) 26%, var(--border));
+
+  --ok: oklch(0.52 0.14 160);
+  --ok-bg: oklch(0.97 0.03 160);
+  --ok-line: oklch(0.88 0.08 160);
+  --warn: oklch(0.58 0.15 75);
+  --warn-bg: oklch(0.98 0.03 85);
+  --warn-line: oklch(0.90 0.08 85);
+  --danger: var(--destructive);
+  --danger-bg: oklch(0.98 0.02 25);
+  --danger-line: oklch(0.90 0.06 25);
+  --info: oklch(0.488 0.243 264.376);
+  --info-bg: oklch(0.97 0.02 260);
+  --info-line: oklch(0.89 0.06 260);
+  --status-success: var(--ok);
+  --status-warning: var(--warn);
+  --status-danger: var(--danger);
+
+  --r-sm: calc(var(--radius) * 0.6);
+  --r: var(--radius);
+  --r-lg: calc(var(--radius) * 1.4);
+  --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.05);
+  --shadow-md: 0 2px 6px 0 oklch(0 0 0 / 0.06), 0 1px 2px -1px oklch(0 0 0 / 0.06);
+  --shadow-lg: 0 10px 24px -4px oklch(0 0 0 / 0.12), 0 4px 8px -4px oklch(0 0 0 / 0.06);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.424 0.199 265.638);
+  --primary-foreground: oklch(0.97 0.014 254.604);
+  --secondary: oklch(0.274 0.006 286.033);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.371 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.58 0.22 27);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.809 0.105 251.813);
+  --chart-2: oklch(0.623 0.214 259.815);
+  --chart-3: oklch(0.546 0.245 262.881);
+  --chart-4: oklch(0.488 0.243 264.376);
+  --chart-5: oklch(0.424 0.199 265.638);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.623 0.214 259.815);
+  --sidebar-primary-foreground: oklch(0.97 0.014 254.604);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.439 0 0);
+  --surface: var(--sidebar);
+  --surface-foreground: oklch(0.708 0 0);
+  --code: var(--surface);
+  --code-foreground: var(--surface-foreground);
+  --selection: oklch(0.623 0.214 259.815);
+  --selection-foreground: oklch(0.985 0 0);
+
+  --surface-2: var(--muted);
+  --surface-3: var(--accent);
+  --line: var(--border);
+  --line-strong: var(--input);
+  --ink: var(--foreground);
+  --ink-2: var(--card-foreground);
+  --faint: color-mix(in oklab, var(--muted-foreground) 82%, transparent);
+  --primary-hover: oklch(0.546 0.245 262.881);
+  --primary-soft: color-mix(in oklab, var(--primary) 22%, var(--card));
+  --primary-line: color-mix(in oklab, var(--primary) 45%, var(--border));
+
+  --ok: oklch(0.72 0.15 160);
+  --ok-bg: oklch(0.27 0.05 160);
+  --ok-line: oklch(0.40 0.09 160);
+  --warn: oklch(0.80 0.14 80);
+  --warn-bg: oklch(0.29 0.05 80);
+  --warn-line: oklch(0.42 0.09 80);
+  --danger: var(--destructive);
+  --danger-bg: oklch(0.29 0.06 25);
+  --danger-line: oklch(0.43 0.10 25);
+  --info: oklch(0.72 0.15 255);
+  --info-bg: oklch(0.27 0.05 260);
+  --info-line: oklch(0.40 0.09 260);
+  --status-success: var(--ok);
+  --status-warning: var(--warn);
+  --status-danger: var(--danger);
+
+  --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.30);
+  --shadow-md: 0 2px 6px 0 oklch(0 0 0 / 0.36), 0 1px 2px -1px oklch(0 0 0 / 0.30);
+  --shadow-lg: 0 10px 24px -4px oklch(0 0 0 / 0.55), 0 4px 8px -4px oklch(0 0 0 / 0.40);
+}
+
+::selection { background: var(--selection); color: var(--selection-foreground); }

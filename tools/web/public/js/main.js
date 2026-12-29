@@ -1,6 +1,7 @@
 /** 前端入口：装配各模块、关闭弹窗与初始化渲染 */
 import { $, VIEW_TITLES, toast } from './utils.js';
 import { actions } from './bridge.js';
+import { initTheme } from './theme.js';
 import './library.js';
 import './groups.js';
 import './dedupe.js';
@@ -35,6 +36,7 @@ $('sidebar-mask')?.addEventListener('click', closeSidebar);
 document.querySelectorAll('.sidebar .nav-item, .sidebar .side-filter').forEach((b) => b.addEventListener('click', closeSidebar));
 actions.closeSidebar = closeSidebar;
 
+initTheme();
 actions.renderFormFields();
 actions.initOps?.();
 actions.refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));
