@@ -19,7 +19,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
-const { checkSource, validateS0, failedStages, STAGE_LABELS } = require('../mvp/src/check');
+const { checkSource, validateS0, failedStages, STAGE_LABELS, needsManualBrowserVerification } = require('../mvp/src/check');
 const { buildPrompt, selectKnowledgeSections, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
 const { LibraryStore, SEED_DB, isSuccess } = require('../db/store');
@@ -318,7 +318,7 @@ function ruleSummary(source) {
 }
 
 /** 校验单条书源（S0 + 实测），返回原始 result 与日志/prompt 材料；不写库。 */
-async function evaluateLibraryRow(row, { timeoutMs = 10000, signal = null, scriptProbe = false } = {}) {
+async function evaluateLibraryRow(row, { timeoutMs = 10000, signal = null, scriptProbe = false, sessionCookies = null, sessionUserAgent = '' } = {}) {
   const s0 = validateS0(row.source);
   const result = s0.length
     ? {
@@ -327,7 +327,7 @@ async function evaluateLibraryRow(row, { timeoutMs = 10000, signal = null, scrip
         log: [{ at: new Date().toISOString(), phase: 'S0', message: '契约校验失败: ' + s0.join('; ') }],
         evidence: [], checked_at: new Date().toISOString(), duration_ms: 0, s0_errors: s0,
       }
-    : await checkSource(row.source, { timeoutMs, signal, scriptProbe });
+    : await checkSource(row.source, { timeoutMs, signal, scriptProbe, sessionCookies, sessionUserAgent });
   const notes = row.notes ? [row.notes] : [];
   const logMd = makeLogMd(row.source, result, notes);
   const promptMd = buildPrompt({ source: row.source, result, extractNotes: notes, includeKnowledge: true });
@@ -518,6 +518,68 @@ function registerJobHandlers(jobs, store) {
   return jobs;
 }
 
+/**
+ * 一次性人工验证会话（纯内存态，按 origin 隔离）。
+ * 仅接收用户在浏览器完成人机验证后主动提供的 Cookie，不写库、不写日志、不回显、不进导出/prompt。
+ */
+const MANUAL_SESSION_TTL_MS = 15 * 60 * 1000;
+const COOKIE_PAIR_RE = /^[A-Za-z0-9_.-]{1,64}=[A-Za-z0-9._~+/=-]{0,512}$/;
+function createManualSessionStore(ttlMs = MANUAL_SESSION_TTL_MS) {
+  const sessions = new Map();
+  const prune = (now = Date.now()) => {
+    for (const [k, v] of sessions) if (v.expiresAt <= now) sessions.delete(k);
+  };
+  return {
+    set({ origin, cookie, userAgent }) {
+      const trimmed = String(origin || '').trim();
+      let parsed;
+      try { parsed = new URL(trimmed); } catch (_) { throw badRequest('origin 必须是 http/https 源（如 https://example.com）', 'INVALID_ORIGIN'); }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.origin !== trimmed) {
+        throw badRequest('origin 必须是完整的 http/https 源（不含路径与查询）', 'INVALID_ORIGIN');
+      }
+      const rawCookie = String(cookie || '').trim();
+      if (!rawCookie || rawCookie.length > 4096 || /[\r\n\0]/.test(rawCookie)) {
+        throw badRequest('会话 Cookie 为空、过长或含非法字符', 'INVALID_COOKIE');
+      }
+      const pairs = rawCookie.split(';').map((p) => p.trim()).filter(Boolean);
+      if (!pairs.length || pairs.length > 64 || !pairs.every((p) => COOKIE_PAIR_RE.test(p))) {
+        throw badRequest('会话 Cookie 格式不合法（应为 name=value; ...）', 'INVALID_COOKIE');
+      }
+      const ua = String(userAgent || '').trim();
+      if (ua.length > 256 || /[\r\n\0]/.test(ua)) throw badRequest('浏览器 User-Agent 含非法字符', 'INVALID_USER_AGENT');
+      if (sessions.size >= 20) prune();
+      if (sessions.size >= 20) throw conflict('人工验证会话数量已达上限，请先清除', 'SESSION_LIMIT');
+      const expiresAt = Date.now() + Math.max(1, Number(ttlMs) || MANUAL_SESSION_TTL_MS);
+      sessions.set(trimmed, { cookie: pairs.join('; '), userAgent: ua, expiresAt });
+      return { origin: trimmed, expires_at: new Date(expiresAt).toISOString(), has_user_agent: Boolean(ua) };
+    },
+    get(origin) {
+      prune();
+      const v = sessions.get(String(origin || ''));
+      return v && v.expiresAt > Date.now() ? v : null;
+    },
+    cookiesMap() {
+      prune();
+      return new Map([...sessions].map(([k, v]) => [k, v.cookie]));
+    },
+    userAgentFor(origin) {
+      const v = this.get(origin);
+      return v ? v.userAgent : '';
+    },
+    list() {
+      prune();
+      return [...sessions].map(([origin, v]) => ({ origin, expires_at: new Date(v.expiresAt).toISOString(), has_user_agent: Boolean(v.userAgent) }));
+    },
+    clear(origin) {
+      prune();
+      if (origin) return sessions.delete(String(origin)) ? 1 : 0;
+      const n = sessions.size;
+      sessions.clear();
+      return n;
+    },
+  };
+}
+
 function createApp(store, opts = {}) {
   const hasCustomLogger = typeof opts.logger === 'function';
   const logger = hasCustomLogger ? opts.logger : ((line) => console.log(line));
@@ -525,6 +587,7 @@ function createApp(store, opts = {}) {
   registerJobHandlers(jobs, store);
   const app = {
     store, jobs,
+    manualSessions: createManualSessionStore(),
     singleValidating: false,
     debugBusy: false,
     evidenceBusy: false,
@@ -751,6 +814,10 @@ async function dispatch(req, res, app, ctx) {
       return sendOk(res, ctx, { job });
     }
 
+    if (pathname === '/api/session/manual') {
+      return sendOk(res, ctx, { ttl_ms: MANUAL_SESSION_TTL_MS, sessions: app.manualSessions.list() });
+    }
+
     if (pathname.startsWith('/api/')) throw notFound('接口不存在');
     if (pathname.startsWith('/') && !pathname.includes('..')) return serveStatic(ctx, res, pathname.slice(1));
     throw notFound();
@@ -758,6 +825,10 @@ async function dispatch(req, res, app, ctx) {
 
   // ================= DELETE =================
   if (req.method === 'DELETE') {
+    if (pathname === '/api/session/manual') {
+      const cleared = app.manualSessions.clear(url.searchParams.get('origin') || null);
+      return sendOk(res, ctx, { cleared });
+    }
     const mJobDel = pathname.match(/^\/api\/jobs\/([^/]+)$/);
     if (mJobDel) {
       const id = decodeURIComponent(mJobDel[1]);
@@ -979,6 +1050,17 @@ async function dispatch(req, res, app, ctx) {
     return sendOk(res, ctx, { ...out, from_format: detectFormat(source) }, { allowRuleTokens: true });
   }
 
+  // 一次性人工验证会话：用户在浏览器完成人机验证后主动提供 Cookie，仅内存态、不回显
+  if (pathname === '/api/session/manual') {
+    const saved = app.manualSessions.set({
+      origin: body.origin, cookie: body.cookie, userAgent: body.user_agent || body.userAgent,
+    });
+    return sendOk(res, ctx, {
+      ...saved, ttl_ms: MANUAL_SESSION_TTL_MS,
+      note: '会话仅保存在服务端内存，不写库、不写日志、不回显；15 分钟或服务重启后失效',
+    });
+  }
+
   // 只读分阶段调试台：对齐 FanhuaAwA run_source_tests 契约（step_filter / status / elapsed_ms / sample_count / output_preview）
   // 复用 checkSource 全链路，但不写库、不改成功时间；空结果不计 sample_count，避免把假阳性当通过。
   if (pathname === '/api/debug/stage') {
@@ -1004,11 +1086,17 @@ async function dispatch(req, res, app, ctx) {
       throw badRequest('step_filter 仅支持 search / discovery / info / toc / content / explore');
     }
     const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeout_ms || body.timeoutMs) || 10000));
+    const useManualSession = body.use_manual_session === true || body.useManualSession === true;
+    const sessionCookies = useManualSession ? app.manualSessions.cookiesMap() : null;
+    let sessionOrigin = '';
+    try { sessionOrigin = new URL(String(source.bookSourceUrl || '').trim()).origin; } catch (_) {}
+    const sessionUserAgent = useManualSession ? app.manualSessions.userAgentFor(sessionOrigin) : '';
     app.debugBusy = true;
     const ac = new AbortController();
     try {
       const evaluated = await evaluateLibraryRow({ source, notes: '' }, {
         timeoutMs, signal: ac.signal, scriptProbe: body.script_probe === true || body.scriptProbe === true,
+        sessionCookies, sessionUserAgent,
       });
       const r = evaluated.result;
       const sm = r.stage_matrix || {};
@@ -1020,6 +1108,16 @@ async function dispatch(req, res, app, ctx) {
         : ((r.steps || []).some((s) => s.status === 'passed' && Number(s.hits) > 0) ? 1 : 0);
       const preview = matched[0]?.reason || (r.steps || []).find((s) => s.status === 'passed' && s.value)?.value || '';
       const failed = Array.isArray(r.failed_stages) ? r.failed_stages : failedStages(sm);
+      const manualBlockKinds = new Set(['CF_CHALLENGE', 'ANTI_CRAWL_BLOCK', 'HTTP_403']);
+      const stageBlocked = Object.values(sm).some((c) => c && manualBlockKinds.has(c.error_kind));
+      const manualVerificationHint = (manualBlockKinds.has(r.error_kind) || stageBlocked
+        || needsManualBrowserVerification(source))
+        ? '请在浏览器完成站点人机验证后，使用「人工验证后继续」传入会话 Cookie 再校验（仅内存态，不写库）'
+        : null;
+      let manualSessionUsed = false;
+      if (useManualSession && sessionCookies) {
+        try { manualSessionUsed = sessionCookies.has(new URL(sessionOrigin).origin); } catch (_) {}
+      }
       return sendOk(res, ctx, {
         id, step_filter: filter ? filter.join(',') : 'all', saved_to_library: false,
         status: r.verdict, verdict: r.verdict, disposition: r.disposition, error_kind: r.error_kind,
@@ -1030,6 +1128,8 @@ async function dispatch(req, res, app, ctx) {
         stage_matrix: selected,
         steps: r.steps || [], log: r.log || [],
         prompt_md: evaluated.promptMd,
+        manual_verification_hint: manualVerificationHint,
+        manual_session_used: manualSessionUsed,
       });
     } finally {
       app.debugBusy = false;
@@ -1445,4 +1545,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, createApp, ApiError, makeLogMd, failGroupLabel, briefItem };
+module.exports = { createServer, createApp, ApiError, makeLogMd, failGroupLabel, briefItem, createManualSessionStore, MANUAL_SESSION_TTL_MS };

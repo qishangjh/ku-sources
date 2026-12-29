@@ -331,6 +331,7 @@
           <div><h1 class="page-title">分阶段调试台</h1><p class="page-desc">搜索 → 发现 → 详情 → 目录 → 正文逐级实测；只读调试，不写库、不改成功时间。</p></div>
           <div class="page-actions">
             <button class="btn" id="dbg-from-editor">载入当前编辑书源</button>
+            <button class="btn" id="dbg-manual-toggle">人工验证后继续</button>
             <button class="btn" id="dbg-compare">对照第二引擎</button>
             <button class="btn primary" id="dbg-run">开始调试</button>
           </div>
@@ -342,6 +343,24 @@
             <div style="width:110px"><label class="field-label" for="dbg-timeout">超时(ms)</label><input id="dbg-timeout" type="number" value="8000" min="1000" max="30000" step="1000" aria-label="单阶段超时毫秒"></div>
           </div>
           <div id="dbg-status" class="hint" style="margin-top:10px">选择源库中的书源，或点「载入当前编辑书源」，再点开始调试。</div>
+        </div>
+        <div class="card card-pad hidden" id="dbg-manual-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <strong style="font-size:13px">人工验证后继续（会话仅内存态）</strong>
+            <span class="hint" id="dbg-manual-hint">—</span>
+          </div>
+          <div class="hint" id="dbg-manual-guide" style="margin-bottom:8px">站点要求人机验证时，请先在浏览器打开站点完成验证，再粘贴验证后的会话 Cookie（如 cf_clearance）继续校验；工具不求解挑战。</div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+            <div style="flex:1;min-width:200px"><label class="field-label" for="dbg-manual-cookie">验证后的会话 Cookie</label><input id="dbg-manual-cookie" type="text" placeholder="name=value; name2=value2" autocomplete="off" style="width:100%" aria-label="验证后的会话 Cookie"></div>
+            <div style="flex:1;min-width:180px"><label class="field-label" for="dbg-manual-ua">浏览器 User-Agent（可选）</label><input id="dbg-manual-ua" type="text" placeholder="留空则使用书源 header 的 UA" autocomplete="off" style="width:100%" aria-label="浏览器 User-Agent"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <a class="btn" id="dbg-manual-open" href="#" target="_blank" rel="noopener noreferrer" aria-label="在新标签打开站点完成人机验证">打开站点验证</a>
+            <button class="btn" id="dbg-manual-save">保存会话</button>
+            <button class="btn" id="dbg-manual-clear">清除会话</button>
+            <button class="btn primary" id="dbg-manual-run">附带会话继续调试</button>
+          </div>
+          <div class="hint" id="dbg-manual-status" style="margin-top:8px">会话仅存于服务端内存，15 分钟或服务重启后失效；不写库、不写日志、不回显、不进导出与 AI 提示。</div>
         </div>
         <div class="card card-pad hidden" id="dbg-compare-card" style="margin-bottom:14px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">

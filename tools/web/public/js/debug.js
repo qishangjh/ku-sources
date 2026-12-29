@@ -49,11 +49,38 @@ function paintTab(tab) {
   $('dbg-log-pane').classList.toggle('hidden', tab !== 'log');
 }
 
-export async function runDebug() {
+function currentSourceOrigin() {
+  const toOrigin = (value) => {
+    try { return new URL(String(value || '').trim()).origin; } catch (_) { return ''; }
+  };
+  const id = $('dbg-source-select')?.value;
+  if (id) {
+    const row = (actions.getDebugSources?.() || []).find((x) => String(x.id) === id);
+    if (row && row.url) return toOrigin(row.url);
+  }
+  if (draftSource && draftSource.bookSourceUrl) return toOrigin(draftSource.bookSourceUrl);
+  return '';
+}
+
+function showManualCard(show = true) {
+  $('dbg-manual-card')?.classList.toggle('hidden', !show);
+  if (show) refreshManualSessions();
+}
+
+async function refreshManualSessions() {
+  try {
+    const d = await api('/api/session/manual');
+    const list = d.sessions || [];
+    $('dbg-manual-hint').textContent = list.length ? `已保存 ${list.length} 个站点会话（内存态）` : '尚未保存会话';
+  } catch (_) { /* 状态展示失败不影响主流程 */ }
+}
+
+export async function runDebug(withManualSession = false) {
   const id = $('dbg-source-select').value;
   const payload = {
     step_filter: $('dbg-step').value,
     timeout_ms: Number($('dbg-timeout').value) || 8000,
+    use_manual_session: withManualSession === true,
   };
   if (draftSource && !id) payload.source = draftSource;
   else if (id) payload.id = Number(id);
@@ -70,13 +97,18 @@ export async function runDebug() {
     $('dbg-log-body').textContent = JSON.stringify(d.log || [], null, 2);
     $('dbg-summary').textContent = `阶段 ${d.step_filter} · 真实命中 ${d.sample_count} · ${d.elapsed_ms}ms · ${d.status}`;
     $('dbg-status').textContent = '调试完成（只读，未写库、未改成功时间）。';
+    if (d.manual_verification_hint) {
+      $('dbg-manual-guide').textContent = d.manual_verification_hint;
+      showManualCard(true);
+    }
+    if (d.manual_session_used) $('dbg-manual-status').textContent = '本次已使用人工验证会话（同源注入，仅内存态）。';
     toast('✓ 分阶段调试完成', 'ok');
   } catch (e) { $('dbg-status').textContent = '调试失败：' + e.message; toast('调试失败：' + e.message, 'err'); }
   finally { btn.disabled = false; btn.textContent = '开始调试'; }
 }
 
 document.querySelectorAll('#dbg-tabs button').forEach((b) => b.addEventListener('click', () => paintTab(b.dataset.tab)));
-$('dbg-run')?.addEventListener('click', runDebug);
+$('dbg-run')?.addEventListener('click', () => runDebug(false));
 $('dbg-from-editor')?.addEventListener('click', () => {
   const s = actions.getEditorSource?.();
   if (!s || !s.bookSourceUrl) return toast('当前编辑器没有可调试的书源', 'err');
@@ -85,6 +117,45 @@ $('dbg-from-editor')?.addEventListener('click', () => {
   $('dbg-status').textContent = '已载入当前编辑书源（草稿），点「开始调试」即可只读实测。';
   toast('✓ 已载入当前编辑书源', 'ok');
 });
+
+$('dbg-manual-toggle')?.addEventListener('click', () => {
+  const card = $('dbg-manual-card');
+  const willShow = card.classList.contains('hidden');
+  showManualCard(willShow);
+  if (willShow) {
+    const origin = currentSourceOrigin();
+    $('dbg-manual-open').href = origin && /^https?:\/\//i.test(origin) ? origin : '#';
+  }
+});
+$('dbg-source-select')?.addEventListener('change', () => {
+  const origin = currentSourceOrigin();
+  $('dbg-manual-open').href = origin && /^https?:\/\//i.test(origin) ? origin : '#';
+});
+$('dbg-manual-save')?.addEventListener('click', async () => {
+  const origin = currentSourceOrigin();
+  if (!origin) return toast('请先选择源库书源，或载入当前编辑书源', 'err');
+  const cookie = $('dbg-manual-cookie').value.trim();
+  if (!cookie) return toast('请先粘贴验证后的会话 Cookie', 'err');
+  try {
+    const d = await api('/api/session/manual', {
+      origin, cookie, user_agent: $('dbg-manual-ua').value.trim(),
+    });
+    $('dbg-manual-cookie').value = '';
+    $('dbg-manual-status').textContent = `已保存 ${d.origin} 的会话（${Math.round(d.ttl_ms / 60000)} 分钟后失效，仅内存态）。`;
+    refreshManualSessions();
+    toast('✓ 会话已保存（不写库、不回显）', 'ok');
+  } catch (e) { toast('保存会话失败：' + e.message, 'err'); }
+});
+$('dbg-manual-clear')?.addEventListener('click', async () => {
+  const origin = currentSourceOrigin();
+  try {
+    const d = await api('/api/session/manual' + (origin ? '?origin=' + encodeURIComponent(origin) : ''), undefined, 'DELETE');
+    $('dbg-manual-status').textContent = `已清除 ${d.cleared} 个会话。`;
+    refreshManualSessions();
+    toast('✓ 会话已清除', 'ok');
+  } catch (e) { toast('清除会话失败：' + e.message, 'err'); }
+});
+$('dbg-manual-run')?.addEventListener('click', () => runDebug(true));
 
 $('dbg-compare')?.addEventListener('click', async () => {
   const id = $('dbg-source-select').value;
