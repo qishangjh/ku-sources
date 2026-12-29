@@ -130,7 +130,7 @@
           </div>
           <div class="table-foot">
             <span id="order-hint">手动顺序：拖动行首 ⋮⋮ 或点 ↑↓ 调整顺序，导出的书源顺序与此处一致</span>
-            <div class="pager" id="lib-pager"><button class="btn sm" id="page-prev">上一页</button><span id="page-info">1 / 1</span><button class="btn sm" id="page-next">下一页</button></div>
+            <div class="pager" id="lib-pager"><button class="btn sm" id="page-prev">上一页</button><span id="page-info">1 / 1</span><button class="btn sm" id="page-next">下一页</button><select id="page-size" aria-label="每页显示条数" style="width:auto"><option value="50">50/页</option><option value="100">100/页</option><option value="200">200/页</option></select></div>
             <span>列宽可调并自动保存 · 勾选集合在筛选切换时保留</span>
           </div>
         </div>
@@ -357,7 +357,7 @@
           </div>
           <div class="card-pad" id="dbg-visual-pane"><div id="dbg-visual-body" class="hint">尚无调试结果。</div></div>
           <div class="card-pad hidden" id="dbg-steps-pane"><pre class="mono" id="dbg-steps-body" style="white-space:pre-wrap;font-size:11.5px;max-height:520px;overflow:auto"></pre></div>
-          <div class="card-pad hidden" id="dbg-log-pane"><pre class="mono" id="dbg-log-body" style="white-space:pre-wrap;font-size:11.5px;max-height:520px;overflow:auto"></pre></div>
+          <div class="card-pad hidden" id="dbg-log-pane"><div class="hint" style="margin-bottom:6px">原始日志 at 字段为 UTC ISO 时间；界面列表与统计时间均已转为本地时区。</div><pre class="mono" id="dbg-log-body" style="white-space:pre-wrap;font-size:11.5px;max-height:520px;overflow:auto"></pre></div>
         </div>
       </section>
 

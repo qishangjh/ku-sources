@@ -12,7 +12,7 @@ export const state = {
   groupStats: { groups: [], auto_tags: [], ungrouped: 0 },
   days: 3,
   page: 1,
-  pageSize: 100,
+  pageSize: 50,
   sortMode: 'manual',
   filters: { status: 'all', group: 'all', type: 'all', auto: 'all', search: '' },
   popoverCol: null,

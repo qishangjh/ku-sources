@@ -191,7 +191,7 @@ function bindOrderEvents(rows) {
 
 export function renderBody() {
   const rows = filtered();
-  const pageSize = state.pageSize || 100;
+  const pageSize = state.pageSize || 50;
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   if (state.page > pages) state.page = pages;
   const start = (state.page - 1) * pageSize;
@@ -371,15 +371,22 @@ export function renderCounts() {
 export function renderAll() { renderHead(); renderBody(); renderSidebar(); renderStats(); renderCounts(); renderPager(); }
 function renderPager() {
   const total = filtered().length;
-  const pages = Math.max(1, Math.ceil(total / (state.pageSize || 100)));
+  const pages = Math.max(1, Math.ceil(total / (state.pageSize || 50)));
   if (!$( 'page-info')) return;
-  $('page-info').textContent = `第 ${state.page} / ${pages} 页 · 共 ${total} 条（每页 ${state.pageSize || 100}）`;
+  $('page-info').textContent = `第 ${state.page} / ${pages} 页 · 共 ${total} 条（每页 ${state.pageSize || 50}）`;
   $('page-prev').disabled = state.page <= 1;
   $('page-next').disabled = state.page >= pages;
+  const ps = $('page-size');
+  if (ps) ps.value = String(state.pageSize || 50);
 }
+$('page-size')?.addEventListener('change', (e) => {
+  state.pageSize = Number(e.target.value) || 50;
+  state.page = 1;
+  actions.renderAll();
+});
 $('page-prev').addEventListener('click', () => { state.page = Math.max(1, state.page - 1); actions.renderAll(); });
 $('page-next').addEventListener('click', () => {
-  const pages = Math.max(1, Math.ceil(filtered().length / (state.pageSize || 100)));
+  const pages = Math.max(1, Math.ceil(filtered().length / (state.pageSize || 50)));
   state.page = Math.min(pages, state.page + 1); actions.renderAll();
 });
 
