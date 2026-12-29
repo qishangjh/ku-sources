@@ -1,0 +1,107 @@
+[
+  {
+    "bookSourceComment": "实验修复候选：搜索/详情/目录使用内置 WebView（JavaScript + DOM Storage + Cookie 会话）；下载链接保留 updated_at 查询串并用 java.toURL 规范化；成人确认链接避免重复追加 view_adult=true。403 仍可能是 AO3 速率限制或账户权限，不作绕过。需在 KUreader/CalibreMD3 客户端实测。",
+    "bookSourceGroup": "综合小说,📖 小说",
+    "bookSourceName": "AO3",
+    "bookSourceType": 0,
+    "bookSourceUrl": "https://archiveofourown.org",
+    "customButton": false,
+    "customOrder": 1,
+    "enabled": true,
+    "enabledCookieJar": false,
+    "enabledExplore": false,
+    "eventListener": false,
+    "header": "{\"User-Agent\":\"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36\",\"Cookie\":\"view_adult=true\"}",
+    "lastUpdateTime": 1784606804956,
+    "loginUrl": "https://archiveofourown.org/users/login",
+    "respondTime": 180000,
+    "ruleBookInfo": {
+      "downloadUrls": "@js:\nvar href=java.getString(\"class.download@ul@li.1@a@href\");\nresult=href?java.toURL(href,\"https://archiveofourown.org\").toString():\"\";\n// 保留 AO3 下载地址的 updated_at 等查询参数，不再假设参数必然存在。\n",
+      "intro": "{{@@class.summary module@class.userstuff@html}}\n{{@@class.fandom@text}}\n{{@@class.relationship@text}}\n{{@@dt.character@text}}\n{{@@dd.character@a@text##\\n## ※ }}\n{{@@dt.freeform@text}}\n{{@@dd.freeform@a@text##\\n## ※ }}\n{{@@dt.warning@text}}\n{{@@dd.warning@a@text##\\n## ※ }}\n{{@@class.category@text&&class.hits@text}}##(.*):\\n##[$1]：",
+      "kind": "class.work meta group@dd.characters&&dd.relationship@ul@li@text&&dd.language@ul@li@text",
+      "lastChapter": "class.stats.-1@class.chapters.-1@text",
+      "tocUrl": "@js:\nvar page=String(result||\"\");\nvar target=baseUrl;\nif(/Proceed/.test(page)){\n  var m=page.match(/href=[\"']([^\"']+)[\"'][^>]*>[\\s\\S]*?Proceed/i);\n  if(m&&m[1]) target=java.toURL(m[1],baseUrl).toString();\n}\nif(!/[?&]view_adult=true(?:&|$)/.test(target)) target+=(target.indexOf(\"?\")>=0?\"&\":\"?\")+\"view_adult=true\";\nresult=target+',{\"webView\":true}';\n"
+    },
+    "ruleContent": {
+      "content": "id.chapters@tag.p@html",
+      "themeAware": false
+    },
+    "ruleSearch": {
+      "author": "h4@a.1@text",
+      "bookList": "tag.li",
+      "bookUrl": "@js:\nvar href=java.getString(\"h4@tag.a.0@href\");\nresult=href?java.toURL(href,\"https://archiveofourown.org\").toString()+',{ \"webView\": true }':\"\";\n",
+      "checkKeyWord": "授权翻译",
+      "intro": "tag.blockquote@text",
+      "kind": "class.tags commas@tag.li@class.characters@text&&class.tags commas@tag.li@class.relationships@text## - Relationship",
+      "lastChapter": "dd.chapters@text##(.*)##Chapter: $1##",
+      "name": "h4@a.0@text",
+      "wordCount": "dl@dd.1@text"
+    },
+    "ruleToc": {
+      "chapterList": "tag.select@option",
+      "chapterName": "@text",
+      "chapterUrl": "@value##$##,{\"webView\":true}"
+    },
+    "searchUrl": "/works/search?page={{page}}&utf8=%E2%9C%93&work_search%5Bquery%5D={{key}},{\"webView\":true}",
+    "weight": 0
+  },
+  {
+    "bookSourceComment": "官方域名实验候选（非生产确认）：运营方公布官网 sosad.fun；网页探测遇到 JavaScript 人机验证。搜索、详情、发现、目录、正文 URL 尽量走 CalibreMD3 内置 WebView，利用其 JS/DOM Storage 与 Cookie 会话；loginUrl 提供人工打开官网完成验证的入口。不会尝试绕过 CAPTCHA/访问控制。若 WebView 仍停留在验证页，则该源在当前客户端不可用。旧域名源保留不动。",
+    "bookSourceGroup": "实验源,待客户端验证",
+    "bookSourceName": "废文网（官方·WebView实验）",
+    "bookSourceType": 0,
+    "bookSourceUrl": "https://sosad.fun",
+    "customButton": false,
+    "customOrder": 0,
+    "enabled": true,
+    "enabledCookieJar": true,
+    "enabledExplore": true,
+    "eventListener": false,
+    "exploreUrl": "@js:\nfunction web(u){return u+',{\"webView\":true}';}\nvar result=[];\nvar style={\"layout_flexGrow\":1};\nvar sort={\"最后回复\":\"default\",\"最新更新\":\"last_ranked_at\",\"总字数\":\"total_char\",\"均衡积分\":\"jifen\",\"最新创建\":\"latest_created\",\"最多收藏\":\"collection_count\"};\nresult.push({title:\"📖 原创小说\",url:web(\"/books?ordered=default&withBianyuan=include_bianyuan&inChannel=1&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"📖 同人小说\",url:web(\"/books?ordered=default&withBianyuan=include_bianyuan&inChannel=2&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"🕘 最新更新\",url:web(\"/books?ordered=last_ranked_at&withBianyuan=include_bianyuan&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"🔥 最多收藏\",url:web(\"/books?ordered=collection_count&withBianyuan=include_bianyuan&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"💬 讨论区\",url:web(\"/channels/5?page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"⭐ 评荐列表\",url:web(\"/channels/13?channel_mode=review&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nresult.push({title:\"📋 清单列表\",url:web(\"/channels/13?channel_mode=list&page={{page}}\"),style:{\"layout_flexGrow\":1,\"layout_flexBasisPercent\":1}});\nObject.keys(sort).forEach(function(k){result.push({title:\"排序·\"+k,url:web(\"/books?ordered=\"+sort[k]+\"&withBianyuan=include_bianyuan&page={{page}}\"),style:style});});\nJSON.stringify(result);\n",
+    "header": "{\"User-Agent\":\"Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36\"}",
+    "homepageModules": "",
+    "jsLib": "function getlinkSvg(t){\n    const {java} = this;    \n    let svg = `\n  <svg width=\"32\" height=\"32\" xmlns=\"http://www.w3.org/2000/svg\">\n    <text x=\"16\" y=\"27\" font-family=\"Roboto Condensed\" text-anchor=\"middle\" dominant-baseline=\"middle\" font-size=\"25\" font-weight=\"bold\" fill=\"#555\">\n    ${t}\n    </text>\n  </svg>`;\n  \n    return \"data:image/svg+xml;base64,\" + java.base64Encode(svg);\n}\n\t\nfunction getImage(t,link){\t   \n\t   return `<img src=\"data:svg;base64,,{\"js\":\"getlinkSvg('${t}')\",\"click\":\"openUrl('${link}')\"}\">`\n}\t\n\t\nfunction openUrl(u){\n\tconst {java} = this;\n\tu = \"https://\"+u.replace(/https?:\\/\\//g,'');\n\tlet openUrl = \"legado://import/addToBookshelf?src=\"+u+\",\"+`{\"origin\":\"https://sosad.fun\"}`\n\t  java.openUrl(openUrl);\n}\t\n\t\n\t\nfunction S(e,t){\n\t if(t)return String(this.java.getString(e,t))\n\t  return String(this.java.getString(e))\n}\n\n\nfunction getSvg(){\n\tconst {java} = this;\n\tlet svg=`<svg width=\"1150\" height=\"320\" xmlns=\"http://www.w3.org/2000/svg\">\n\t  <rect width=\"100%\" height=\"100%\" fill=\"#f0f0f0\" />\t\n\t  <text x=\"50\" y=\"60\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">填写你要筛选的内容，填写不筛选就是不做筛选，每个用中文逗号分隔</text>\t\n\t    <text x=\"50\" y=\"95\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">每次更改完都要【刷新】发现，例如：完结，GL，最后回复，悬疑</text>\t\n\t    <text x=\"50\" y=\"130\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">可以选的内容：</text>\t\n\t     <text x=\"50\" y=\"165\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">不筛选、短篇、中篇、长篇、大长篇、大纲、连载、完结、暂停</text>\t\n\t     <text x=\"50\" y=\"200\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">BG、GB、BL、GL、混合性向、无CP、其他性向、性向未知</text>\t\n\t     <text x=\"50\" y=\"235\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">风格故事、人气剧情、长篇故事、创意故事、编推金麦穗</text>\t\n\t     <text x=\"50\" y=\"270\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">最后回复、最新更新、总字数、均衡积分、均字数积分</text>\t\n  <text x=\"50\" y=\"305\" font-family=\"Arial, sans-serif\" font-size=\"35\" fill=\"#333\" font-weight=\"bold\">最新创建、最多收藏、随机乱序、各个标签</text>\t  \t  \t     \t   \n\t</svg>`;\n\tsvg=java.base64Encode(svg);\n\treturn 'data:image/svg+xml;base64,'+svg\n\t}",
+    "lastUpdateTime": 1789312718502,
+    "loginCheckJs": "if(!cache.getFile(\"feiwentime\")){\n\tJ = String(java.getStrResponse().body());\n\tJ = org.jsoup.Jsoup.parse(J);\n\t\t\n\tif(String(J.select(\".warning-tag\").text())==\"我要签到\"){\n\t    cache.putFile(\"feiwentime\", true , 23200);\n\t    url = \"https://sosad.fun/qiandao\";\n\t    /连续签到/.test(java.ajax(url))?java.toast(\"废文签到成功\"):java.toast(\"废文未登录，签到失败\");\n\t}else{\n\t\t/login/i.test(result)?java.toast(\"废文未登录，签到失败\"):\"\"\n\t\t}\n\t}\nresult;",
+    "loginUrl": "https://sosad.fun/",
+    "respondTime": 180000,
+    "ruleBookInfo": {
+      "author": "@css:.majia:nth-of-type(1)@text||.h5:nth-of-type(1) a[href*=\"users/\"]:nth-of-type(1)@text##\\n.*",
+      "intro": "{{S(\"@class.alert-warning@text\")?\"❗️\"+S(\"@class.alert-warning@text\")+\"❗️\":\"\"}}{{@class.h5.0@html&&class.grayout smaller-20.0@html}}{{@css:.article-body .main-text@html||span[id^='full']:nth-of-type(1)@html}}##发表于##<br>&lrm;<br>⌚️发表于",
+      "kind": "class.article-body@class.h5@tag.a@text&&class.bianyuan-tag@text\n<js>##^限##🍖限</js>\n<js>##单主</js>",
+      "lastChapter": "class.article-body@tag.a.-1@text##最新章节|《|》",
+      "name": "class.article-title@tag.a.0@text||class.text-center.0@text",
+      "wordCount": "class.smaller-20.2@text##(.*?)\\/(.*)##$1"
+    },
+    "ruleContent": {
+      "content": "<js>\nif(S(\"@css:.container-fluid:nth-of-type(3)>div>div:nth-of-type(1)>a:nth-of-type(2)@text\")==\"清单\" && !/post/.test(book.bookUrl)){\t\n\tlet firstText = S(\"@class.article-body@class.main-text.0@html\");\n\tlet c=S('@class.article-title@class.h5.0@text')?'📖 '+S('@class.h5.0@text')+' 📖\\n':\"\";\n//\tlet head =\"\\n 【\"+S(\"@class.panel-heading.0@text\")+\"】\";\n  let head = /page=1$/.test(baseUrl)?\"\\n&lrm;\\n【评 论】\":\"\";\n\tresult=c+firstText+head;\n\t\n\tlet posts = java.getElements('@css:div[id^=\"postbody\"]').toArray();\n\tposts.forEach(x=>{\n\t\t   let y = x.html();\n\t\t   \n\t\t   let head = \"\\n👤 \"+S(\"@css:.col-xs-12@text\",y)\n\t\t   .replace(/只看该用户/g,'')\n\t\t   .replace(/[RP]\\.\\d{3,}/g,'');\n\t\t   \n\t\t   let title =S(\"@class.text-center@text\",y)? \"\\n📖 \"+S(\"@class.text-center@a@html\",y):\"\";\n\t\t   \n\t\t   let grayout =\"\\n\"+(S(\"@css:.grayout.h4 a,.grayout.h4 .fa-star[aria-hidden='true'],.post-reply.grayout@html\",y)? \"📝 \"+S(\"@css:.grayout.h4 a,.grayout.h4 .fa-star,.post-reply.grayout@html\",y):\"\")\n\t\t   .replace(/<i class=\"fa fa-star.*?<\\/i>\\s+/g,'⭐️')\n\t\t   .replace(/\\s*<(?:div|p)/g,'<span')\n\t\t   .replace(/<\\/(?:div|p)/g,'</span')   \n\t\t   .replace(/\\s+/g,' ');\n\t\t   \n\t\t  if(/threads\\/\\d+/.test(grayout)){\n\t\t  \t      let href = grayout.match(/href=\"([^\"]+)\"/)[1];\n\t\t  \t      grayout = grayout.replace(/📝/g,getImage(\"🔗\",href))\t\t  \t\t\t  \n\t\t  }\n\t\t  \t\t  \t   \t\t  \t\t\t   \n\t\t   let body = S('@css:*[id^=\"full\"]@html',y);\n\t\t   result += head + grayout + title + body\t\t\n\t\t});\n        \n                     \n}else if(/profile/.test(book.bookUrl)){\nresult = String(java.getString(\"@class.main-text.0@span@p@html\"));\nresult = result.replace(/<span[^>]+?font-size:0px[^>]+?>[^<]+?<\\/span>/gi,'');\n\na=java.getString('@@class.warning-tag.0@html');\nb=java.getString('@css:[class=\"text-left grayout\"]@html');\nc=java.getString('//strong[@class=\"h5\"]/text()');\nif((!a.match(/<h6/))&&(a!='')&&(!a.match(/>我要签到<\\/a/))){\na='作者有话说：\\n'+a+'\\n————————————\\n'\n}else{a=''}\nif(b!=''){\nb='作者有话说：\\n'+b\n}\nresult='【'+c+'】\\n'+a+result+b\n}else{\t\n\tresult = java.getString(\"@css:.col-xs-12 p,.article-title>.h5,.text-center>.h5,.vertical-middle,.majia,.grayout.smaller-30,.grayout.smaller-20,.main-text span[id^='full'],.fa-star[aria-hidden='true'],.post-reply,*[id^=postcomment]@html\");\n\tresult=String(result)\n\t         .replace(/<(?:strong|div) class=\"h5\".*?>\\n*([^\\n]+)\\n*<\\/(?:strong|div)>/,'📖 $1 📖')\n\t         .replace(/<i class=\"fa fa-star.*?<\\/i>\\s+/g,'⭐️')\n\t         .replace(/<span class=\"(?:majia|vertical-middle)\">([^<]+)<\\/span>/g,'👤$1')\n\t         .replace(/<(?:div|span) class=\"grayout smaller-[32]0\">\\n*([^\\n]+)\\n*<\\/(?:div|span)>/g,'🕘$1')\n\t         .replace(/<div class=\"(?:post-reply grayout|smaller-20)\"(?: id=\"postcomment\\d+\")*>\\n*([^\\n*]+)\\n*<\\/div>/g,'【$1】')\t   \n\t         \n\t         \n\t               \n\t}\nif(/(?:threads|posts)\\/\\d+/.test(result)){\n\t\t  let href = result.match(/href=\".*?(?:threads|posts)\\/\\d+.*?\"/g);\n\t\t  href.forEach(x=>{\t  \t   \n\t\t      let h = x.match(/href=\"(.*?(?:threads|posts)\\/\\d+.*?)\"/)[1];\n\t\t      let r = new RegExp('<a.*?href=\"'+h+'\">','g');\n\t\t      result = result.replace(r,\"<a>\"+getImage(\"🔗\",h))\n\t\t   })\n\t  }\t\n\t\n\t\nresult = result.replace(/📖 <a>/g,'<img');\n</js>",
+      "replaceRegex": "@js:\nresult = result.replace(/\\.*（本帖非边限.*?引入“边限”讨论。）|🕘只看该用户|>>本层全部回帖|>>所有相关讨论|\\n(?=🕘)|注：点击是延时统计.*/g,'')\n.replace(/<img src=\"(https?:\\/\\/.*?)(\\/.*?)\"/g,'<img src=\"$1$2,{\"headers\":{\"Referer\":\"$1\"}}\"')",
+      "themeAware": false
+    },
+    "ruleExplore": {
+      "author": "class.pull-right smaller-5@text||class.pull-right@text",
+      "bookList": "class.col-xs-12 h5||class.panel-body@article",
+      "bookUrl": "tag.a.0@href##$##,{\"webView\":true}",
+      "intro": "class.smaller-5.0@text||class.smaller-5.1@text",
+      "kind": "class.badge@text",
+      "lastChapter": "class.grayout smaller-20@text##最新章节",
+      "name": "class.bigger-5@text||class.bigger-10@text||tag.a.0@text"
+    },
+    "ruleSearch": {
+      "author": "class.pull-right@text",
+      "bookList": "class.panel-body@article",
+      "bookUrl": "tag.a.0@href##$##,{\"webView\":true}",
+      "checkKeyWord": "https://sosad.fun/posts/14894326,{\"origin\":\"https://sosad.fun\",\"webView\":true}",
+      "kind": "class.badge@text",
+      "name": "tag.a.0@text"
+    },
+    "ruleToc": {
+      "chapterList": "<js>\nlist=[];\nbaseUrl = baseUrl.replace(/,{.*/,'');\nif(/profile/.test(baseUrl)){\n\tresult = java.getElements(\"@class.table@tbody@tr\").toArray();\n\tfor(i in result){\n\t\tjava.setContent(result[i]);\n\t\tindex=Number(i)+1;\txian=java.getString(\"@@tag.span@text||tag.span@class##.*限.*|.*sign.*##•🍗\")\n\t\ttext= String(java.getString(\"@@tag.a.0@text\"));\n\t\thref=java.getString(\"@@tag.a.0@href\");\n\t\tword=java.getString(\"@@tag.th.2@text\");\n\t\ttime=java.getString(\"@@tag.th.6@text\");\n\t\tother=java.getString(\"@@tag.a.1@text\")\n\t\ttext = text.replace(/^(第[一二三四五六七八九十\\d]+卷)(.*)/,'$2 $1');\n\t\ttext = text.replace(/^(\\d+)$/,'第$1章');\n\t\t\n\t\ttext = text.split(/\\s+/).map((x,i)=>{\t\t\t\n\t\t\t     if(i==0 && /^(\\d+)$/.test(x))return \"第\"+x.replace(/^0+/,'')+\"章\";\t\t\t     \n\t\t\t     if(/^第.*?卷$/.test(x))return \"【\"+x+\"】\";\n\t\t\t     if(/^第.*?章$/.test(x))\n\t\t\t     return java.toNumChapter(x);\n\t\t\t     return x\n\t\t\t}).join(\" \");\n\t\t\t\n\t\t\n\t\t\n\tlist.push({\n\t\t  text:/第\\d+章/.test(text)?(text+xian):(\"第\"+index+\"章 \"+text+xian),\n\t\t  href:href,\n\t\t  intro:word+\"字 \"+time+\"  \"+other\n\t\t})\n\t}\n}else{\nallpage =\tString(java.getString(\"@class.pagination@li.-2@a@href\")).match(/page=(\\d+)/)?.[1] ?? 1;\n\tfor(i=1;i<=allpage;i++){\n\t\tlist.push({\n\t\t\ttext: \"第\"+i+\"页\",\n\t\t\thref: baseUrl+\"?page=\"+i\n\t\t\t})\t\n\t\t}\n\t}\nlist\n</js>",
+      "chapterName": "text",
+      "chapterUrl": "href##$##,{\"webView\":true}",
+      "updateTime": "intro"
+    },
+    "searchUrl": "/search_thread?search={{key}},{ \"webView\": true }",
+    "weight": 0
+  }
+]
