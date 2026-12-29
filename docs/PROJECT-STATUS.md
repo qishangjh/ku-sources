@@ -64,7 +64,7 @@
 
 离线回归：Python `unittest discover` **34/34**（该阶段快照；PR #8 新增凭据形态扫描器后现行为 **47/47**）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **187/187**（`tools/mvp` 122 + `tools/db` 32 + `tools/web` 33，含实测找茬报告 P0/P1 回归 6 项）；根 `npm test` 可一键离线复跑。
 
-> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 682 条 / 422 成功。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
+> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 681 条 / 421 成功（2026-12-29 替换飞卢/番茄后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
@@ -134,3 +134,11 @@
 - 测试：Node `npm test` **149/149 通过**（MVP 102 + DB 32 + Web 15）；Python `unittest discover` **34/34**；POC 对照 **12/12**；敏感信息扫描干净。
 - 文档：`docs/rules-engine/NODE-TEMPLATE-ALIGNMENT.md`（新增）、`docs/validation/PARSER-FIX.md` §4（更新差异状态）、本文档过时数字已修正。
 - 未修改：`scripts/**`、`sources/**`、`reports/**`、`data/**`、`tools/mvp/src/{urlGuard,fetch,sandboxProcess,sandboxWorker,jsSandbox,scriptHttpWorker,jsRuntimeCore}.js`、`tools/web/**`、`tools/db/**`、`poc/rules-engine/**`。
+
+## 2026-12-29 · 种子库替换飞卢与番茄书源
+
+- 对象：`tools/db/data/library.sqlite`（仓库种子库，GitHub 随仓库分发；运行时副本 `.runtime/library.sqlite` 首次启动会从种子库复制）。
+- 番茄小说（#4，`https://fanqienovel.com|0`）：**原地替换**为修复版——恢复 `sources/excluded-389.json` 中未脱敏、保留换行的原始 `jsLib`（781 行、0 处 `***`），保留原客户端校验结论 `valid / ENABLE`。
+- 飞卢：删除两条重复的 `wap.faloo.com` 源（#134、#252），新增 `https://www.faloo.com` 源（#799，`飞卢小说网(www)`，正版书城），保留 `tongren.faloo.com` 同人站（#89）；新源经 Node 四链实测与 Python 权威引擎双通过，写入 `valid / ENABLE / all_four_pass=true` 及本次实测日志。
+- 统计：种子库 **682 → 681 条**（成功 422 → 421：本地实测 59 → 60，客户端证据 309 → 307，复测异常 54 不变，未通过 260 不变）。
+- 同步：更新 `tools/web/test/quality-baseline.test.js`、`report-fixes.test.js`、`serverPagination.test.js` 的数量断言，以及 `README.md` 统计数字；备份原种子库至 `/workspace/backups/seed-db-20261229-20261229T054420Z/`。
