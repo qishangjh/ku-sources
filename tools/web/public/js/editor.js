@@ -2,7 +2,7 @@
 import { $, VIEW_TITLES, api, copyText, download, esc, fmt, toast } from './utils.js';
 import { state } from './state.js';
 import { actions } from './bridge.js';
-import { EXAMPLE_SOURCE, FORM_SCHEMA } from './formSchema.js';
+import { EXAMPLE_SOURCE, FORM_SCHEMA, NON_VALIDATED_FIELDS } from './formSchema.js';
 
 const state2 = { source: JSON.parse(JSON.stringify(EXAMPLE_SOURCE)), collapsed: new Set(), filter: '' };
 const fId = (s, f) => 'f2-' + (s.key || 'root') + '-' + f.k;
@@ -41,7 +41,9 @@ export function renderFormFields() {
     const collapsed = !q && state2.collapsed.has(s.id);
     const body = matched.map((f) => {
       const id = fId(s, f), v = fGet(s, f), k = fKey(s, f);
-      const badge = f.req ? '<span class="req">*</span>' : f.adv ? '<span class="adv">建议</span>' : '';
+      const nonValidated = NON_VALIDATED_FIELDS.has(k);
+      const badge = f.req ? '<span class="req">*</span>' : f.adv ? '<span class="adv">建议</span>'
+        : nonValidated ? '<span class="adv save-only" title="仅保存到书源 JSON，不参与本地校验引擎求值">仅保存</span>' : '';
       const lab = '<label for="' + id + '">' + esc(f.label) + '<span class="field-key">' + esc(k) + '</span> ' + badge + '</label>';
       let control;
       if (f.type === 'switch') {
@@ -53,7 +55,8 @@ export function renderFormFields() {
       } else {
         control = '<input id="' + id + '" type="' + (f.type === 'num' ? 'number' : 'text') + '" class="' + (f.type === 'mono' ? 'mono' : '') + '" value="' + esc(v ?? '') + '" placeholder="留空则不写入 JSON">';
       }
-      return '<div class="form-field ' + (f.full || f.type === 'area' ? 'full' : '') + '">' + lab + control + (f.hint ? '<div class="fhint">' + esc(f.hint) + '</div>' : '') + '</div>';
+      const hint = f.hint || (nonValidated ? '仅保存于书源 JSON；本地校验引擎不读取该字段，改动不会改变校验结果' : '');
+      return '<div class="form-field ' + (f.full || f.type === 'area' ? 'full' : '') + '">' + lab + control + (hint ? '<div class="fhint">' + esc(hint) + '</div>' : '') + '</div>';
     }).join('');
     return '<div class="form-section" id="sec-' + s.id + '">' +
       '<div class="form-section-head" data-toggle="' + s.id + '"><div class="form-section-title">' + esc(s.title) + '<span class="form-section-key">' + (s.key ? esc(s.key) : '顶层字段') + '</span></div>' +
@@ -110,11 +113,13 @@ export function syncJsonFromForm() {
   $('s2-json-editor').value = JSON.stringify(clean(state2.source), null, 2);
 }
 
-export function showView(v) {
+export function showView(v, { updateHash = true } = {}) {
   document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
   document.querySelectorAll('.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
   $('crumb-title').textContent = (v === 'step2' && state.editingId) ? ('编辑书源 #' + state.editingId) : VIEW_TITLES[v];
+  if (updateHash && location.hash !== '#' + v) history.pushState({ view: v }, '', '#' + v);
   actions.closePopover();
+  actions.closeSidebar?.();
   window.scrollTo({ top: 0 });
   const sc = document.querySelector('.content');
   if (sc) sc.scrollTop = 0;

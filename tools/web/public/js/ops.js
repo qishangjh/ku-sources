@@ -78,7 +78,8 @@ export async function loadJobs() {
 export async function loadBackups() {
   const data = await api('/api/backup');
   const list = data.backups || [];
-  $('ops-backup-count').textContent = `共 ${list.length} 份 · 保留 ${esc(data.keep ?? '—')}`;
+  const totalBytes = list.reduce((s, b) => s + (Number(b.bytes) || 0), 0);
+  $('ops-backup-count').textContent = `共 ${list.length} 份 · 占盘 ${fmtBytes(totalBytes)} · 保留 ${esc(data.keep ?? '—')}`;
   if (!list.length) {
     $('ops-backups').innerHTML = '<div class="ops-item ops-item-meta">暂无备份；点击「创建备份」生成运行库快照。</div>';
     return data;

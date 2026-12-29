@@ -389,12 +389,12 @@ function extractFromHtml(html, baseUrl, resp = {}, opts = {}) {
   return { draft, notes, charset, title, sourceUrl: redactUrl(baseUrl), jsonApi: Boolean(jsonApi && jsonApi.jsonApi), formMethod: form.formMethod };
 }
 
-async function extractFromInput({ url, html, useTemplate = true } = {}) {
+async function extractFromInput({ url, html, useTemplate = true, signal = null } = {}) {
   if (html && String(html).trim()) {
     return extractFromHtml(String(html), url || 'https://example.com/', { charset: 'utf-8' }, { useTemplate });
   }
   if (!url) throw new Error('请提供网页 URL 或 HTML 内容');
-  const resp = await httpGet(url, { timeoutMs: 10000 });
+  const resp = await httpGet(url, { timeoutMs: 10000, signal });
   if (!resp.ok) throw new Error(`目标网页返回 HTTP ${resp.status}`);
   return extractFromHtml(resp.body, resp.finalUrl, resp, { useTemplate });
 }

@@ -137,7 +137,7 @@ npm start
 - **分组与顺序管理**：点侧栏「管理分组」或工具栏「管理分组 / 批量分组」，可新建、重命名、删除（可选迁移组内书源到目标分组）、↑↓ 调整分组顺序，并对勾选书源一键「追加 / 设为唯一 / 移除」用户分组；自动标签 `未通过:` / `审核:` 原样保留，改分组不清除成功时间。表格首列 `⋮⋮` 可拖拽或用 ↑↓ 调整书源顺序，支持按名称 / 成功时间 / 最近校验 / ID / 更新时间查看；**手工顺序即导出顺序**，仅重排当前筛选出的行在全局序列中的相对位置，不扰动其他行。
 - **重复 / 相似书源合并工作流**：源库列表点行或查重弹窗点「编辑」→ 编辑页并排对比相似书源 →「生成合并 prompt 给 Agent」→ 把 Agent 返回的 JSON 数组粘贴回「应用合并结果（替换旧书源并自动校验）」→ 系统按组用合并结果替换旧书源（同身份原地保留 id，其余删除）并自动校验一次，返回 `baseline_protected` 说明；校验不通过的原因自动写入分组 `未通过:<原因>`（不污染书源 JSON），通过后自动清除。查重弹窗的「生成全部合并 prompt」同样支持按组顺序整批应用。
 - **合并手机客户端校验结果**：`merge-client --file bookSource.json` 读入酷阅/Legado 导出的书源数组，按 `identity_key` 对齐源库：`bookSourceGroup` 未带失效类标签（`失效` / `校验超时`）即记为校验成功（`valid/ENABLE`、写成功时间、清除旧 `未通过:` 标签）；带失效标签（如 `网站失效`、`搜索目录失效`、`js失效`、`校验超时`）或注释首行 `// Error: xxx`（如 `下载链接为空`）记为未通过，原因写入失败类型与分组 `未通过:<原因>`；同时剔除旧分组里客户端历史残留的失效标签（书源 JSON 的 `bookSourceGroup` 同步清理，规则字段不动）。导出中未命中的书源以 `unmatched` 列出并给出同站点候选。
-- **前端模块化**：`public/index.html` 通过 `<script type="module" src="/js/main.js">` 加载 11 个原生 ES Modules（无需构建工具），按职责拆为工具常量、共享状态、源库视图、分组管理、查重合并、详情/导入、相似对比、契约表单与向导；共享状态集中在 `state.js`，跨模块动作通过 `bridge.js` 注册表注入，**模块依赖为单向树、零循环引用**；服务端静态白名单仅放行 `index.html`、`style.css` 与 `js/` 下已登记模块，路径穿越与旧 `/app.js` 均返回 404。
+- **前端模块化**：`public/index.html` 通过 `<script type="module" src="/js/main.js">` 加载 12 个原生 ES Modules（无需构建工具），按职责拆为工具常量、共享状态、源库视图、分组管理、查重合并、详情/导入、相似对比、契约表单与向导、运维面板；共享状态集中在 `state.js`，跨模块动作通过 `bridge.js` 注册表注入，**模块依赖为单向树、零循环引用**；服务端静态白名单仅放行 `index.html`、`style.css` 与 `js/` 下已登记模块，路径穿越与旧 `/app.js` 均返回 404。
 
 ### 方式二：源库命令行
 
@@ -227,7 +227,7 @@ python3 scripts/scan_credentials.py --json                                      
 
 - **依赖**：Node.js ≥22（内置 `node:test`），`npm run setup` 安装唯一第三方依赖 `cheerio`；Python 3.11（仅标准库 `unittest`）；JDK 17+ / Maven 3.8+ 仅在需要运行 `poc/rules-engine/build-jvm.sh` 双引擎对照时安装。
 - **路径可遍历要求**：独立低权限 JS 沙箱以 `nobody` 降权运行，要求源码所在路径对低权限用户可遍历。请在 `/workspace` 等 world-traversable 路径克隆与测试；若置于 `/root` 为 `drwx------` 的私有深层目录，会出现约 36 项 `JS_SANDBOX_ISOLATION_ERROR` **环境误报**（非代码回归）。
-- **现行门禁基线**：`npm test` **149/149**、Python `unittest discover` **42/42**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
+- **现行门禁基线**：`npm test` **187/187**（MVP 122 + DB 32 + Web 33）、Python `unittest discover` **47/47**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
 
 ## 目录结构（工具主线）
 
