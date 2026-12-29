@@ -186,8 +186,23 @@ def _iter_navigable_hrefs(html: str):
             yield attrs, href
 
 
+_ANY_TAG_RE = re.compile(r"<([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>", re.IGNORECASE)
+_COMBINATOR_RE = re.compile(r"[\s>]")
+
+
 def _extract_first_href(html: str, selector: str, require_token_match: bool = False) -> str:
     tokens = css_tokens_typed(selector)
+    head = re.sub(r"@[^@]*$", "", selector or "").strip()
+    # 组合选择器（如 dt.read a@href）：先定位匹配 token 的祖先片段，再取其内首个可导航链接
+    if tokens and _COMBINATOR_RE.search(head):
+        for match in _ANY_TAG_RE.finditer(html or ""):
+            if any(attr_token_count(match.group(2), kind, name) > 0 for kind, name in tokens):
+                tag = match.group(1).lower()
+                tail = re.search(r"</" + re.escape(tag) + r"\s*>", html[match.end():], re.IGNORECASE)
+                end = match.end() + (tail.end() if tail else 2000)
+                fragment = html[match.start():min(end, match.start() + 20000)]
+                for _, href in _iter_navigable_hrefs(fragment):
+                    return href
     for attrs, href in _iter_navigable_hrefs(html):
         if any(attr_token_count(attrs, kind, name) > 0 for kind, name in tokens):
             return href
@@ -231,6 +246,17 @@ def _extract_first_item(body: str, content_type: str, list_expr: str) -> Any:
     return None
 
 
+_JSON_TEMPLATE_RE = re.compile(r"\{\{\s*(\$[^}]+?)\s*\}\}")
+
+
+def _resolve_json_template(expr: str, item: Any) -> str:
+    """展开 Legado JSON URL 模板中的 `{{$.path}}` 占位符。"""
+    def replace(match: re.Match[str]) -> str:
+        value = resolve_json_path(item, match.group(1))
+        return "" if value is None else str(value)
+    return _JSON_TEMPLATE_RE.sub(replace, expr)
+
+
 def extract_first_book(
     body: str,
     content_type: str,
@@ -249,8 +275,9 @@ def extract_first_book(
         if item is None:
             return None
         if isinstance(item, dict):
-            book = str(resolve_json_path(item, book_url_expr) or item.get("url") or "")
-            toc = str(resolve_json_path(item, toc_url_expr) or item.get("tocUrl") or "")
+            # Legado JSON 规则允许在 URL 模板中插值 `{{$.id}}`（如 api.17k.com/book/{{$.id}}.html）
+            book = _resolve_json_template(book_url_expr, item) if "{{" in book_url_expr else str(resolve_json_path(item, book_url_expr) or item.get("url") or "")
+            toc = _resolve_json_template(toc_url_expr, item) if "{{" in toc_url_expr else str(resolve_json_path(item, toc_url_expr) or item.get("tocUrl") or "")
         else:
             book, toc = str(item), ""
         if not book:
@@ -269,6 +296,20 @@ def extract_first_book(
     if not href:
         return None
     return {"bookUrl": urljoin(base_url, href), "tocUrl": ""}
+
+
+_REPLACE_REGEX_RE = re.compile(r"##(.*?)##(.*?)?##$", re.DOTALL)
+
+
+def _apply_replace_regex(value: str, expr: str) -> str:
+    """应用 Legado 声明式 `##正则##替换##` 后缀（无第三组时表示删除命中）。"""
+    m = _REPLACE_REGEX_RE.search(expr or "")
+    if not m or not value:
+        return value
+    try:
+        return re.sub(m.group(1), m.group(2) or "", value)
+    except re.error:
+        return value
 
 
 def extract_chapter_items(
@@ -305,19 +346,29 @@ def extract_chapter_items(
         blocks: list[str] = []
         for kind, name in tokens:
             blocks.extend(extract_elements_by_token(body, kind, name))
+        if not blocks and tokens:
+            # probe.extract_elements_by_token 仅覆盖 li/div/p/a；dl/dt/dd 等容器按 token 再定位一次
+            for kind, name in tokens:
+                for match in _ANY_TAG_RE.finditer(body or ""):
+                    if attr_token_count(match.group(2), kind, name) > 0:
+                        tag = match.group(1).lower()
+                        tail = re.search(r"</" + re.escape(tag) + r"\s*>", body[match.end():], re.IGNORECASE)
+                        end = match.end() + (tail.end() if tail else 20000)
+                        blocks.append(body[match.start():min(end, match.start() + 200000)])
         if not blocks:
             blocks = re.findall(r"""<a\b[^>]*\bhref\s*=\s*["'][^"']+["'][^>]*>.*?</a>""", body, re.IGNORECASE | re.DOTALL)
         for block in blocks:
-            anchor = re.search(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""", block, re.IGNORECASE | re.DOTALL)
-            if not anchor:
-                continue
-            href = anchor.group(1)
-            title = re.sub(r"<[^>]+>", "", anchor.group(2)).strip()
-            if not href.startswith(("http://", "https://")):
-                href = urljoin(base_url, href)
-            volume_token = is_volume_expr.strip()
-            is_volume = bool(volume_token and css_tokens_count_typed(block, volume_token)) or bool(re.search(r"(卷|Volume|番外)", title, re.IGNORECASE) and href.startswith(title))
-            chapters.append({"title": title, "url": href, "is_volume": is_volume})
+            for anchor in re.finditer(r"""<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>(.*?)</a>""", block, re.IGNORECASE | re.DOTALL):
+                href = _apply_replace_regex(anchor.group(1), url_expr)
+                if not href or _NON_NAVIGABLE_HREF_RE.match(href):
+                    continue
+                title = _apply_replace_regex(re.sub(r"<[^>]+>", "", anchor.group(2)).strip(), name_expr)
+                if not href.startswith(("http://", "https://")):
+                    href = urljoin(base_url, href)
+                volume_token = is_volume_expr.strip()
+                is_volume = bool(volume_token and css_tokens_count_typed(block, volume_token)) or bool(re.search(r"(卷|Volume|番外)", title, re.IGNORECASE) and href.startswith(title))
+                chapters.append({"title": title, "url": href, "is_volume": is_volume})
+                break
     # 酷阅 F3：过滤 isVolume && url.startsWith(title)
     filtered = [ch for ch in chapters if not (ch["is_volume"] and ch["url"].startswith(ch["title"]))]
     return filtered[:2]

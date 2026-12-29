@@ -166,3 +166,11 @@
 - 引擎语义修正：`scripts/validation/kuyue.py` 的 `extract_first_book` 在 `bookUrl` 使用「祖先 class + 子 a」时，从 `bookList` 命中的首个列表项片段内取链接，避免整页回退到站点导航；`scripts/validate_sources.py` 的 S3 在默认词 `abc123` 返回 `HTTP_410` / `SEARCH_EMPTY` 时按 `checkKeyWord` 与常用中文词复核，避免误判站点失效。新增 `scripts/test_kuyue_href.py` 回归锚点。
 - 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/chuangshi/`（搜索/榜单/详情/正文/目录 API），Node `checkSource` 与 Python 权威引擎离线及在线均 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/chuangshiRepair.test.js`。
 - 在线结论：Node 与 Python 权威引擎均 `valid / ENABLE`，已写回种子库；同步更新 Web 真实库基线测试与 README 统计。种子库总数 **681 不变**，成功 **421 → 422**，审核标记 153 不变。
+
+## 2026-12-29 · 主流平台覆盖④：#7 17K 小说（`api.17k.com` / `www.17k.com` / `h5.17k.com`）
+
+- 原状态：#7 17K 小说 `unknown / REVIEW`（`PARTIAL_CHAIN`，详情与目录失败）；旧 `ruleBookInfo.tocUrl` 指向 `api.17k.com/book/{id}/volumes`（读超时），旧 `ruleToc` 依赖不可静态求值的 `chapterUrl` JSON 模板，旧 `ruleContent` 指向已废弃的 `id.Context`（PC 章节页）。
+- 修复内容：搜索/发现 API 保持可用，首条书 `bookUrl` 改绑 PC 详情页 `https://www.17k.com/book/{{$.id}}.html`；`ruleBookInfo.tocUrl=dt.read a@href` 从详情页取 `/list/{id}.html`；目录改声明式 `@css:dl.Volume>dd>a` + `@css:span.ellipsis@text`，`chapterUrl` 用 `href##^/chapter/##//h5.17k.com/chapter/##` 指向含完整正文的 H5 章节页；正文改 `id.Context@tag.article@html`；清理过期失败标签。
+- 引擎语义修正：`scripts/validation/kuyue.py` 补齐 Legado JSON URL 模板 `{{$.id}}` 插值、`##regex##replacement##` 替换、组合选择器祖先片段定位、`dl/dt/dd` 等容器 token 定位、章节列表跳过 `javascript:` 伪链接；新增 3 项回归测试。`scripts/test_kuyue_href.py` 现 53 项 Python 单测。
+- 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/17k/`（搜索/榜单/详情/目录/正文）与 `tools/mvp/test/17kRepair.test.js`；Node `checkSource` 与 Python 权威引擎离线及在线均 `valid / ENABLE / all_four_pass=true`。
+- 入库与回库：Node `LibraryStore.updateSource(7)` + `recordValidation` 写回；种子库 **681 条不变**，成功 **422 → 423**，审核标记 153 不变；同步更新 Web 真实库基线断言与 README 统计。
