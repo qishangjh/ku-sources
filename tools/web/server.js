@@ -19,6 +19,8 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { extractFromInput } = require('../mvp/src/extract');
+const { buildCandidates, validateCandidate } = require('../mvp/src/candidates');
+const { lookupCandidateSources } = require('../db/candidateLookup');
 const { checkSource, validateS0, failedStages, STAGE_LABELS, needsManualBrowserVerification } = require('../mvp/src/check');
 const { buildPrompt, selectKnowledgeSections, assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
 const { makeLogMd } = require('../mvp/src/log');
@@ -180,7 +182,7 @@ const STATIC_FILES = new Set([
   'index.html', 'style.css',
   'js/utils.js', 'js/state.js', 'js/bridge.js', 'js/library.js', 'js/groups.js',
   'js/dedupe.js', 'js/detail.js', 'js/similar.js', 'js/formSchema.js', 'js/editor.js',
-  'js/visual.js', 'js/debug.js', 'js/ops.js', 'js/main.js',
+  'js/visual.js', 'js/debug.js', 'js/ops.js', 'js/main.js', 'js/candidates.js',
 ]);
 
 function serveStatic(ctx, res, name) {
@@ -916,14 +918,119 @@ async function dispatch(req, res, app, ctx) {
       } else source = parsed;
       if (!source || typeof source !== 'object' || Array.isArray(source)) throw badRequest('书源必须是 JSON 对象');
     } else if (mode === 'url' || mode === 'html') {
-      const info = await extractFromInput({ url: body.url, html: body.html, useTemplate: body.useTemplate !== false });
-      source = info.draft;
-      notes = info.notes;
-      extra = { charset: info.charset, title: info.title, sourceUrl: info.sourceUrl, jsonApi: info.jsonApi, formMethod: info.formMethod, template: info.template || 'generic' };
+      const strategy = ['auto', 'extract', 'library'].includes(body.strategy) ? body.strategy : 'auto';
+      const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
+      const pool = await buildCandidates({
+        url: body.url, html: body.html, strategy, timeoutMs,
+        lookup: body.url ? (u, o) => lookupCandidateSources(store, u, o) : null,
+      });
+      const selected = pool.candidates.find((c) => c.id === pool.selected) || null;
+      source = selected ? selected.source : null;
+      notes = pool.notes.length ? pool.notes : (selected ? selected.notes : []);
+      const ei = pool.extract_info || {};
+      extra = {
+        candidates: pool.candidates,
+        selected: pool.selected,
+        selected_reason: pool.selected_reason,
+        recommended_ids: pool.recommended_ids,
+        tied: pool.tied,
+        lookup_meta: pool.lookup_meta,
+        strategy: pool.strategy,
+        charset: ei.charset || '',
+        title: ei.title || (selected ? selected.name : ''),
+        sourceUrl: ei.sourceUrl || '',
+        jsonApi: Boolean(ei.jsonApi),
+        formMethod: ei.formMethod || '',
+      };
     } else {
       throw badRequest('mode 仅支持 url / html / source');
     }
-    return sendOk(res, ctx, { source, notes, s0: validateS0(source), ...extra });
+    return sendOk(res, ctx, { source, notes, s0: source ? validateS0(source) : ['无可用候选'], ...extra });
+  }
+
+  // 单条候选重新提取 / 重新校验（不写库）
+  if (pathname === '/api/extract/retry') {
+    const url = String(body.url || '').trim();
+    const origin = String(body.origin || '').toUpperCase();
+    const timeoutMs = Math.min(30000, Math.max(1000, Number(body.timeoutMs) || 10000));
+    const candidateId = String(body.candidate_id || body.id || '');
+    let candidate = null;
+    if (origin === 'C') {
+      if (!url && !body.html) throw badRequest('重新现场提取需要 url 或 html');
+      let info;
+      try { info = await extractFromInput({ url, html: body.html, useTemplate: false }); }
+      catch (e) { throw badRequest('现场提取失败：' + String(e.message || e)); }
+      candidate = {
+        id: candidateId || 'C', origin: 'C', origin_label: '现场提取',
+        library_id: null, protected: false, name: info.title || '', url,
+        source: info.draft, notes: info.notes || [], reasons: [], score: null,
+        replaced_fields: [], budget_exceeded: false, check: null,
+      };
+    } else if (origin === 'A' || origin === 'B') {
+      if (!url) throw badRequest('重新查库需要 url');
+      const found = lookupCandidateSources(store, url, { threshold: 0.7 });
+      const list = origin === 'A' ? found.exact : found.similar;
+      const row = list.find((r) => candidateId === `${origin}-${r.id}` || String(body.library_id) === String(r.id)) || list[0];
+      if (!row) throw notFound('源库中未找到可复用的候选');
+      candidate = {
+        id: candidateId || `${origin}-${row.id}`, origin,
+        origin_label: origin === 'A' ? '库内精确复用' : '相似框架参考',
+        library_id: row.id, protected: Boolean(row.protected),
+        name: row.name, url: row.url, source: row.source,
+        notes: [origin === 'A' ? `重新复用库内同 host 源 #${row.id}` : `重新以相似源 #${row.id} 为骨架（仅替换 bookSourceUrl）`],
+        reasons: row.reasons || [], score: row.score ?? null,
+        replaced_fields: row.replaced_fields || [], budget_exceeded: false, check: null,
+      };
+    } else if (body.source && typeof body.source === 'object' && !Array.isArray(body.source)) {
+      candidate = {
+        id: candidateId || 'CUSTOM', origin: String(body.origin || 'EDITED'), origin_label: '编辑候选',
+        library_id: Number(body.library_id) || null, protected: false,
+        name: body.source.bookSourceName || '', url: body.source.bookSourceUrl || url,
+        source: body.source, notes: [], reasons: [], score: null,
+        replaced_fields: [], budget_exceeded: false, check: null,
+      };
+    } else throw badRequest('origin 仅支持 A / B / C，或提供 source 重校验');
+    candidate.check = await validateCandidate(candidate, { timeoutMs });
+    return sendOk(res, ctx, { candidate, s0: validateS0(candidate.source) });
+  }
+
+  // 多候选草稿（仅内存态，不写入 sources/*.json 或主导入文件）
+  if (pathname === '/api/candidate-drafts') {
+    const action = String(body.action || 'list');
+    const TTL_MS = 6 * 3600 * 1000;
+    const now = Date.now();
+    if (!app.candidateDrafts) app.candidateDrafts = new Map();
+    for (const [k, v] of app.candidateDrafts) if (now - (v.at || 0) > TTL_MS) app.candidateDrafts.delete(k);
+    if (action === 'save') {
+      const list = Array.isArray(body.candidates) ? body.candidates : [];
+      if (!list.length || list.length > 20) throw badRequest('草稿需包含 1–20 条候选');
+      const id = crypto.randomBytes(6).toString('hex');
+      const draft = {
+        id, at: now, url: String(body.url || ''), selected: body.selected || null,
+        candidates: list.map((c) => ({
+          id: c.id, origin: c.origin, origin_label: c.origin_label || '',
+          library_id: c.library_id ?? null, protected: Boolean(c.protected),
+          name: c.name || '', url: c.url || '', source: c.source,
+          notes: Array.isArray(c.notes) ? c.notes : [],
+          reasons: Array.isArray(c.reasons) ? c.reasons : [],
+          score: c.score ?? null, check: c.check || null,
+        })),
+      };
+      app.candidateDrafts.set(id, draft);
+      return sendOk(res, ctx, { draft_id: id, count: list.length, at: now });
+    }
+    if (action === 'load') {
+      const draft = app.candidateDrafts.get(String(body.draft_id || ''));
+      if (!draft) throw notFound('草稿不存在或已过期');
+      return sendOk(res, ctx, { draft });
+    }
+    if (action === 'delete') {
+      const deleted = app.candidateDrafts.delete(String(body.draft_id || ''));
+      return sendOk(res, ctx, { deleted });
+    }
+    const drafts = [...app.candidateDrafts.values()].sort((a, b) => b.at - a.at)
+      .map(({ id, at, url, selected, candidates }) => ({ id, at, url, selected, count: candidates.length }));
+    return sendOk(res, ctx, { drafts });
   }
 
   if (pathname === '/api/validate') {

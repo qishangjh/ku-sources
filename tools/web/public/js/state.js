@@ -28,6 +28,10 @@ export const state = {
   step3: { source: null, result: null, logMd: '', prompt: '' },
   editingId: null, // 当前在 step2 编辑的源库书源 id（null 表示新草稿）
   similarState: { current: null, items: [], excludeId: 0 },
+  candidateState: {
+    candidates: [], selectedId: null, recommendedIds: [], selectedReason: '',
+    order: [], collapsed: new Set(), diffOpen: false, editingId: null, url: '',
+  },
   dedupeState: { groups: [] },
   dragId: null,
   searchTimer: null,

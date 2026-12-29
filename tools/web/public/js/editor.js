@@ -4,6 +4,18 @@ import { state } from './state.js';
 import { actions } from './bridge.js';
 import { EXAMPLE_SOURCE, FORM_SCHEMA, NON_VALIDATED_FIELDS } from './formSchema.js';
 import { initVisual } from './visual.js';
+import { initCandidates } from './candidates.js';
+
+const candidateUI = initCandidates({
+  getSource: () => { try { return currentSource(); } catch (_) { return state2.source; } },
+  setSource: (s) => {
+    state2.source = s;
+    state2.collapsed.clear();
+    renderFormFields();
+    syncJsonFromForm();
+  },
+  refreshLib: () => actions.refreshLib?.(),
+});
 
 const state2 = { source: JSON.parse(JSON.stringify(EXAMPLE_SOURCE)), collapsed: new Set(), filter: '' };
 const fId = (s, f) => 'f2-' + (s.key || 'root') + '-' + f.k;
@@ -159,6 +171,7 @@ $('s1-submit').addEventListener('click', async () => {
     syncJsonFromForm();
     if (data.s0 && data.s0.length) toast('S0 字段提示：' + data.s0.join('；'), 'err');
     showView('step2');
+    candidateUI.loadCandidates(data, payload.url);
     actions.loadSimilar(data.source, 0).catch(() => {});
   } catch (e) { toast('提取失败：' + e.message, 'err'); }
   finally { $('s1-submit').disabled = false; }
@@ -318,6 +331,7 @@ export async function openEditor(id, sourceOverride = null) {
     const data = await api('/api/library/' + id);
     const item = sourceOverride ? { ...data.item, source: sourceOverride } : data.item;
     if (!item || !item.source) return toast('该记录缺少书源内容，无法编辑', 'err');
+    candidateUI.hide();
     state.editingId = item.id;
     state2.source = JSON.parse(JSON.stringify(item.source));
     state2.collapsed.clear();
@@ -338,6 +352,7 @@ export async function openEditor(id, sourceOverride = null) {
   } catch (e) { toast('打开编辑失败：' + e.message, 'err'); }
 }
 export function resetEditor() {
+  candidateUI.hide();
   state.editingId = null;
   state2.source = JSON.parse(JSON.stringify(EXAMPLE_SOURCE));
   state2.collapsed.clear();

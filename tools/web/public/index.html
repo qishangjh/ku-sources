@@ -208,6 +208,20 @@
           <div class="step-node"><span class="step-circle">3</span><span>日志 / 求助</span></div>
         </div>
         <div class="callout"><svg class="ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg><span id="s2-callout-text">已按 BookSource 契约展开全部 8 个分区、86 个字段；未填项留空，可直接补全。修改规则会使该源的「成功时间」失效。</span></div>
+        <div class="card card-pad hidden" id="s2-candidates-card" style="margin-bottom:14px">
+          <div class="cand-head">
+            <div style="min-width:0"><strong style="font-size:13px">候选书源 <span id="s2-cand-count">0</span></strong> <span class="hint" id="s2-cand-reason"></span></div>
+            <div class="cand-head-actions">
+              <button class="btn sm" id="s2-cand-diff">字段差异视图</button>
+              <button class="btn sm" id="s2-cand-save-draft">多候选另存草稿</button>
+              <button class="btn sm ghost" id="s2-cand-load-draft">载入草稿</button>
+              <button class="btn sm ghost" id="s2-cand-collapse">全部收起</button>
+            </div>
+          </div>
+          <div id="s2-cand-drafts" class="hidden" style="margin-bottom:10px"></div>
+          <div id="s2-cand-diff-panel" class="hidden" style="margin-bottom:10px"></div>
+          <div id="s2-candidates"></div>
+        </div>
         <div class="card card-pad hidden" id="similar-card" style="margin-bottom:14px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
             <div><strong style="font-size:13px">源库相似书源（并排对比）</strong> <span class="hint" id="similar-summary"></span></div>

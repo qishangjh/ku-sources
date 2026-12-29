@@ -43,3 +43,21 @@ test('运维面板读取 schema_version 且幂等日期按本地时区', () => {
   assert.match(ops, /meta\.schema\?\.schema_version/);
   assert.ok(!ops.includes('toISOString().slice(0, 10)'), '幂等键日期不应使用 UTC 日期');
 });
+
+test('M2 候选纵向对比：拖拽不持久化、库删除二次确认且保护成功源、字段复制自动校验', () => {
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+  const cand = fs.readFileSync(path.join(PUBLIC, 'js', 'candidates.js'), 'utf8');
+  const editor = fs.readFileSync(path.join(PUBLIC, 'js', 'editor.js'), 'utf8');
+  const css = fs.readFileSync(path.join(PUBLIC, 'style.css'), 'utf8');
+  assert.match(html, /id="s2-candidates-card"/);
+  assert.match(html, /id="s2-candidates"/);
+  assert.match(cand, /data-act="db-delete"/);
+  assert.match(cand, /window\.confirm\(msg\)/);
+  assert.match(cand, /受保护的已校验成功源，不可从本入口删除/);
+  assert.match(cand, /data-act="copy-field"/);
+  assert.match(cand, /\/api\/extract\/retry/);
+  assert.match(cand, /candidate-drafts/);
+  assert.ok(!cand.includes('localStorage'), '拖拽排序仅本次展示顺序，不持久化');
+  assert.match(editor, /candidateUI\.loadCandidates/);
+  assert.match(css, /\.cand-card/);
+});
