@@ -1048,9 +1048,25 @@ class LibraryStore {
         MAX(last_checked_at) AS last_checked_at
       FROM book_sources
     `).get(cutoff);
+    // 成功口径拆解（只读 report_json，不改任何历史列，遵守 ADR-06）：
+    // 历史成功基线中可能存在「复测失败但基线受保护」的诊断记录，不能与本地实测通过混为一谈。
+    const successRows = this.db.prepare(`
+      SELECT report_json FROM book_sources
+      WHERE last_validated_at_ms IS NOT NULL AND disposition='ENABLE' AND verdict='valid'
+    `).all();
+    let successful_local = 0, successful_client = 0, successful_diagnostic = 0, successful_baseline = 0;
+    for (const sr of successRows) {
+      let rep = null;
+      try { rep = typeof sr.report_json === 'string' ? JSON.parse(sr.report_json) : sr.report_json; } catch (_) {}
+      if (rep && (rep.verdict !== 'valid' || rep.disposition !== 'ENABLE')) { successful_diagnostic++; continue; }
+      if (rep && typeof rep.source === 'string' && rep.source.startsWith('client:')) successful_client++;
+      else if (rep && rep.all_four_pass) successful_local++;
+      else successful_baseline++;
+    }
     return {
       total: Number(row.total) || 0,
       successful: Number(row.successful) || 0,
+      successful_local, successful_client, successful_baseline, successful_diagnostic,
       due_not_successful_within_days: Number(row.due) || 0,
       days,
       last_checked_at: row.last_checked_at || null,

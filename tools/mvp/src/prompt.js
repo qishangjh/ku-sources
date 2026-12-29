@@ -16,7 +16,10 @@ const SECRET_PATTERNS = [
   /\bgh[pousr]_[A-Za-z0-9]{20,}/i,
   /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/i,
   /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/,
-  /(?:cookie|token|sessionid|authorization|password)\s*[:=]\s*(?!\*{2,}|\[REDACTED\])[A-Za-z0-9._~+/=-]{4,}/i,
+  // 形态判定（对齐 scripts/credential_patterns.json v1.0.0）：仅拦截右侧为字面凭据值
+  // （含数字且 ≥8 字符，排除 token = match[1] / token = cookie.getCookie / password=String 等代码表达式），
+  // 避免与「按形态判定、不按 token= 关键词判定」的统一口径冲突。
+  /(?:^|[^A-Za-z])(?:cookie|token|sessionid|authorization|password)\s*[:=]\s*(?!\*{2,}|\[REDACTED\]|['"]?\s*[A-Za-z_$][\w$]*\s*[.[])(?=['"]?[A-Za-z0-9._~+/=-]*[0-9])['"]?[A-Za-z0-9._~+/=-]{8,}/i,
   /\b(?:session|sessionid)\s*=\s*[A-Za-z0-9._~+/-]{16,}(?!['"]?\s*\+)/i,
   /(?:^|[^A-Za-z])(?:set-)?cookie\s*[:=]\s*['"]?[^'"\n]{0,24}?[A-Za-z0-9_.-]{2,}\s*=\s*[A-Za-z0-9._~+/-]{8,}/i,
 ];

@@ -19,6 +19,7 @@ function matchCol(item, col, key) {
   const tags = splitTags(item.group_name);
   if (col === 'status') {
     if (key === 'success') return item.successful === true;
+    if (key === 'diagnostic') return item.successful === true && Boolean(item.diagnostic);
     if (key === 'fail') return item.successful !== true;
     if (key === 'null') return item.last_validated_at === null;
     if (key === 'audit') return tags.some((t) => t.startsWith('审核:'));
@@ -108,7 +109,7 @@ export function renderHead() {
     else if (c.key === 'order') inner = '<div class="th-inner align-center"><span class="th-label">顺序</span></div>';
     else if (c.filter) {
       const active = state.filters[c.filter] !== 'all';
-      inner = '<div class="th-inner"><span class="th-label">' + esc(c.label.replace('（可改）', '')) + '</span><button class="filter-btn ' + (active ? 'active' : '') + '" data-filter-col="' + c.filter + '" title="按' + esc(c.label) + '筛选">' + ICONS.filter + '</button></div>'
+      inner = '<div class="th-inner"><span class="th-label">' + esc(c.label.replace('（可改）', '')) + '</span><button class="filter-btn ' + (active ? 'active' : '') + '" data-filter-col="' + c.filter + '" title="按' + esc(c.label) + '筛选" aria-label="按' + esc(c.label.replace('（可改）', '')) + '筛选">' + ICONS.filter + '</button></div>'
         + (active ? '<span class="th-badge">' + esc(filterLabel(c.filter)) + '</span>' : '');
     } else inner = '<div class="th-inner"><span class="th-label">' + esc(c.label) + '</span></div>';
     return '<th style="width:' + state.widths[c.key] + 'px">' + inner + (c.fixed ? '' : '<span class="col-resizer" data-col="' + c.key + '" title="拖动调整列宽"></span>') + '</th>';
@@ -185,14 +186,20 @@ function bindOrderEvents(rows) {
 
 export function renderBody() {
   const rows = filtered();
+  const pageSize = state.pageSize || 100;
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
+  if (state.page > pages) state.page = pages;
+  const start = (state.page - 1) * pageSize;
+  const pageRows = rows.slice(start, start + pageSize);
   if (!rows.length) {
     $('lib-tbody').innerHTML = '<tr><td colspan="' + COLS.length + '"><div class="empty-state"><div class="empty-ico">' + ICONS.empty + '</div><div style="font-weight:600;color:var(--ink-2)">当前筛选下没有书源</div><div class="hint" style="margin-top:4px">可切换左侧分组 / 快捷视图，或清空筛选查看全部</div><button class="btn sm" style="margin-top:12px" id="empty-clear">清除筛选</button></div></td></tr>';
     $('empty-clear').addEventListener('click', () => clearFilters());
     return;
   }
-  $('lib-tbody').innerHTML = rows.map((r, i) => {
-    const errCls = r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : '');
-    const errText = r.successful ? '—' : esc(r.error_label || '—');
+  $('lib-tbody').innerHTML = pageRows.map((r, i) => {
+    const diag = Boolean(r.successful && r.diagnostic);
+    const errCls = diag ? 'warn' : (r.successful ? '' : (r.disposition === 'QUARANTINE' ? 'danger' : r.disposition === 'REVIEW' ? 'warn' : ''));
+    const errText = diag ? '复测：' + esc(r.diagnostic.error_label || '未通过') : (r.successful ? '—' : esc(r.error_label || '—'));
     const freshness = freshnessOf(r, 3);
     const freshTag = freshness === 'rules_changed'
       ? '<div class="fresh-tag warn" title="规则已变更，需重新校验">规则已变更</div>'
@@ -200,21 +207,21 @@ export function renderBody() {
         ? '<div class="fresh-tag warn" title="超过 3 天未成功校验，或从未成功">校验过期</div>'
         : '';
     return '<tr class="' + (state.selected.has(r.id) ? 'selected' : '') + '" data-id="' + r.id + '">' +
-      '<td style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" ' + (state.selected.has(r.id) ? 'checked' : '') + '></td>' +
-      '<td><div class="order-cell"><span class="drag-handle" title="按住拖动调整顺序（导出顺序同步）">⋮⋮</span>' +
-        '<button class="order-btn" data-dir="-1" title="上移一位"' + (i === 0 ? ' disabled' : '') + '>↑</button>' +
-        '<button class="order-btn" data-dir="1" title="下移一位"' + (i === rows.length - 1 ? ' disabled' : '') + '>↓</button></div></td>' +
-      '<td class="id-cell">' + r.id + '</td>' +
-      '<td><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
-      '<td><input class="group-input" data-id="' + r.id + '" list="group-datalist" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="可输入或从已有分组选择，Enter 保存，不影响成功时间"></td>' +
-      '<td><span class="tag">' + esc(r.type_label) + '</span></td>' +
-      '<td><span class="tag ' + errCls + '" title="' + esc(r.error_type || '') + '">' + errText + '</span></td>' +
-      '<td><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
-      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + freshTag + '</td>' +
-      '<td>' + (r.last_validated_at
-        ? '<span class="success-time" title="' + esc(fmt(r.last_validated_at)) + '">' + ICONS.check + fmtShort(r.last_validated_at) + '</span>'
+      '<td data-label="" style="text-align:center"><input type="checkbox" class="row-check" value="' + r.id + '" aria-label="选中书源 #' + r.id + '" ' + (state.selected.has(r.id) ? 'checked' : '') + '></td>' +
+      '<td data-label=""><div class="order-cell"><span class="drag-handle" title="按住拖动调整顺序（导出顺序同步）">⋮⋮</span>' +
+        '<button class="order-btn" data-dir="-1" title="上移一位" aria-label="上移书源 #' + r.id + '"' + (start + i === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button class="order-btn" data-dir="1" title="下移一位" aria-label="下移书源 #' + r.id + '"' + (start + i === rows.length - 1 ? ' disabled' : '') + '>↓</button></div></td>' +
+      '<td class="id-cell" data-label="ID">' + r.id + '</td>' +
+      '<td data-label="名称"><div class="cell-ellipsis name-cell" title="' + esc(r.name) + '">' + esc(r.name) + '</div></td>' +
+      '<td data-label="分组"><input class="group-input" data-id="' + r.id + '" list="group-datalist" value="' + esc(r.group_name || '') + '" placeholder="填写分组" title="可输入或从已有分组选择，Enter 保存，不影响成功时间" aria-label="书源 #' + r.id + ' 分组"></td>' +
+      '<td data-label="类型"><span class="tag">' + esc(r.type_label) + '</span></td>' +
+      '<td data-label="失败类型"><span class="tag ' + errCls + '" title="' + esc(r.error_label || '') + '">' + errText + '</span></td>' +
+      '<td data-label="站点地址"><div class="url-main" title="' + esc(r.url) + '">' + esc(r.url) + '</div><div class="url-sub">' + esc(r.origin) + (r.template ? ' · ' + esc(r.template) : '') + '</div></td>' +
+      '<td class="time-cell ' + (r.last_checked_at ? '' : 'empty') + '" data-label="最近校验" title="' + esc(fmt(r.last_checked_at)) + '">' + fmtShort(r.last_checked_at) + freshTag + '</td>' +
+      '<td data-label="成功时间">' + (r.last_validated_at
+        ? '<span class="success-time ' + (diag ? 'warn' : '') + '" title="' + esc(fmt(r.last_validated_at) + ' · ' + (r.success_label || '成功基线')) + '">' + (diag ? '' : ICONS.check) + fmtShort(r.last_validated_at) + (diag ? ' ⚠' : '') + '</span>'
         : '<span class="time-cell empty" title="最后成功校验时间为空">— 未成功</span>') + '</td>' +
-      '<td><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button><button class="link-btn repair-btn" data-id="' + r.id + '" title="重新抓取网页并尝试修复规则">修复</button><button class="link-btn recheck-btn" data-id="' + r.id + '" title="单条重新校验">刷新</button></td>' +
+      '<td data-label="操作"><button class="link-btn edit-btn" data-id="' + r.id + '">编辑</button><button class="link-btn detail-btn" data-id="' + r.id + '">详情</button><button class="link-btn repair-btn" data-id="' + r.id + '" title="重新抓取网页并尝试修复规则">修复</button><button class="link-btn recheck-btn" data-id="' + r.id + '" title="单条重新校验">刷新</button></td>' +
     '</tr>';
   }).join('');
   document.querySelectorAll('.row-check').forEach((box) => box.addEventListener('change', () => {
@@ -270,9 +277,11 @@ export function renderSidebar() {
   const total = state.stats.total ?? state.items.length;
   const ok = state.stats.successful ?? state.items.filter((x) => x.successful === true).length;
   const audit = state.items.filter((x) => splitTags(x.group_name).some((t) => t.startsWith('审核:'))).length;
+  const diagnostic = state.stats.successful_diagnostic ?? state.items.filter((x) => x.successful && x.diagnostic).length;
   const quick = [
     { col: 'status', key: 'all', label: '全部书源', count: total, dot: '' },
-    { col: 'status', key: 'success', label: '已校验成功', count: ok, dot: 'ok' },
+    { col: 'status', key: 'success', label: '成功基线', count: ok, dot: 'ok' },
+    { col: 'status', key: 'diagnostic', label: '基线保护·复测异常', count: diagnostic, dot: 'warn' },
     { col: 'status', key: 'due3', label: '待重测（3 天）', count: state.items.filter((x) => isDue(x, 3)).length, dot: 'warn' },
     { col: 'status', key: 'audit', label: '审核中', count: audit, dot: 'info' },
     { col: 'status', key: 'ungrouped', label: '未分组', count: state.groupStats.ungrouped ?? 0, dot: '' },
@@ -295,6 +304,7 @@ export function renderSidebar() {
     const col = btn.dataset.col, key = btn.dataset.key;
     state.filters = { status: 'all', group: 'all', type: 'all', auto: 'all', search: state.filters.search };
     state.filters[col] = key;
+    state.page = 1;
     actions.renderAll();
     closePopover();
     if (col !== 'status' || key.startsWith('due')) refreshLib().catch((e) => toast('刷新统计失败：' + e.message, 'err'));
@@ -309,12 +319,18 @@ function renderStats() {
   const last = state.stats.last_checked_at || state.items.reduce((m, x) => (x.last_checked_at && x.last_checked_at > m ? x.last_checked_at : m), '');
   $('st-total').textContent = total;
   $('st-success').textContent = ok;
+  const loc = state.stats.successful_local ?? 0;
+  const cli = state.stats.successful_client ?? 0;
+  const diag = state.stats.successful_diagnostic ?? 0;
+  const base = state.stats.successful_baseline ?? 0;
+  $('st-success-foot').textContent = `本地实测 ${loc} · 客户端标签 ${cli} · 复测异常 ${diag} · 历史基线 ${base}`;
   $('st-due-label').textContent = d + ' 天前未成功';
   $('st-due').textContent = due;
   $('st-due-foot').textContent = '对应统计 days=' + d;
   $('st-last').textContent = fmt(last).slice(0, 16);
   $('top-last-check').textContent = '最近校验 ' + fmt(last).slice(0, 16);
   $('nav-lib-count').textContent = total;
+  if ($('s1-lib-count')) $('s1-lib-count').textContent = total;
   $('days-tag').textContent = d + ' 天';
   document.querySelectorAll('.stat.clickable').forEach((b) => b.classList.toggle('active', state.filters.status === b.dataset.stat));
 }
@@ -343,10 +359,24 @@ export function renderCounts() {
     ? '手动顺序：拖动行首 ⋮⋮ 或点 ↑↓ 调整顺序，导出的书源顺序与此处一致'
     : '当前按「' + ($('lib-sort').selectedOptions[0]?.textContent || state.sortMode) + '」查看；切回「手动顺序」后可拖拽或用 ↑↓ 调整';
 }
-export function renderAll() { renderHead(); renderBody(); renderSidebar(); renderStats(); renderCounts(); }
+export function renderAll() { renderHead(); renderBody(); renderSidebar(); renderStats(); renderCounts(); renderPager(); }
+function renderPager() {
+  const total = filtered().length;
+  const pages = Math.max(1, Math.ceil(total / (state.pageSize || 100)));
+  if (!$( 'page-info')) return;
+  $('page-info').textContent = `第 ${state.page} / ${pages} 页 · 共 ${total} 条（每页 ${state.pageSize || 100}）`;
+  $('page-prev').disabled = state.page <= 1;
+  $('page-next').disabled = state.page >= pages;
+}
+$('page-prev').addEventListener('click', () => { state.page = Math.max(1, state.page - 1); actions.renderAll(); });
+$('page-next').addEventListener('click', () => {
+  const pages = Math.max(1, Math.ceil(filtered().length / (state.pageSize || 100)));
+  state.page = Math.min(pages, state.page + 1); actions.renderAll();
+});
 
 export async function setFilter(col, key) {
   state.filters[col] = key;
+  state.page = 1;
   if (col === 'status' && key.startsWith('due')) state.days = Number(key.slice(3));
   actions.renderAll();
   closePopover();
@@ -354,6 +384,7 @@ export async function setFilter(col, key) {
 }
 export async function clearFilters() {
   state.filters = { status: 'all', group: 'all', type: 'all', auto: 'all', search: '' };
+  state.page = 1;
   $('top-search').value = '';
   $('top-search-clear').classList.add('hidden');
   actions.renderAll(); closePopover();
@@ -396,14 +427,15 @@ $('top-search').addEventListener('input', (e) => {
   const q = e.target.value;
   $('top-search-clear').classList.toggle('hidden', !q);
   clearTimeout(state.searchTimer);
-  state.searchTimer = setTimeout(() => { state.filters.search = q; actions.renderAll(); }, 180);
+  state.searchTimer = setTimeout(() => { state.filters.search = q; state.page = 1; actions.renderAll(); }, 180);
 });
 $('top-search-clear').addEventListener('click', () => {
   $('top-search').value = ''; $('top-search-clear').classList.add('hidden');
-  state.filters.search = ''; actions.renderAll();
+  state.filters.search = ''; state.page = 1; actions.renderAll();
 });
 $('lib-sort').addEventListener('change', (e) => {
   state.sortMode = e.target.value;
+  state.page = 1;
   refreshLib().catch((err) => toast('切换排序失败：' + err.message, 'err'));
 });
 $('btn-reset-width').addEventListener('click', () => {
@@ -432,9 +464,12 @@ $('btn-export-selected').addEventListener('click', async () => {
 
 /** 单条操作互斥：避免连点「修复/刷新」撞上服务端 409 锁 */
 let rowBusy = false;
-function syncRowActionButtons() {
+function syncRowActionButtons(activeBtn = null) {
   const busy = state.validating || rowBusy;
-  document.querySelectorAll('.repair-btn').forEach((b) => { b.disabled = busy; if (!busy) b.textContent = '修复'; });
+  document.querySelectorAll('.repair-btn').forEach((b) => {
+    b.disabled = b === activeBtn && busy;
+    if (b !== activeBtn) b.textContent = '修复';
+  });
   document.querySelectorAll('.recheck-btn').forEach((b) => { b.disabled = busy; if (!busy) b.textContent = '刷新'; });
 }
 
@@ -456,27 +491,40 @@ async function recheckOne(id, btn) {
   }
 }
 
-/** 单条修复：重抓网页 → 产出保守/重抓两种候选 → 校验通过才写库；未通过时可在弹窗选候选微调 */
+/** 单条修复：重抓网页 → 产出保守/重抓候选与 diff → 用户确认后才写库；未通过时可载入编辑器微调 */
 let repairContext = null;
-function renderRepairCandidate(c, d) {
+let repairTimer = null;
+const REPAIR_PHASES = { start: '准备中', fetch: '重新抓取网页', candidates: '生成修复候选', validate: '校验候选规则', cancelling: '正在取消' };
+function renderRepairProgress(p) {
+  const sec = p.elapsed_ms ? (p.elapsed_ms / 1000).toFixed(1) + 's' : '0.0s';
+  return `<div class="callout"><span><strong>${esc(REPAIR_PHASES[p.phase] || p.phase || '处理中')}</strong>：${esc(p.detail || '请稍候…')}（已用时 ${sec}）</span></div>
+    <div class="progress-track"><div class="progress-fill" style="width:42%"></div></div>
+    <p class="hint" style="margin-top:10px">重新抓取页面并校验候选通常需要 10–30 秒；随时可点「取消修复」中断在途请求。</p>`;
+}
+function renderRepairCandidate(c) {
   const label = esc(c.label || c.key);
   const status = c.ok ? '<span class="tag ok">校验通过</span>' : '<span class="tag warn">未通过</span>';
-  const chosen = c.chosen ? ' <span class="tag info">已写库</span>' : '';
-  const fail = c.result && c.result.error_kind ? ' · 原因：' + esc((d.error_label || c.result.error_kind) + (c.failed_stages && c.failed_stages.length ? '（' + c.failed_stages.join('、') + '）' : '')) : '';
-  const fields = (c.replaced || []).map((x) => '<code>' + esc(x.field) + '</code>').join('、') || '无规则变更';
+  const fail = c.error_label ? ' · 原因：' + esc(c.error_label) : (c.result?.error_kind ? ' · 原因：' + esc(c.result.error_kind) : '');
+  const fields = (c.replaced || []).length
+    ? (c.replaced || []).map((x) => '<code>' + esc(x.field) + '</code>').join('、')
+    : '无规则变更';
+  const diffs = (c.replaced || []).length
+    ? '<div class="repair-diff">' + c.replaced.map((x) => `<div><strong>${esc(x.field)}</strong>（${esc(x.reason || '')}）<div class="ops-meta">旧：${esc(x.before || '（空）')}</div><div class="ops-meta">新：${esc(x.after || '（空）')}</div></div>`).join('') + '</div>'
+    : '';
+  const apply = c.ok ? `<button class="btn sm primary" data-repair-apply="${esc(c.key)}">确认写库</button>` : '';
   return `<div class="repair-cand">
-    <div class="repair-cand-head"><strong>${label}</strong>${status}${chosen}
-      <button class="link-btn" data-repair-key="${esc(c.key)}" style="margin-left:auto">载入到编辑器</button></div>
-    <div class="ops-meta" style="margin:6px 0 0">替换：${fields}${fail}</div>
+    <div class="repair-cand-head"><strong>${label}</strong>${status}
+      <span style="margin-left:auto;display:flex;gap:6px">${apply}<button class="link-btn" data-repair-key="${esc(c.key)}">载入到编辑器</button></span></div>
+    <div class="ops-meta" style="margin:6px 0 0">替换：${fields}${fail}</div>${diffs}
   </div>`;
 }
 function renderRepairBody(d) {
-  const ok = Boolean(d.ok && d.saved_to_library);
-  const parts = [`<div class="callout ${ok ? '' : 'warn'}"><span>${esc(d.message || '')}</span></div>`];
+  const parts = [`<div class="callout ${d.ok ? '' : 'warn'}"><span>${esc(d.message || '')}</span></div>`];
   parts.push(`<div class="ops-meta">站点可达：${d.site_reachable === false ? '否' : '是'}`
     + (d.template ? ' · 命中模板：' + esc(d.template) : '') + '</div>');
   if (Array.isArray(d.candidates) && d.candidates.length) {
-    parts.push('<div class="repair-cand-list">' + d.candidates.map((c) => renderRepairCandidate(c, d)).join('') + '</div>');
+    parts.push('<div class="repair-cand-list">' + d.candidates.map(renderRepairCandidate).join('') + '</div>');
+    parts.push('<p class="hint" style="margin:10px 0 0">默认只生成预览，不自动写库；确认 diff 后点「确认写库」，或载入编辑器手工微调。</p>');
   } else if (d.site_reachable === false) {
     parts.push('<p class="hint" style="margin:0">站点当前无法访问，无法自动修复；可稍后重试，或进入编辑器手工调整规则。</p>');
   }
@@ -485,29 +533,63 @@ function renderRepairBody(d) {
 async function repairOne(id, btn) {
   if (state.validating || rowBusy) return toast('已有校验或修复任务进行中，请等待完成', 'err');
   rowBusy = true;
-  syncRowActionButtons();
+  syncRowActionButtons(btn);
   btn.textContent = '修复中…';
+  $('repair-body').innerHTML = renderRepairProgress({ phase: 'start', detail: '准备修复…', elapsed_ms: 0 });
+  $('repair-cancel').textContent = '取消修复';
+  $('repair-modal').classList.add('open');
+  const started = Date.now();
+  repairTimer = setInterval(async () => {
+    try {
+      const st = await api('/api/library/repair/status');
+      if (st.progress?.running) $('repair-body').innerHTML = renderRepairProgress({ ...st.progress, elapsed_ms: Date.now() - started });
+    } catch (_) {}
+  }, 500);
   try {
-    const d = await api('/api/library/repair', { id });
-    await refreshLib();
+    // apply:false → 先预览候选与 diff，用户确认后才写库
+    const d = await api('/api/library/repair', { id, apply: false });
+    if (d.reason === 'NO_CHANGE') {
+      actions.closeModals();
+      return toast('站点可达且原规则已可用，无需写库（成功时间未变动）', 'ok');
+    }
     if (d.ok && d.saved_to_library) {
-      const strategy = d.chosen_strategy === 'conservative' ? '保守修复' : '重抓替换';
-      return toast('✓ 已重抓网页并修复 #' + id + '（' + strategy + '），校验通过已写库', 'ok');
+      await refreshLib();
+      actions.closeModals();
+      return toast('✓ 已修复 #' + id + ' 并写库', 'ok');
     }
     repairContext = { id, candidates: Object.fromEntries((d.candidates || []).map((c) => [c.key, c.candidate])) };
     $('repair-body').innerHTML = renderRepairBody(d);
-    $('repair-modal').classList.add('open');
   } catch (e) {
     const busy = /进行中|BUSY|409/.test(e.message || '');
+    actions.closeModals();
     toast(busy ? '已有校验/修复任务进行中，请等当前任务完成后再点修复' : '修复失败：' + e.message, 'err');
   } finally {
+    clearInterval(repairTimer); repairTimer = null;
     rowBusy = false;
+    $('repair-cancel').textContent = '关闭';
     syncRowActionButtons();
   }
 }
 $('repair-close').addEventListener('click', () => actions.closeModals());
-$('repair-cancel').addEventListener('click', () => actions.closeModals());
-$('repair-body').addEventListener('click', (e) => {
+$('repair-cancel').addEventListener('click', async () => {
+  if (repairTimer) {
+    try { await api('/api/library/repair/stop', {}); toast('已请求取消修复', 'ok'); } catch (_) {}
+    return;
+  }
+  actions.closeModals();
+});
+$('repair-body').addEventListener('click', async (e) => {
+  const applyBtn = e.target.closest('[data-repair-apply]');
+  if (applyBtn && repairContext) {
+    applyBtn.disabled = true;
+    try {
+      const r = await api('/api/library/repair/apply', { id: repairContext.id });
+      await refreshLib();
+      actions.closeModals();
+      toast('✓ 已确认写库 #' + repairContext.id + '（' + (r.strategy === 'conservative' ? '保守修复' : '重抓替换') + '）', 'ok');
+    } catch (err) { toast('写库失败：' + err.message, 'err'); applyBtn.disabled = false; }
+    return;
+  }
   const btn = e.target.closest('[data-repair-key]');
   if (!btn || !repairContext) return;
   const candidate = repairContext.candidates[btn.dataset.repairKey];

@@ -106,6 +106,17 @@ export const FORM_SCHEMA = [
   ]}
 ];
 
+/** 仅保存到书源 JSON、不参与本地 Node 校验引擎求值的字段（客户端/KUreader 扩展或纯元数据）。 */
+export const NON_VALIDATED_FIELDS = new Set([
+  'header', 'loginUrl', 'loginUi', 'loginCheckJs', 'loginJs', 'concurrentRate',
+  'coverDecodeJs', 'variableComment', 'exploreScreen', 'homepageModules',
+  'enabledCookieJar', 'enabledSearch', 'enabledReview', 'eventListener', 'customButton',
+  'customOrder', 'lastUpdateTime', 'respondTime', 'bookUrlPattern',
+  'ruleContent.sourceRegex', 'ruleContent.webJs', 'ruleContent.callBackJs',
+  'ruleContent.themeAware', 'ruleContent.imageStyle', 'ruleContent.imageDecode',
+  'ruleReview.content',
+]);
+
 export const EXAMPLE_SOURCE = {
   bookSourceName: '', bookSourceUrl: '', bookSourceType: 0, weight: 0,
   enabled: true, enabledExplore: false, enabledCookieJar: true, eventListener: false, customButton: false,

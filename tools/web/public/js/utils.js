@@ -26,7 +26,8 @@ export const COLS = [
 export const WIDTH_KEY = 'ku-sources.lib.colWidths.v4';
 export const FILTERS = [
   { key: 'all', label: '全部' },
-  { key: 'success', label: '已成功' },
+  { key: 'success', label: '已成功（含受保护基线）' },
+  { key: 'diagnostic', label: '成功基线但复测未通过' },
   { key: 'fail', label: '未成功（含未校验）' },
   { key: 'null', label: '未校验成功（成功时间为空）' },
   { key: 'due3', label: '3 天前未成功' },

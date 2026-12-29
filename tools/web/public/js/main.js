@@ -18,10 +18,29 @@ export function closeModals() {
 }
 actions.closeModals = closeModals;
 
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { actions.closePopover(); closeModals(); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { actions.closePopover(); closeModals(); closeSidebar(); } });
+
+function closeSidebar() {
+  document.querySelector('.sidebar')?.classList.remove('open');
+  $('sidebar-mask')?.classList.remove('open');
+}
+$('menu-toggle')?.addEventListener('click', () => {
+  const sidebar = document.querySelector('.sidebar');
+  const open = sidebar.classList.toggle('open');
+  $('sidebar-mask')?.classList.toggle('open', open);
+});
+$('sidebar-mask')?.addEventListener('click', closeSidebar);
+document.querySelectorAll('.sidebar .nav-item, .sidebar .side-filter').forEach((b) => b.addEventListener('click', closeSidebar));
+actions.closeSidebar = closeSidebar;
 
 actions.renderFormFields();
 actions.initOps?.();
 actions.refreshLib().catch((e) => toast('加载源库失败：' + e.message, 'err'));
 const initialView = location.hash.replace('#', '');
 if (VIEW_TITLES[initialView]) actions.showView(initialView);
+const syncViewFromHash = () => {
+  const v = location.hash.replace('#', '');
+  if (VIEW_TITLES[v]) actions.showView(v, { updateHash: false });
+};
+window.addEventListener('hashchange', syncViewFromHash);
+window.addEventListener('popstate', syncViewFromHash);

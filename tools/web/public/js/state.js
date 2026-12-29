@@ -11,6 +11,8 @@ export const state = {
   stats: { total: 0, successful: 0, due_not_successful_within_days: 0, days: 3, last_checked_at: null },
   groupStats: { groups: [], auto_tags: [], ungrouped: 0 },
   days: 3,
+  page: 1,
+  pageSize: 100,
   sortMode: 'manual',
   filters: { status: 'all', group: 'all', type: 'all', auto: 'all', search: '' },
   popoverCol: null,

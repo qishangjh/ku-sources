@@ -1,5 +1,8 @@
 :root {
   --bg: #f4f5f7;
+  --card: #ffffff;
+  --border: #e5e7eb;
+  --secondary: #f1f3f6;
   --surface: #ffffff;
   --surface-2: #f8f9fb;
   --surface-3: #f1f3f6;
@@ -218,6 +221,8 @@ input.group-input:focus { border-color: var(--primary); background: #fff; box-sh
 .repair-cand-head { display: flex; align-items: center; gap: 7px; font-size: 12.5px; flex-wrap: wrap; }
 .repair-cand-head strong { font-weight: 650; }
 .repair-cand code { font-family: var(--mono); font-size: 11px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.repair-diff { margin-top: 8px; display: grid; gap: 6px; font-size: 11.5px; border-top: 1px dashed var(--line); padding-top: 8px; }
+.repair-diff .ops-meta { font-family: var(--mono); font-size: 10.5px; margin: 2px 0 0; word-break: break-all; }
 .seg { display: inline-flex; padding: 3px; background: var(--surface-3); border-radius: var(--r); gap: 2px; }
 .seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; font-size: 12px; color: var(--muted); }
 .seg button.active { background: #fff; color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm); }
@@ -268,6 +273,7 @@ input.group-input:focus { border-color: var(--primary); background: #fff; box-sh
 .form-section-body { padding: 13px 14px; border-top: 1px solid var(--line); }
 .req { color: var(--danger); font-weight: 700; }
 .adv { font-size: 10px; color: var(--primary); background: var(--primary-soft); border-radius: 4px; padding: 0 5px; font-weight: 500; }
+.adv.save-only { color: var(--warn); background: var(--warn-bg); }
 .field-key { font-family: var(--mono); font-size: 10px; color: var(--faint); font-weight: 400; margin-left: 4px; }
 .switch-row { display: flex; align-items: center; gap: 8px; height: 32px; font-size: 12px; color: var(--ink-2); }
 .switch-row label { margin: 0; font-weight: 600; }
@@ -296,6 +302,12 @@ table.lib tbody tr[data-id] { cursor: pointer; }
 .toast.ok { background: #065f46; }
 .toast.err { background: #991b1b; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+/* 顶栏移动端菜单按钮默认隐藏 */
+.menu-toggle { display: none; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r); width: 32px; height: 32px; align-items: center; justify-content: center; flex: none; }
+.sidebar-mask { display: none; }
+.success-time.warn { color: var(--warn); font-weight: 600; }
+.pager { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+
 @media (max-width: 1100px) {
   .sidebar { width: 62px; flex-basis: 62px; }
   .brand { justify-content: center; padding: 0; }
@@ -304,6 +316,12 @@ table.lib tbody tr[data-id] { cursor: pointer; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .wizard-grid { grid-template-columns: 1fr; }
   .matrix { grid-template-columns: repeat(2, 1fr); }
+  .topbar { padding: 0 14px; gap: 10px; }
+  .crumb { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .crumb strong { overflow: hidden; text-overflow: ellipsis; }
+  .last-sync { display: none; }
+  .global-search input { width: 140px; min-width: 0; }
+  .tool-row { align-items: flex-start; }
 }
 
 /* ===== 重设计：侧栏分组树 / 顶栏搜索 / 分组管理 / 顺序管理 ===== */
@@ -386,10 +404,74 @@ table.lib tbody tr.drag-over td { border-top: 2px solid var(--primary); }
 .ops-item-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .ops-meta { color: var(--muted); font-size: 11px; margin-bottom: 10px; line-height: 1.6; }
 .ops-badge { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; background: var(--secondary); }
-@media (max-width: 1100px) {
+@media (max-width: 1100px) and (min-width: 721px) {
   .ops-grid { grid-template-columns: 1fr; }
-  .global-search input { width: 140px; }
   .side-filter .sf-name, .side-filter .sf-count, .side-title, .side-mini-btn { display: none; }
   .side-filter { justify-content: center; padding: 6px 0; }
   .group-manager { grid-template-columns: 1fr; }
+}
+
+/* ===== 窄屏重排（≤720px）：侧栏抽屉化、顶栏单行、表格卡片化 ===== */
+@media (max-width: 720px) {
+  .app { display: block; height: auto; min-height: 100vh; overflow: visible; }
+  .sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: 248px; flex: none; z-index: 82; transform: translateX(-100%); transition: transform .2s ease; box-shadow: var(--shadow-lg); }
+  .sidebar.open { transform: translateX(0); }
+  .sidebar .brand-name, .sidebar .brand-sub, .sidebar .nav-group-title, .sidebar .nav-item span:not(.nav-num), .sidebar .nav-badge, .sidebar .status-card,
+  .sidebar .side-filter .sf-name, .sidebar .side-filter .sf-count, .sidebar .side-mini-btn { display: initial; }
+  .sidebar .brand { justify-content: flex-start; padding: 0 16px; }
+  .sidebar .nav-item { justify-content: flex-start; padding: 8px 10px; }
+  .sidebar .side-filter { justify-content: flex-start; padding: 6px 10px 6px 12px; }
+  .sidebar .nav-group-title { display: flex; }
+  .sidebar .status-card { display: block; }
+  .sidebar-mask { display: block; position: fixed; inset: 0; background: rgba(17,24,39,.36); z-index: 81; opacity: 0; pointer-events: none; transition: opacity .18s; }
+  .sidebar-mask.open { opacity: 1; pointer-events: auto; }
+  .menu-toggle { display: inline-flex; }
+  .main { width: 100%; min-width: 0; }
+  .topbar { height: auto; min-height: 52px; flex: none; padding: 8px 10px; gap: 8px; flex-wrap: nowrap; }
+  .crumb { flex: 0 1 auto; min-width: 0; font-size: 11.5px; }
+  .crumb span:first-child, .crumb span:nth-child(2) { display: none; }
+  .crumb strong { font-size: 13.5px; }
+  .topbar-right { flex: 1 1 auto; min-width: 0; }
+  .global-search { width: 100%; min-width: 0; }
+  .global-search input { width: 100%; min-width: 0; }
+  .last-sync { display: none; }
+  .privacy-bar { padding: 6px 10px; font-size: 11px; line-height: 1.45; }
+  .content { padding: 12px 10px 28px; overflow: visible; }
+  .page-head { margin-bottom: 12px; gap: 10px; }
+  .page-title { font-size: 17px; }
+  .page-actions { width: 100%; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .stat { padding: 10px 11px; }
+  .stat-val { font-size: 20px; }
+  .stat-foot { font-size: 10px; line-height: 1.4; }
+  .toolbar { padding: 10px; }
+  .tool-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .tool-group { width: 100%; gap: 6px; }
+  .tool-group .btn { flex: 1 1 auto; }
+  .toolbar .hint { flex: 1 1 auto; }
+  .table-scroll { overflow: visible; max-height: none; min-height: 0; }
+  /* 表格转卡片：每行一张书源卡片，消除 1106px 宽表在 390px 下的不可用横向挤压 */
+  table.lib { width: 100% !important; min-width: 0; table-layout: auto; }
+  table.lib thead { display: none; }
+  table.lib tbody, table.lib tr, table.lib td { display: block; width: 100% !important; }
+  table.lib tbody tr { border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; background: var(--surface); box-shadow: var(--shadow-sm); }
+  table.lib tbody td { height: auto; min-height: 28px; padding: 4px 2px; border: 0; overflow: visible; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  table.lib tbody td::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 11px; font-weight: 600; }
+  table.lib tbody td[data-label=""]::before { content: none; }
+  table.lib tbody td[data-label=""] { justify-content: flex-start; }
+  table.lib tbody td .url-main, table.lib tbody td .url-sub { max-width: 62vw; }
+  table.lib tbody td .cell-ellipsis { max-width: 60vw; }
+  input.group-input { width: 62vw; margin-left: 0; }
+  .table-head, .table-foot { padding: 9px 10px; }
+  .stepper { gap: 0; }
+  .step-line { width: 14px; margin: 0 4px; }
+  .step-node { font-size: 11px; gap: 4px; }
+  .form-grid { grid-template-columns: 1fr; }
+  .matrix { grid-template-columns: 1fr; }
+  .kv { grid-template-columns: 1fr; }
+  .drawer { width: 100vw; }
+  .modal { width: calc(100vw - 20px); max-height: 88vh; overflow: auto; }
+  .ops-grid, .group-manager { grid-template-columns: 1fr; }
+  .toasts { right: 10px; left: 10px; bottom: 10px; align-items: stretch; }
+  .toast { max-width: 100%; }
 }
