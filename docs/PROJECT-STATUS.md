@@ -149,3 +149,11 @@
 - 修复内容：`ruleSearch.bookList` 改为 `class.comic_cover@tag.ul`，补 `checkKeyWord: 我的`，启用 `enabledCookieJar`，清空过期 `loginUrl`，更新 `bookSourceComment`；`group_name` 清除过期失败标签。
 - 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/sfacg/`（搜索/详情/目录/正文），Node `checkSource` 与 Python 权威引擎在离线四链均为 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/sfacgRepair.test.js` 回归锚点。
 - 在线结论：权威引擎搜索/详情/目录均通过；正文需站点阅读 Cookie（`sf_reading_book`），权威引擎按合规边界不注入 Cookie，故如实写入 `needs_client_test / REVIEW`（`COOKIE_REQUIRED_CLIENT_TEST`），不冒充成功基线。种子库总数 681、成功 421 不变，仅 #99 的 `source_json` 有变更；备份见 `/workspace/.backup-20261229T073818Z/library.sqlite`。
+
+## 2026-12-29 · 失效源修复示范②：#382 星星小说2（`m.xiifan.com`）
+
+- 原状态：`unknown / REVIEW`（`CONTENT_EMPTY` + 目录 `<js>` 不可静态判定），`ruleToc.chapterList` 为 `<js>` 正则脚本 + `$.[*]`，权威引擎无法静态求值；在线链路回退到详情页后正文 `id.chapterContent` 未命中。
+- 修复内容：目录改为声明式 `class.bookshelf-list@tag.li@tag.a`（`chapterName: text`、`chapterUrl: href`），补 `ruleSearch.checkKeyWord: 我的`，更新 `bookSourceComment`，清除过期失败分组标签。
+- 引擎语义修正：`scripts/validation/kuyue.py` 的 `_extract_first_href` 跳过 `javascript:` 等伪链接；`ruleBookInfo.tocUrl` 为空时按 Legado 语义回退到详情页 `bookUrl`，不再误取页面首个 `<a>`。新增 `scripts/test_kuyue_href.py` 回归锚点。
+- 双引擎验证：固化离线 fixture `tools/mvp/test/fixtures/xiifan/`（搜索/详情/目录/正文），Node `checkSource` 与 Python 权威引擎离线五列均为 `valid / ENABLE / all_four_pass=true`；新增 `tools/mvp/test/xiifanRepair.test.js`。
+- 在线结论：站点 POST 搜索端点间歇 502 / `READ_TIMEOUT`，按软失败纪律如实写入 `unknown / REVIEW`，不冒充成功基线。种子库总数 681、成功 421 不变，仅 #382 的 `source_json` 有变更；备份见 `/workspace/.backup-20261229T082003Z/library.sqlite`。
