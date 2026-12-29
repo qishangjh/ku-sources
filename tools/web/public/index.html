@@ -331,6 +331,7 @@
           <div><h1 class="page-title">分阶段调试台</h1><p class="page-desc">搜索 → 发现 → 详情 → 目录 → 正文逐级实测；只读调试，不写库、不改成功时间。</p></div>
           <div class="page-actions">
             <button class="btn" id="dbg-from-editor">载入当前编辑书源</button>
+            <button class="btn" id="dbg-compare">对照第二引擎</button>
             <button class="btn primary" id="dbg-run">开始调试</button>
           </div>
         </div>
@@ -341,6 +342,13 @@
             <div style="width:110px"><label class="field-label" for="dbg-timeout">超时(ms)</label><input id="dbg-timeout" type="number" value="8000" min="1000" max="30000" step="1000" aria-label="单阶段超时毫秒"></div>
           </div>
           <div id="dbg-status" class="hint" style="margin-top:10px">选择源库中的书源，或点「载入当前编辑书源」，再点开始调试。</div>
+        </div>
+        <div class="card card-pad hidden" id="dbg-compare-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+            <strong style="font-size:13px">第二引擎对照诊断（只读 · 不接管 ENABLE）</strong>
+            <span class="hint" id="dbg-compare-summary"></span>
+          </div>
+          <div id="dbg-compare-body"></div>
         </div>
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:0 16px;flex-wrap:wrap;gap:8px">
