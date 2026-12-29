@@ -124,7 +124,7 @@
   - `INTERNAL_ERROR`：**146 → 0**；`unknown` 146 → 5；`valid` 154 → 223；`rule_mismatch` 77 → 142；`needs_client_test` 144 → 152；`timeout` 20 → 29；`unreachable` 59 → 44；`auth_required` 30 → 39；`invalid` 26 → 22。
   - 三态：ENABLE 154 → 223，REVIEW 399 → 269，QUARANTINE 103 → 164；判决/分类变化的 `identity_key` 共 **217** 条（主要 `unknown→valid` 55、`unknown→rule_mismatch` 52、`unknown→needs_client_test` 14）。
 - 派生：`python3 scripts/split_verified.py` 重建 `sources/verified.json` **223** / `sources/not-passed.json` **575**；`validate_json.py` 223/223 通过；`build_kuyue_sources.py` 仅 dry-run，候选 223/162/14；`sources/all.json|books.json|manga.json` 未改。
-- 备份：重跑前 `/workspace/backups/task-2026-12-28-02-20261228T092337Z/`；`split_verified.py` 自动备份 `reports/verified-split/backup-20261228T092743Z/`。
+- 备份：重跑前 `/workspace/backups/task-2026-12-28-02-20261228T092337Z/`；`split_verified.py` 自动备份 `reports/verified-split/backup-20261228T092743Z/`（两份内容 md5 完全相同的旧中间态快照 154/644 已于 2026-12-29 去重归档至 `/workspace/.backup-20261229T051405Z/reports/verified-split/backup-20261228T092743Z/`，可随时拷回；当前 `sources/verified.json` 223 / `not-passed.json` 575 未变）。
 
 ## 2026-12-28 · Node 规则引擎模板解析对齐（第二轮，TASK-2026-12-28-03）
 
