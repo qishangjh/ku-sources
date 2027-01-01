@@ -64,7 +64,7 @@
 
 离线回归：Python `unittest discover` **34/34**（该阶段快照；PR #8 新增凭据形态扫描器后现行为 **47/47**）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **187/187**（`tools/mvp` 122 + `tools/db` 32 + `tools/web` 33，含实测找茬报告 P0/P1 回归 6 项）；根 `npm test` 可一键离线复跑。
 
-> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 681 条 / 421 成功（2026-12-29 替换飞卢/番茄后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
+> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 681 条 / 424 成功（2027-01-01 修复起点中文后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
@@ -182,3 +182,10 @@
 - 组件对齐：Button（rounded-md / hover:primary 90% / destructive 实心 / focus-visible 3px ring）、Card、Badge（rounded-full）、Input、Tabs（line 底部 2px 指示条）、Table（muted/50 表头与行 hover）、Popover/Dialog/Sheet、Progress、Callout、Toast、Sidebar 均对齐上游；静态容器标注 `data-slot`，运行时由 `js/theme.js` 补齐组件级 `data-slot`（实测 138 处）。
 - 主题切换：新增 `tools/web/public/js/theme.js`（light / dark / system 三态循环、localStorage 持久化、跟随系统变化监听），`index.html` 顶栏加入切换按钮与首屏防闪烁内联脚本，`server.js` 白名单放行 `tokens.css` 与 `js/theme.js`。
 - 验证：新增 `tools/web/test/shadcn-theme.test.js` 4 项回归；无头 Chromium 截图复核浅色/深色两套主题无 JS 报错、无粉色漂移、深色复选框正常；全量门禁 Node 245/245、Python 53/53 通过；种子库 681 条与成功 423 不变。
+
+## 2027-01-01 · 修复主流平台源 #77 起点中文（`m.qidian.com`）
+
+- 原状态：#77 `unknown / REVIEW`（`PARTIAL_CHAIN`，发现 HTTP 403）；旧发现地址为 `/majax/rank/*` 需 `_csrfToken`（`cookie.getKey` 模板在双引擎无法取值）；搜索旧哈希类名（`_searchBookAuthor_otrkq_613` 等）已失效；`ruleBookInfo.tocUrl` 指向 `vipreader.qidian.com` ajax（现返回 202 WAF 挑战）；正文选择器 `class.read-content` 在移动端章节页不存在。
+- 修复内容：发现改为移动端 SSR 榜单页（月票/畅销/阅读/书友/更新/签约/新书/新人 8 榜，`div.y-list__item` 声明式，不再依赖 majax/csrfToken）；搜索改结构化选择器（`tag.h2@text`、`tag.p.0/1/2/4`、`tag.img@data-src`），`bookUrl` 由 `/chapter/{bid}/0/` 映射到 `/book/{bid}/`；详情取 `og:novel:*`、`class.detail__summary__content@text`、`#details-menu` 目录地址；目录改用 `/book/{bid}/catalog/` 页（`div.y-list__item@tag.a`，声明式全量章节）；正文用 `@js:` 从章节页 `<script id="vite-plugin-ssr_pageContext">` 的 `chapterInfo.content` 提取，并兼容 Legado `result` 与 Node 沙箱 `java.getString` 两种入参。
+- 双引擎验证：Node `checkSource(scriptProbe:true)` 在线 **valid / ENABLE / all_four_pass=true**（搜索 20 条、发现 20 本、详情、目录 391 章、正文 3702 字）；Python 权威引擎 `--mode kuyue` **valid / ENABLE**（search/discovery/info/toc passed，content `JS_RUNTIME_REQUIRED` 按脚本源如实标记）。新增离线 fixture `tools/mvp/test/fixtures/qidian/`（搜索项/榜单项/详情/目录/章节）与 `tools/mvp/test/qidianRepair.test.js`（6 项）。
+- 入库：种子库 #77 原地更新（`起点中文`，正版书城，清理失败标签），写入 Node 实测日志；总数 **681 不变**，成功 **423 → 424**（本地实测 62 → 63），审核标记 153 不变；同步更新 Web 真实库基线测试与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-qidian-20270101T152006Z/`。
