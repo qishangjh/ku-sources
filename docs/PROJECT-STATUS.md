@@ -209,3 +209,9 @@
 - 去重与过滤口径：① 丢弃 1 条结构不合法；② 按 `identity_key`（bookSourceUrl|type）对种子库与导入集去重（1129 条）；③ 按归一化根 URL（去 `#` 后缀与尾斜杠）+ type 对种子库与导入集去重（1075 条）；④ 同 host + 同名去重（17 条）；⑤ 命中明文凭据脱敏断言 27 条跳过（不入库、不落明文）。最终新增 **1658 条**（type 0: 1566 / 1: 24 / 2: 54 / 3: 14）。
 - 入库：`origin=import:aoaostar-legado`，`notes=导入自 aoaostar/legado 全量书源 b778fe6b.json（2027-01-01，已去重）`，保留原 `bookSourceGroup`；未做在线校验，`verdict/disposition` 为空（未校验），不冒充成功基线。
 - 结果：种子库 **680 → 2338 条**，成功 **424 不变**，未通过 **256 → 1914**；同步更新 Web 真实库基线断言与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-aoaostar-20270101T153523Z/`。
+
+## 2027-01-01 · README 全量同步至最新主线
+
+- README 同步至 `main@a0546de` 口径：移除已退出的站点模板流程，补齐 PR #29 的 A/B/C 候选池与纵向对比编辑（含 E1–E5、新接口与 CLI `--strategy`）；更新源库统计、审核标记、近期主流平台源修复与 `aoaostar/legado` 批量导入记录。
+- 统计口径统一：种子库 **2338 = 424 校验成功 + 256 历史未通过 + 1658 新导入未在线校验**（此前「未通过 1914」为含未校验源的统称，非全部已判定失败）；审核标记 **151** 条；门禁基线 **Node 255/255**（MVP 166 + DB 35 + Web 54）、**Python 53/53**、契约校验 **223/223**。
+- 本机运行库 `.runtime/library.sqlite` 由旧版 682 / 422 刷新为最新种子库 2338 / 424（schema_version 3），旧库已备份至 `/workspace/backups/runtime-db-20270101T154757Z/`。
