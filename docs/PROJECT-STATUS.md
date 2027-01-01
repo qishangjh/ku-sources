@@ -183,6 +183,14 @@
 - 主题切换：新增 `tools/web/public/js/theme.js`（light / dark / system 三态循环、localStorage 持久化、跟随系统变化监听），`index.html` 顶栏加入切换按钮与首屏防闪烁内联脚本，`server.js` 白名单放行 `tokens.css` 与 `js/theme.js`。
 - 验证：新增 `tools/web/test/shadcn-theme.test.js` 4 项回归；无头 Chromium 截图复核浅色/深色两套主题无 JS 报错、无粉色漂移、深色复选框正常；全量门禁 Node 245/245、Python 53/53 通过；种子库 681 条与成功 423 不变。
 
+## 2027-01-01 · 修复漫画源 #673 🍅番茄漫画(APP) 正文出图
+
+- 原状态：种子库 #673 为手机客户端校验通过（`valid / ENABLE`），但正文实际不可用——`ruleContent` 走 `FQ_mgHtmlQuiet → FQ_mgText`，两条路径都依赖 CM 通道（`novelfm-hl.snssdk.com/novelfm/playerapi/full/mget/v1`）；实测该接口现返回 **HTTP 200 空 body**（`content-length: 0`），`JSON.parse('')` 抛错，最终抛「该章节暂无图片」。
+- 修复内容：`jsLib` 补入番茄阅读 DH 通道（`FQ_DHP` / `FQ_DHU` / `FQ_hget` / `FQ_dhGet`，与番茄小说源同源）及 `FQ_mgDhPics`（解析 `picInfos[].picUrl` 去重）/ `FQ_mgImgs`（生成 `<img>` 标签）；`FQ_mgHtmlQuiet` 与 `FQ_mgHtml` 改为 **DH 优先、CM 回退**；更新 `bookSourceComment`。
+- 实测（Rhino 1.9.3 + 真实网络）：搜索「非人哉」10 条、漫画频道发现 20 本、详情《我在精神病院学斩神》、目录 322 话、正文「预告」73 图 / 第 1 话 48 图 / 第 2 话 27 图；签名图片 URL 实测 `HTTP 200`、532,762 字节可下载。
+- 入库：`tools/db/data/library.sqlite` #673 原地更新 `source_json` / `source_hash` / `notes`，保留原客户端校验结论；种子库 **681 条 / 成功 423 不变**。备份原种子库至 `/workspace/backups/seed-db-20270101-20270101T150829Z/`。
+- 回归：新增 `tools/mvp/test/fanqieMangaRepair.test.js`（3 项：身份与 jsLib 完整性、DH 优先/CM 回退/双失败空串、picInfos 解析与 img 生成）；顺带修复 `tools/db/test/import-existing.test.js` 固定日期导致的时间敏感失败（改用当前时间戳）。`npm test` **249/249 通过**（MVP 160 + DB 35 + Web 54）。
+
 ## 2027-01-01 · 修复主流平台源 #77 起点中文（`m.qidian.com`）
 
 - 原状态：#77 `unknown / REVIEW`（`PARTIAL_CHAIN`，发现 HTTP 403）；旧发现地址为 `/majax/rank/*` 需 `_csrfToken`（`cookie.getKey` 模板在双引擎无法取值）；搜索旧哈希类名（`_searchBookAuthor_otrkq_613` 等）已失效；`ruleBookInfo.tocUrl` 指向 `vipreader.qidian.com` ajax（现返回 202 WAF 挑战）；正文选择器 `class.read-content` 在移动端章节页不存在。
