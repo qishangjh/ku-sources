@@ -64,7 +64,7 @@
 
 离线回归：Python `unittest discover` **34/34**（该阶段快照；PR #8 新增凭据形态扫描器后现行为 **47/47**）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **187/187**（`tools/mvp` 122 + `tools/db` 32 + `tools/web` 33，含实测找茬报告 P0/P1 回归 6 项）；根 `npm test` 可一键离线复跑。
 
-> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 680 条 / 424 成功（2027-01-01 删除重复起点源 #794 后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
+> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 2338 条 / 424 成功（2027-01-01 导入 aoaostar/legado 去重后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
@@ -202,3 +202,10 @@
 
 - 原因：与 #77 起点中文同规则同站点，仅以 `#正版发现` 后缀区分身份；#77 修复后 #794 仍为 `unknown / REVIEW`（未通过:反爬拦截），属历史重复项。
 - 处理：从种子库删除 #794；种子库总数 **681 → 680**，成功 **424 不变**，未通过 **257 → 256**；同步更新 Web 真实库基线断言与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-rm794-20270101T152723Z/`。
+
+## 2027-01-01 · 导入 aoaostar/legado 书源（去重后 1658 条）
+
+- 来源：`https://github.com/aoaostar/legado` 的 `sources/b778fe6b.json`（全量书源 3907 条，2027-01-01 同步）。
+- 去重与过滤口径：① 丢弃 1 条结构不合法；② 按 `identity_key`（bookSourceUrl|type）对种子库与导入集去重（1129 条）；③ 按归一化根 URL（去 `#` 后缀与尾斜杠）+ type 对种子库与导入集去重（1075 条）；④ 同 host + 同名去重（17 条）；⑤ 命中明文凭据脱敏断言 27 条跳过（不入库、不落明文）。最终新增 **1658 条**（type 0: 1566 / 1: 24 / 2: 54 / 3: 14）。
+- 入库：`origin=import:aoaostar-legado`，`notes=导入自 aoaostar/legado 全量书源 b778fe6b.json（2027-01-01，已去重）`，保留原 `bookSourceGroup`；未做在线校验，`verdict/disposition` 为空（未校验），不冒充成功基线。
+- 结果：种子库 **680 → 2338 条**，成功 **424 不变**，未通过 **256 → 1914**；同步更新 Web 真实库基线断言与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-aoaostar-20270101T153523Z/`。
