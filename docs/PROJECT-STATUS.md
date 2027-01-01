@@ -215,3 +215,12 @@
 - README 同步至 `main@a0546de` 口径：移除已退出的站点模板流程，补齐 PR #29 的 A/B/C 候选池与纵向对比编辑（含 E1–E5、新接口与 CLI `--strategy`）；更新源库统计、审核标记、近期主流平台源修复与 `aoaostar/legado` 批量导入记录。
 - 统计口径统一：种子库 **2338 = 424 校验成功 + 256 历史未通过 + 1658 新导入未在线校验**（此前「未通过 1914」为含未校验源的统称，非全部已判定失败）；审核标记 **151** 条；门禁基线 **Node 255/255**（MVP 166 + DB 35 + Web 54）、**Python 53/53**、契约校验 **223/223**。
 - 本机运行库 `.runtime/library.sqlite` 由旧版 682 / 422 刷新为最新种子库 2338 / 424（schema_version 3），旧库已备份至 `/workspace/backups/runtime-db-20270101T154757Z/`。
+
+## 2027-01-02 · 修复番茄小说 #4 发现规则（及 #673 番茄漫画失效发现入口）
+
+- 问题：`#4` 的发现榜单/频道入口经 `FQ_pickBooks` / `FQ_tabBooks` 调用的 `bookmall/cell/change/v1` 与 `bookmall/tab/v` 接口参数已失效——`cat/algo/tab_type/offset` 均被忽略，20 个榜单分类入口与 4 个频道入口全部返回同一批 16 本书且翻页为空；`#673` 的 `t=manga&tt=9` 同样返回小说而非漫画。
+- 修复（#4）：`exploreUrl` 改为 5 个 fanqiesdk 榜单（`rank_list/v2`，`side_type=10/11/12/13/15`）+ 15 个 fanqiesdk 分类（`new_category/book_list/v1`，按分类分别取 `gender=0/1`），URL 使用 `{{(page-1)*N}}` 翻页；`ruleExplore` 改为声明式 JSONPath：`bookList=$.data.result||$.data.data`、`name=$.book_name`、`author=$.author`、`intro=$.abstract`、`coverUrl=$.thumb_url`、`kind=$.category`、`bookUrl=https://fanqienovel.com/page/{{$.book_id}}#{{$.book_id}}`。
+- 修复（#673）：未找到可用的番茄漫画发现接口，关闭发现入口（`enabledExplore=false`、清空 `exploreUrl`/`ruleExplore.bookList`），保留搜索/详情/目录/正文（客户端成功基线保留）。
+- 引擎增强：Node `jsonPath.js` 与 Python `validation/probe.py` 的 JSONPath 解析支持 Legado 语义的 `||` 备选路径（空结果继续尝试下一候选）；新增两端单测。
+- 验证：Node 引擎 20/20 发现入口解析通过、翻页前后首本不同；Python `--mode kuyue` 校验 #4 为 `valid / ENABLE`（discovery passed）；`npm test` **256/256**（MVP 167 + DB 35 + Web 54）、Python `unittest discover` **54/54**。
+- 入库：运行库 `.runtime/library.sqlite` #4 与 #673 已更新（保持 `valid / ENABLE`），备份于 `/workspace/backups/runtime-db-20270101T165901Z/`；种子库待确认后写回。

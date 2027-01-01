@@ -9,7 +9,7 @@
 | **网页抓取生成草稿** | 静态 HTML 提取：GET/POST 与 `onclick`/脚本跳转搜索（E1）、隐藏字段、分页 `{{page}}` 与 Legado `<a,b,c>` 括号分页、相对地址、gb18030/GBK 全路径 `charset`（E2）；**结构化 HTML 书单优先**于内嵌 JSON 猜测，`.book-li` / `.tt` / `.tjimg` / `.piclist-img` / `div.item` 等列表候选打分；免费/VIP 多容器目录合并（E3）、`og:novel:*` 详情回退（E4）；自动识别分类/榜单入口生成 `exploreUrl` + `ruleExplore`；JS 动态渲染页面给**可编辑草稿 + 中文原因**，不空白、不堆栈 |
 | **A/B/C 候选池与整条择优** | 以随仓库提供的**书源库本身作为权威模板库**（站点模板入口已退出制作流程，E5）：A 同 `host` 精确复用、B 相似框架参考（阈值 0.7 + 同根域仅作候选展示）、C 现场全链路提取（始终执行）；三条候选各自完整走 `checkSource` 后按门禁与通过环节择优，**不自动逐字段拼接**；同分库内复用优先，仍同分并列展示 |
 | **3 步傻瓜向导 + 多候选对比编辑（Web）** | ① 输入网页 URL / HTML / 单条书源 JSON → ② 纵向候选卡片（推荐标记、字段差异高亮、拖拽排序、单条重提、字段级复制自动复验、从列表删除/从库删除、多候选草稿）与表单/JSON 编辑、实时 S0 提示、粘贴 AI 返回 JSON → ③ 三态结论 + 五列矩阵 + 逐环节日志 + AI 求助 prompt |
-| **真实规则校验** | Node MVP 对齐酷阅 `BookSourceCheckRepository` 搜索/发现双分支 × 详情/目录/正文；首选探测词「我的」+ 5 词换词复核；支持 POST 选项、相对 URL、内联 `@js:` 初始化、JSONPath（`$.[*]` / `$..key` / `[0,1]` / `{{$.field}}`）、`<,A>` 分页；输出 `failed_stages` 精确指向卡住的链路 |
+| **真实规则校验** | Node MVP 对齐酷阅 `BookSourceCheckRepository` 搜索/发现双分支 × 详情/目录/正文；首选探测词「我的」+ 5 词换词复核；支持 POST 选项、相对 URL、内联 `@js:` 初始化、JSONPath（`$.[*]` / `$..key` / `[0,1]` / `||` 备选路径 / `{{$.field}}`）、`<,A>` 分页；输出 `failed_stages` 精确指向卡住的链路 |
 | **只读沙箱 + 脚本实测** | 默认只读 `node:vm` 沙箱求值 `@js:`/`<js>` 的 DOM 绑定（`java.getElement`、`Jsoup.parse` 等），联网脚本记 `needs_client_test` 不误判失效；勾选「脚本实测」或 `--script-probe` 后启用受控 Legado 运行时，通过同步 HTTP worker 真实执行 `java.ajax/get/post` 等联网脚本 |
 | **站点存活判定** | `siteAlive.js` 基于多轮探测输出 `PROTECTED_SUCCESS / ALIVE / ALIVE_BLOCKED / REDIRECT / UNKNOWN / DEAD` 六类；仅停服公告、默认页、域名停放、持续 DNS/连接失败、持续 404/502/503/504 等证据确凿才判 `DEAD`，避免误删 |
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
@@ -117,7 +117,7 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 166 + DB 35 + Web 54 = 255）
+npm test          # 全部离线回归（MVP 167 + DB 35 + Web 54 = 256）
 ```
 
 种子库 `tools/db/data/library.sqlite` 已随仓库提交（2338 条：校验成功 424、历史未通过 256、新导入未在线校验 1658，含审核标记 151 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
@@ -223,7 +223,7 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试（须在 world-traversable 路径运行，见下方环境说明）
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（255 项）
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（256 项）
 python3 scripts/scan_credentials.py --json                                            # 统一凭据形态门禁，命中退出码 1
 ```
 
@@ -231,7 +231,7 @@ python3 scripts/scan_credentials.py --json                                      
 
 - **依赖**：Node.js ≥22（内置 `node:test`），`npm run setup` 安装唯一第三方依赖 `cheerio`；Python 3.11（仅标准库 `unittest`）；JDK 17+ / Maven 3.8+ 仅在需要运行 `poc/rules-engine/build-jvm.sh` 双引擎对照时安装。
 - **路径可遍历要求**：独立低权限 JS 沙箱以 `nobody` 降权运行，要求源码所在路径对低权限用户可遍历。请在 `/workspace` 等 world-traversable 路径克隆与测试；若置于 `/root` 为 `drwx------` 的私有深层目录，会出现约 36 项 `JS_SANDBOX_ISOLATION_ERROR` **环境误报**（非代码回归）。
-- **现行门禁基线**：`npm test` **255/255**（MVP 166 + DB 35 + Web 54）、Python `unittest discover` **53/53**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
+- **现行门禁基线**：`npm test` **256/256**（MVP 167 + DB 35 + Web 54）、Python `unittest discover` **54/54**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
 
 ## 目录结构（工具主线）
 

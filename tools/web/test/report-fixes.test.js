@@ -184,6 +184,6 @@ test('P1/P2：窄屏断点、可访问性、favicon、分页与版本文案', ()
   assert.match(editorJs, /history\.pushState/);
   assert.match(editorJs, /NON_VALIDATED_FIELDS/);
   const readme = fs.readFileSync(path.join(__dirname, '..', '..', '..', 'README.md'), 'utf8');
-  assert.doesNotMatch(readme, /149\/149/);
-  assert.match(readme, /187\/187/);
+  assert.doesNotMatch(readme, /187\/187/);
+  assert.match(readme, /256\/256/);
 });
