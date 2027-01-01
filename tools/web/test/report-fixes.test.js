@@ -42,7 +42,7 @@ test('P0-1/2/3：真实源库导出成功 424 与混合选中、成功口径拆�
   const all = await req(port, 'GET', '/api/library');
   assert.equal(all.status, 200);
   const s = all.data.stats;
-  assert.equal(s.total, 680);
+  assert.equal(s.total, 2338);
   assert.equal(s.successful, 424);
   assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
   assert.equal(s.successful_diagnostic, 54, '54 条复测失败但基线受保护的成功记录不得与本地实测通过混为一谈');

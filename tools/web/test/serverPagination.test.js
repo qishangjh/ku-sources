@@ -92,7 +92,7 @@ const ALL_FILTERS = { status: 'all', group: 'all', type: 'all', auto: 'all', sea
 
 test('旧无分页接口保持全量返回（向后兼容）', async () => {
   const { json } = await get('/api/library');
-  assert.equal(json.data.items.length, 680);
+  assert.equal(json.data.items.length, 2338);
   assert.equal(json.data.pagination, undefined);
   assert.equal(json.data.facets, undefined);
 });
@@ -101,11 +101,11 @@ test('分页响应体显著小于全量响应且分页元数据正确', async ()
   const full = await get('/api/library');
   const paged = await get('/api/library?page=1&pageSize=50');
   assert.equal(paged.json.data.items.length, 50);
-  assert.deepEqual(paged.json.data.pagination, { page: 1, page_size: 50, total: 680, pages: 14 });
+  assert.deepEqual(paged.json.data.pagination, { page: 1, page_size: 50, total: 2338, pages: 47 });
   assert.ok(paged.bytes < full.bytes / 8, `paged=${paged.bytes}, full=${full.bytes}`);
   const last = await get('/api/library?page=99&pageSize=50');
-  assert.equal(last.json.data.pagination.page, 14);
-  assert.equal(last.json.data.items.length, 30);
+  assert.equal(last.json.data.pagination.page, 47);
+  assert.equal(last.json.data.items.length, 38);
 });
 
 test('全部 status 筛选项与旧前端过滤逐条等价', async () => {
@@ -192,7 +192,7 @@ test('排序模式与旧 store.list 一致', async () => {
 
 test('调试台选项接口返回全量简表', async () => {
   const { json } = await get('/api/library/options');
-  assert.equal(json.data.items.length, 680);
+  assert.equal(json.data.items.length, 2338);
   assert.deepEqual(json.data.items.map((x) => x.id), store.list({ sort: 'manual' }).map((x) => x.id));
   assert.equal(typeof json.data.items[0].successful, 'boolean');
 });
