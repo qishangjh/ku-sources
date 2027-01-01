@@ -176,5 +176,19 @@ class FullCorpusStaticScanTest(unittest.TestCase):
         self.assertLess(blocked, len(items))
 
 
+class JsonPathAlternativesTest(unittest.TestCase):
+    def test_resolve_json_path_supports_or_alternatives(self) -> None:
+        from validation.probe import resolve_json_path
+
+        expr = "$.data.result||$.data.data"
+        rank = resolve_json_path({"data": {"result": [{"book_name": "榜单书"}]}}, expr)
+        self.assertEqual(rank[0]["book_name"], "榜单书")
+        category = resolve_json_path({"data": {"data": [{"book_name": "分类书"}]}}, expr)
+        self.assertEqual(category[0]["book_name"], "分类书")
+        empty_first = resolve_json_path({"data": {"result": [], "data": [{"book_name": "回退书"}]}}, expr)
+        self.assertEqual(empty_first[0]["book_name"], "回退书")
+        self.assertIsNone(resolve_json_path({"data": {}}, expr))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

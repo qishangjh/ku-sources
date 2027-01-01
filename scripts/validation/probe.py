@@ -321,8 +321,20 @@ def css_tokens_count_typed(html: str, rule: str) -> dict[str, int]:
 
 
 def resolve_json_path(data: Any, path: str) -> Any:
-    """极简 JSONPath 路径解析：$.data.list / $['data'][0].name。"""
+    """极简 JSONPath 路径解析：$.data.list / $['data'][0].name。
+
+    支持 Legado 语义的 ``||`` 备选路径（按顺序尝试，返回首个非空结果），
+    例如 ``$.data.result||$.data.data``。
+    """
     expr = (path or "").strip()
+    if "||" in expr:
+        last: Any = None
+        for part in (p.strip() for p in expr.split("||") if p.strip()):
+            value = resolve_json_path(data, part)
+            last = value
+            if value not in (None, [], ""):
+                return value
+        return last
     if not expr.startswith("$"):
         return None
     current = data

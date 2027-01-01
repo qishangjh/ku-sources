@@ -10,6 +10,17 @@ function looksLikeJsonPathRule(expr) {
 
 function evalSimpleJsonPath(doc, expr) {
   let path = String(expr || '').trim().replace(/^@json:/i, '');
+  // Legado 语义：JSONPath 规则允许用 `||` 按顺序尝试备选路径（如 `$.data.result||$.data.data`）。
+  if (path.includes('||')) {
+    const parts = path.split('||').map((s) => s.trim()).filter(Boolean);
+    let last = { ok: false, value: undefined };
+    for (const part of parts) {
+      const r = evalSimpleJsonPath(doc, part);
+      last = r;
+      if (r.ok && r.value !== undefined && r.value !== null && !(Array.isArray(r.value) && r.value.length === 0)) return r;
+    }
+    return last;
+  }
   if (!path.startsWith('$')) {
     if (!/^[A-Za-z_][\w-]*(\.|\[|$)/.test(path)) return { ok: false, value: undefined };
     path = `$.${path}`;

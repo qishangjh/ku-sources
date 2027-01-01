@@ -135,6 +135,21 @@ for (const c of CASES) {
   });
 }
 
+test('JSONPath 列表规则支持 || 备选路径（Legado 语义）', () => {
+  const expr = '$.data.result||$.data.data';
+  const rank = evalSimpleJsonPath({ data: { result: [{ book_name: '榜单书' }] } }, expr);
+  assert.equal(rank.ok, true);
+  assert.equal(rank.value[0].book_name, '榜单书');
+  const category = evalSimpleJsonPath({ data: { data: [{ book_name: '分类书' }] } }, expr);
+  assert.equal(category.ok, true);
+  assert.equal(category.value[0].book_name, '分类书');
+  const emptyFirst = evalSimpleJsonPath({ data: { result: [], data: [{ book_name: '回退书' }] } }, expr);
+  assert.equal(emptyFirst.ok, true);
+  assert.equal(emptyFirst.value[0].book_name, '回退书');
+  const none = evalSimpleJsonPath({ data: {} }, expr);
+  assert.equal(none.ok, false);
+});
+
 test.after(async () => {
   if (mockServer) await new Promise((r) => mockServer.close(r));
   if (process.env.CORPUS_REPORT) {
