@@ -224,3 +224,10 @@
 - 引擎增强：Node `jsonPath.js` 与 Python `validation/probe.py` 的 JSONPath 解析支持 Legado 语义的 `||` 备选路径（空结果继续尝试下一候选）；新增两端单测。
 - 验证：Node 引擎 20/20 发现入口解析通过、翻页前后首本不同；Python `--mode kuyue` 校验 #4 为 `valid / ENABLE`（discovery passed）；`npm test` **256/256**（MVP 167 + DB 35 + Web 54）、Python `unittest discover` **54/54**。
 - 入库：运行库 `.runtime/library.sqlite` #4 与 #673 已更新（保持 `valid / ENABLE`），备份于 `/workspace/backups/runtime-db-20270101T165901Z/`；种子库待确认后写回。
+
+## 2027-01-02 · 1658 条新源在线校验、删除网站失效源并写回种子库
+
+- 对 aoaostar/legado 导入的 1658 条未校验源完成在线校验（Node CLI，8/10 并发）：新增 `valid / ENABLE` **140** 条，`invalid` 473、`rule_mismatch` 486、`unknown` 457、`needs_client_test` 102。
+- 删除带 `未通过:网站失效` 标签的 **570** 条（全部为新增源、无成功基线）→ 运行库总数 **2338 → 1768**，成功 **424 → 564**。
+- 种子库由运行库 `VACUUM INTO` 重新生成（清空 `backup_records`，`integrity_check=ok`）：**1768 条 / 成功 564**（local 203 / client 307 / diagnostic 54），审核标记 151 条；原种子库备份至 `/workspace/backups/seed-db-20270102-full-20270101T171031Z/`。
+- 同步 Web 真实库基线测试断言（1768 / 564 / 203 / 510 / 分页 36 页）与 README 统计；`npm test` **256/256**、Python `unittest discover` **54/54**。
