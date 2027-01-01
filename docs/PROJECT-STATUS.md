@@ -64,7 +64,7 @@
 
 离线回归：Python `unittest discover` **34/34**（该阶段快照；PR #8 新增凭据形态扫描器后现行为 **47/47**）、契约校验 6/6 保持通过；当前 Node 全量 `npm test` = **187/187**（`tools/mvp` 122 + `tools/db` 32 + `tools/web` 33，含实测找茬报告 P0/P1 回归 6 项）；根 `npm test` 可一键离线复跑。
 
-> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 681 条 / 424 成功（2027-01-01 修复起点中文后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
+> **现行口径与四套数据边界（2026-12-28 更新，以 `docs/MASTER-TASK-BOOK.md` §2.2 为准）**：`reports/670-validation-report.json` 为唯一权威判定，656 条 → ENABLE 223 / REVIEW 269 / QUARANTINE 164、`INTERNAL_ERROR 0`；`sources/verified.json` / `not-passed.json` = 223 / 575；主导入 `all/books/manga.json` = 394 / 246 / 67（旧可行版口径，未写回）；酷阅候选 223 / 162 / 14（`writeback_performed=false`）；Web 只读种子库 680 条 / 424 成功（2027-01-01 删除重复起点源 #794 后）。权威判定与用户可见数据口径尚未收敛，须用户决策后写回。
 
 详见 `reports/` 与 `docs/PROJECT-STATUS.md` 同目录文档。
 
@@ -197,3 +197,8 @@
 - 修复内容：发现改为移动端 SSR 榜单页（月票/畅销/阅读/书友/更新/签约/新书/新人 8 榜，`div.y-list__item` 声明式，不再依赖 majax/csrfToken）；搜索改结构化选择器（`tag.h2@text`、`tag.p.0/1/2/4`、`tag.img@data-src`），`bookUrl` 由 `/chapter/{bid}/0/` 映射到 `/book/{bid}/`；详情取 `og:novel:*`、`class.detail__summary__content@text`、`#details-menu` 目录地址；目录改用 `/book/{bid}/catalog/` 页（`div.y-list__item@tag.a`，声明式全量章节）；正文用 `@js:` 从章节页 `<script id="vite-plugin-ssr_pageContext">` 的 `chapterInfo.content` 提取，并兼容 Legado `result` 与 Node 沙箱 `java.getString` 两种入参。
 - 双引擎验证：Node `checkSource(scriptProbe:true)` 在线 **valid / ENABLE / all_four_pass=true**（搜索 20 条、发现 20 本、详情、目录 391 章、正文 3702 字）；Python 权威引擎 `--mode kuyue` **valid / ENABLE**（search/discovery/info/toc passed，content `JS_RUNTIME_REQUIRED` 按脚本源如实标记）。新增离线 fixture `tools/mvp/test/fixtures/qidian/`（搜索项/榜单项/详情/目录/章节）与 `tools/mvp/test/qidianRepair.test.js`（6 项）。
 - 入库：种子库 #77 原地更新（`起点中文`，正版书城，清理失败标签），写入 Node 实测日志；总数 **681 不变**，成功 **423 → 424**（本地实测 62 → 63），审核标记 153 不变；同步更新 Web 真实库基线测试与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-qidian-20270101T152006Z/`。
+
+## 2027-01-01 · 清理重复起点源 #794（`https://m.qidian.com#正版发现`）
+
+- 原因：与 #77 起点中文同规则同站点，仅以 `#正版发现` 后缀区分身份；#77 修复后 #794 仍为 `unknown / REVIEW`（未通过:反爬拦截），属历史重复项。
+- 处理：从种子库删除 #794；种子库总数 **681 → 680**，成功 **424 不变**，未通过 **257 → 256**；同步更新 Web 真实库基线断言与 README 统计。备份原种子库至 `/workspace/backups/seed-db-20270101-rm794-20270101T152723Z/`。
