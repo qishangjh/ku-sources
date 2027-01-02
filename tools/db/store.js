@@ -134,6 +134,7 @@ class LibraryStore {
     this.opts = { autoBackup: true, backupKeep: DEFAULT_KEEP, ...opts };
     this.dbPath = dbPath;
     this.bootstrapped_from_seed = false;
+    this._dataVersion = 0;
     if (dbPath !== ':memory:') {
       const resolved = path.resolve(dbPath);
       if (resolved === path.resolve(SEED_DB) && opts.allowSeed !== true) {
@@ -196,6 +197,7 @@ class LibraryStore {
   /** 恢复后重新打开连接并执行迁移。 */
   reopen() {
     if (!this._closed) this.close();
+    this._dataVersion = (this._dataVersion || 0) + 1;
     this._open();
     this._configure();
     this.migrationReport = runMigrations(this.db, {
@@ -205,6 +207,11 @@ class LibraryStore {
       logger: this.opts.logger || null,
     });
     return this;
+  }
+
+  /** 数据版本号：写事务提交即递增，供上层列表/统计记忆化缓存失效。 */
+  dataVersion() {
+    return this._dataVersion || 0;
   }
 
   _ensureOpen() {
@@ -238,6 +245,7 @@ class LibraryStore {
         if (r && typeof r.then === 'function') throw new Error('事务回调必须是同步函数');
         this.db.exec('COMMIT');
         this._txDepth = 0;
+        this._dataVersion += 1;
         return r;
       } catch (e) {
         if (began) {

@@ -196,3 +196,17 @@ test('调试台选项接口返回全量简表', async () => {
   assert.deepEqual(json.data.items.map((x) => x.id), store.list({ sort: 'manual' }).map((x) => x.id));
   assert.equal(typeof json.data.items[0].successful, 'boolean');
 });
+
+test('数据版本号记忆化：重复查询命中缓存，写操作提交后自动失效', async () => {
+  const before = (await get('/api/library?page=1&pageSize=5&sort=id')).json;
+  const again = (await get('/api/library?page=1&pageSize=5&sort=id')).json;
+  assert.deepEqual(again.data.items.map((x) => x.id), before.data.items.map((x) => x.id));
+  const firstId = before.data.items[0].id;
+  const v0 = store.dataVersion();
+  store.updateGroup(firstId, '缓存失效验证组');
+  assert.ok(store.dataVersion() > v0, '写事务提交后数据版本号应递增');
+  const after = (await get('/api/library?page=1&pageSize=5&sort=id')).json;
+  const row = after.data.items.find((x) => x.id === firstId);
+  assert.ok(String(row.group_name || '').includes('缓存失效验证组'), '写后查询应反映最新数据（缓存已失效）');
+  store.updateGroup(firstId, '');
+});

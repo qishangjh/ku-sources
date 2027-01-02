@@ -88,8 +88,8 @@ test('统一 API 契约：success/error 信封、meta 与 X-Request-Id、v1 别�
   assert.equal(v1.body.data.items.length, 5);
   assert.deepEqual(v1.body.data.pagination, { page: 2, page_size: 5, total: 12, pages: 3 });
   assert.equal(v1.body.meta.pagination.total, 12);
-  assert.equal(v1.body.items.length, 5, '旧版顶层字段保持兼容');
-  assert.equal(v1.body.items[0].name, '源p6');
+  assert.equal(v1.body.items, undefined, '/api/v1 不再复制顶层旧版字段');
+  assert.equal(v1.body.data.items[0].name, '源p6');
   // 未传分页参数时保持旧行为：返回全部
   const all = await reqJson(base, '/api/library');
   assert.equal(all.body.data.items.length, 12);

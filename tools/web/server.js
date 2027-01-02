@@ -96,7 +96,9 @@ function makeMeta(ctx, extra = null) {
 /** 成功响应：统一契约 + 旧版兼容字段（code:0 + 顶层业务字段），并对输出做明文密钥断言。 */
 function sendOk(res, ctx, payload, { status = 200, legacy = null, meta = null, allowRuleTokens = false, headers = {} } = {}) {
   const data = payload === undefined ? null : payload;
-  const legacyObj = legacy || (data && typeof data === 'object' && !Array.isArray(data) ? data : {});
+  const isV1 = Boolean(ctx && ctx.isV1 === true);
+  // /api/v1 只返回统一信封（success/code/data/meta），不再复制 data 顶层旧版字段（响应体积约减半）
+  const legacyObj = isV1 ? {} : (legacy || (data && typeof data === 'object' && !Array.isArray(data) ? data : {}));
   const legacyFields = {};
   for (const [k, v] of Object.entries(legacyObj || {})) {
     if (k === 'success' || k === 'error' || k === 'meta' || k === 'code') continue;
@@ -583,6 +585,22 @@ function createManualSessionStore(ttlMs = MANUAL_SESSION_TTL_MS) {
   };
 }
 
+// 数据版本号记忆化：读路径（列表/统计/分组/分面）按 store 数据版本号缓存，写事务提交后版本递增自动失效
+const libCaches = new WeakMap();
+const LIB_CACHE_MAX = 200;
+function memoLibrary(store, key, compute) {
+  const ver = typeof store.dataVersion === 'function' ? store.dataVersion() : null;
+  if (ver === null) return compute();
+  let cache = libCaches.get(store);
+  if (!cache) { cache = new Map(); libCaches.set(store, cache); }
+  const fullKey = ver + '|' + key;
+  if (cache.has(fullKey)) return cache.get(fullKey);
+  const value = compute();
+  if (cache.size >= LIB_CACHE_MAX) cache.delete(cache.keys().next().value);
+  cache.set(fullKey, value);
+  return value;
+}
+
 function createApp(store, opts = {}) {
   const hasCustomLogger = typeof opts.logger === 'function';
   const logger = hasCustomLogger ? opts.logger : ((line) => console.log(line));
@@ -748,6 +766,7 @@ async function dispatch(req, res, app, ctx) {
     pathname = '/api' + pathname.slice('/api/v1'.length);
     apiVersion = API_VERSION;
     ctx.path = pathname;
+    ctx.isV1 = true;
   }
 
   // ================= GET =================
@@ -773,42 +792,54 @@ async function dispatch(req, res, app, ctx) {
 
     if (pathname === '/api/library' || pathname === '/api/library/stats') {
       const { days, scope, sort, filters } = parseLibraryQuery(url);
-      if (pathname.endsWith('/stats')) return sendOk(res, ctx, { stats: store.stats(days) });
+      if (pathname.endsWith('/stats')) {
+        return sendOk(res, ctx, memoLibrary(store, `stats|${days}`, () => ({ stats: store.stats(days) })));
+      }
       const hasPage = url.searchParams.has('page') || url.searchParams.has('pageSize');
       if (hasPage) {
         const pageSize = Math.max(1, Math.min(500, Number(url.searchParams.get('pageSize')) || 50));
-        const scoped = applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days);
-        const matched = filterItems(scoped, filters);
-        const total = matched.length;
-        const pages = Math.max(1, Math.ceil(total / pageSize));
-        const page = Math.min(Math.max(1, Number(url.searchParams.get('page')) || 1), pages);
-        const items = matched.slice((page - 1) * pageSize, page * pageSize);
-        const stats = store.stats(days);
-        const groups = store.groupStats();
-        const facets = computeFacets(scoped, filters, stats, groups);
-        const pagination = { page, page_size: pageSize, total, pages };
-        return sendOk(res, ctx, { items, stats, groups, facets, pagination }, { meta: { pagination } });
+        const pageRaw = url.searchParams.get('page') || '';
+        const cacheKey = `lib|page|${days}|${scope}|${sort}|${JSON.stringify(filters)}|${pageRaw}|${pageSize}`;
+        const data = memoLibrary(store, cacheKey, () => {
+          const scoped = applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days);
+          const matched = filterItems(scoped, filters);
+          const total = matched.length;
+          const pages = Math.max(1, Math.ceil(total / pageSize));
+          const page = Math.min(Math.max(1, Number(pageRaw) || 1), pages);
+          const items = matched.slice((page - 1) * pageSize, page * pageSize);
+          const stats = store.stats(days);
+          const groups = store.groupStats();
+          const facets = computeFacets(scoped, filters, stats, groups);
+          return { items, stats, groups, facets, pagination: { page, page_size: pageSize, total, pages } };
+        });
+        return sendOk(res, ctx, data, { meta: { pagination: data.pagination } });
       }
-      return sendOk(res, ctx, {
+      const data = memoLibrary(store, `lib|all|${days}|${scope}|${sort}|${JSON.stringify(filters)}`, () => ({
         items: store.list({ scope, days, search: filters.search, sort }).map(briefItem),
         stats: store.stats(days),
         groups: store.groupStats(),
-      });
+      }));
+      return sendOk(res, ctx, data);
     }
     if (pathname === '/api/library/ids') {
       const { days, scope, sort, filters } = parseLibraryQuery(url);
-      const matched = filterItems(applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days), filters);
-      return sendOk(res, ctx, { ids: matched.map((x) => x.id), total: matched.length });
+      const data = memoLibrary(store, `ids|${days}|${scope}|${sort}|${JSON.stringify(filters)}`, () => {
+        const matched = filterItems(applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days), filters);
+        return { ids: matched.map((x) => x.id), total: matched.length };
+      });
+      return sendOk(res, ctx, data);
     }
     if (pathname === '/api/library/options') {
-      const items = store.listForFilter({ sort: 'manual' }).map((x) => ({
-        id: x.id, name: x.name, url: x.url,
-        successful: x.last_validated_at !== null && x.disposition === 'ENABLE' && x.verdict === 'valid',
+      const data = memoLibrary(store, 'options', () => ({
+        items: store.listForFilter({ sort: 'manual' }).map((x) => ({
+          id: x.id, name: x.name, url: x.url,
+          successful: x.last_validated_at !== null && x.disposition === 'ENABLE' && x.verdict === 'valid',
+        })),
       }));
-      return sendOk(res, ctx, { items });
+      return sendOk(res, ctx, data);
     }
     if (pathname === '/api/library/groups') {
-      return sendOk(res, ctx, { groups: store.groupStats() });
+      return sendOk(res, ctx, memoLibrary(store, 'groups', () => ({ groups: store.groupStats() })));
     }
     if (pathname === '/api/library/validate/status') {
       const active = jobs.getActiveJob(['validate']);
