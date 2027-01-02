@@ -15,7 +15,7 @@
 | **Python 分层校验** | S0–S5、8 类 verdict、三态 `ENABLE / REVIEW / QUARANTINE`、酷阅五列诊断；「超时 ≠ 失效」，软失败绝不自动禁用 |
 | **AI 求助 prompt** | 默认全量脱敏 JSON，支持「仅规则字段」精简、自定义诉求、实时预览、一键复制/全选/下载 `.md`；fail-closed 断言阻断明文凭据 |
 | **客户端实测证据闭环** | 在 Web 步骤 3 或 CLI 登记 KUreader 实测摘要，绑定 `identity_key + rules_hash`，人工 `--confirm` 后 `REVIEW → ENABLE`，全程留审计日志；另有 `merge-client` 批量合并手机客户端导出的校验结果 |
-| **本地源库与治理闭环** | SQLite 小库种子 `tools/db/data/library.sqlite` 随仓库预置（1768 条：校验成功 248 / 未通过 1520，含审核标记 151 条），运行时自动复制到 `.runtime/library.sqlite`（版本化迁移 + 自动备份 + 一键恢复 + 持久化任务队列）；**成功基线保护**贯穿校验、合并、删除；侧栏分组树与快捷视图筛选、分组管理与批量打标签、手工顺序（拖拽 / ↑↓，导出顺序同步）；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
+| **本地源库与治理闭环** | SQLite 小库种子 `tools/db/data/library.sqlite` 随仓库预置（1768 条：校验成功 272 / 未通过 1496，含审核标记 149 条），运行时自动复制到 `.runtime/library.sqlite`（版本化迁移 + 自动备份 + 一键恢复 + 持久化任务队列）；**成功基线保护**贯穿校验、合并、删除；侧栏分组树与快捷视图筛选、分组管理与批量打标签、手工顺序（拖拽 / ↑↓，导出顺序同步）；默认不写 `sources/*.json`，按需多选导出、分片校验、查重合并、失败原因写回、审核标记与真失效清理 |
 
 **安全边界**：默认所有网络请求由礼貌层统一发出（单根域 1 并发、≥1000ms 间隔、2MB 上限）；只读沙箱禁 `eval`/`require`/网络，单脚本 ≤3s；开启脚本实测后由独立 `scriptHttpWorker.js` 代理同步 HTTP，仅允许 http/https、拒绝本机/私网地址（防 SSRF）、受总耗时与请求次数上限约束；Web 服务仅监听 `127.0.0.1`；Cookie / Token / PAT 脱敏 fail-closed，不落盘（本机源库单条读取例外放行规则内的公开 API `token=` 模板）。
 
@@ -117,10 +117,10 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 172 + DB 36 + Web 55 = 263）
+npm test          # 全部离线回归（MVP 175 + DB 36 + Web 55 = 266）
 ```
 
-种子库 `tools/db/data/library.sqlite` 已随仓库提交（1768 条：校验成功 248、未通过 1520，含审核标记 151 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
+种子库 `tools/db/data/library.sqlite` 已随仓库提交（1768 条：校验成功 272、未通过 1496，含审核标记 149 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
 
 > Windows 说明：`npm test` / 沙箱已跨平台适配——测试环境变量经 `tools/test-env.cjs` 以 `node --require` 注入（不再依赖 POSIX 前缀语法）；独立沙箱子进程在 win32 直接启动 node（无 `/bin/sh` 与 `ulimit`，资源上限由 `--max-old-space-size` 与墙钟超时约束），隔离元数据如实标记 `degraded=true, reasons=['windows_no_setuid']`，仅 POSIX 专属的 nobody 降权用例在 Windows 跳过。
 
@@ -223,7 +223,7 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试（须在 world-traversable 路径运行，见下方环境说明）
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（263 项）
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（266 项）
 python3 scripts/scan_credentials.py --json                                            # 统一凭据形态门禁，命中退出码 1
 ```
 
@@ -231,7 +231,7 @@ python3 scripts/scan_credentials.py --json                                      
 
 - **依赖**：Node.js ≥22（内置 `node:test`），`npm run setup` 安装唯一第三方依赖 `cheerio`；Python 3.11（仅标准库 `unittest`）；JDK 17+ / Maven 3.8+ 仅在需要运行 `poc/rules-engine/build-jvm.sh` 双引擎对照时安装。
 - **路径可遍历要求**：独立低权限 JS 沙箱以 `nobody` 降权运行，要求源码所在路径对低权限用户可遍历。请在 `/workspace` 等 world-traversable 路径克隆与测试；若置于 `/root` 为 `drwx------` 的私有深层目录，会出现约 36 项 `JS_SANDBOX_ISOLATION_ERROR` **环境误报**（非代码回归）。
-- **现行门禁基线**：`npm test` **263/263**（MVP 172 + DB 36 + Web 55）、Python `unittest discover` **54/54**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
+- **现行门禁基线**：`npm test` **266/266**（MVP 175 + DB 36 + Web 55）、Python `unittest discover` **54/54**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
 
 ## 目录结构（工具主线）
 
@@ -280,7 +280,7 @@ reports/               项目实测日志与清单
 
 | 项目 | 当前状态 |
 |---|---|
-| 源库总数 / 成功 / 未通过 | 1768 / 248 / 1520（`tools/db/data/library.sqlite`） |
+| 源库总数 / 成功 / 未通过 | 1768 / 272 / 1496（`tools/db/data/library.sqlite`） |
 | 审核标记 | 151 条 `审核:<结论>`（含站点存活、反爬拦截、超时待复核、域名迁移等） |
 | 查重与合并 | 89 组，88 组应用，删除 93 条，794 → 701；成功基线 0 降级 |
 | 仅目录失效专项 | 26 个候选，修复 4 条规则 + #393；成功 374 → 375 |
@@ -294,6 +294,7 @@ reports/               项目实测日志与清单
 | 客户端标签清理（2027-01-02） | 297 条 `client:bookSource.json` 客户端标签成功源按当前引擎重新在线校验：85 条 `valid/ENABLE`（转为本地实测成功）、51 条 `rule_mismatch`、74 条 `needs_client_test`、87 条 `unknown`；`successful_client` 归零，成功 **458 → 246**（local 246 / client 0 / diagnostic 0） |
 | 性能优化（2027-01-02） | 礼貌层按 host 复用 keep-alive 连接（同域 `maxSockets=1`）；沙箱异步求值改为常驻低权限 worker 池复用（每次求值仍新建 vm context，超时/资源超限仍杀进程重建）；`store` 增加写事务提交即递增的数据版本号，`/api/library` 列表/统计/分组/分面按版本号记忆化；`/api/v1` 只返回统一信封，不再复制顶层旧版字段（响应约减半） |
 | 漫画源修复（2027-01-02） | 看漫画 #223/#695 目录规则 `-$.data.[*]` → `$.data`（原写法无法解析）；引擎补齐 JSON 目录 `chapterUrl` 的 `{{$.field}}` 模板展开、正文 `JSONPath 前缀 + @js` 的 result 传递、尾表达式提取对箭头函数 `=>` 的误判修复；两条源复测 `valid/ENABLE`，成功 **246 → 248** |
+| 仅搜索失效源修复（2027-01-02） | 全库 44 条「详情/目录/正文通过、仅搜索失败」源：引擎优先使用 `ruleSearch.checkKeyWord` 探测词、空结果判定延后到列表解析失败后（避免结果页侧栏「没有找到」文案误判）；修复 24 条源规则（清理搜索 URL 脚本前缀、表格型站点 `table.grid tr` 选择器、`class.bookbox`/`class.item`/`class.info` 新结构、迁移域名与搜索入口、补 `checkKeyWord`、去掉错误的 `charset` 等），成功 **248 → 272**（local 272 / client 0）；其余 20 条为站点搜索关闭、JS 签名接口或验证码/CF 挑战 |
 | 「网站失效」清理 | 45 条两轮探测，5 条真失效删除（#84 / #239 / #369 / #207 / #160），40 条重标；总数 682 → 681（2026-12-29 删除两条重复 wap 飞卢源并新增 www 源）→ 680（2027-01-01 删除重复起点源 #794）→ 2338（同日导入上述 1658 条）→ 1768（2027-01-02 新源在线校验后按「未通过:网站失效」删除 570 条） |
 
 ## 已有书源（顺带一提）

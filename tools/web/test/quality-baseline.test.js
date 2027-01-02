@@ -32,11 +32,11 @@ test('Phase 1：成功基线三分口径严格互斥且合计一致', async (t) 
 
   // 三类成功依据 + 诊断异常互斥且完备
   assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
-  assert.equal(s.successful, 248);
+  assert.equal(s.successful, 272);
   assert.equal(s.successful_diagnostic, 0);
-  assert.equal(s.successful_local, 248, '只有本地四链实测通过的才计入 confirmed');
+  assert.equal(s.successful_local, 272, '只有本地四链实测通过的才计入 confirmed');
   assert.equal(s.successful_client, 0, '客户端标签成功源已全部重新实测，不再以客户端标签作为成功依据');
-  assert.equal(s.successful - s.successful_diagnostic, 248, '无复测异常的成功基线才是主统计数字');
+  assert.equal(s.successful - s.successful_diagnostic, 272, '无复测异常的成功基线才是主统计数字');
 
   // 每条记录的 success_basis 与 diagnostic 一致性
   const byBasis = {};
@@ -56,9 +56,9 @@ test('Phase 1：成功基线三分口径严格互斥且合计一致', async (t) 
   // 导出成功仍保留全部受保护基线，但显式披露依据拆解
   const exported = await req(port, 'POST', '/api/library/export', { scope: 'successful' });
   assert.equal(exported.status, 200);
-  assert.equal(exported.data.count, 248);
+  assert.equal(exported.data.count, 272);
   assert.deepEqual(exported.data.basis, {
-    local_four_pass: 248,
+    local_four_pass: 272,
     client_evidence: 0,
     imported_baseline: 0,
     diagnostic_protected: 0,
