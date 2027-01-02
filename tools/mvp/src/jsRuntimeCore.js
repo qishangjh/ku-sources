@@ -242,6 +242,33 @@ function pickOutput(captured, input, code, hints) {
 }
 
 /** Legado 脚本允许把最后一个表达式作为返回值（如 `JSON.stringify(sort)`），转为 result 赋值。 */
+
+/** 判断表达式是否含顶层赋值（忽略字符串、模板串、括号内与 ==/!=/<=/>=/=>）。 */
+function hasTopLevelAssignment(expr) {
+  const s = String(expr || '');
+  let quote = null;
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quote) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { quote = ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') { depth++; continue; }
+    if (ch === ')' || ch === ']' || ch === '}') { depth--; continue; }
+    if (depth === 0 && ch === '=') {
+      const prev = s[i - 1] || '';
+      const next = s[i + 1] || '';
+      if (next === '=' || next === '>') continue;
+      if ('=!<>'.includes(prev)) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 function splitTrailingExpr(code) {
   if (/\breturn\b/.test(String(code || ''))) return null;
   const lines = String(code || '').split('\n');
@@ -253,7 +280,8 @@ function splitTrailingExpr(code) {
   const expr = (semi >= 0 ? last.slice(semi + 1) : last).trim();
   if (!expr) return null;
   if (/^(var|let|const|if|for|while|switch|function|class|throw|do|else|break|continue)\b/.test(expr)) return null;
-  if (/(^|[^=!<>])=([^=]|$)/.test(expr)) return null;
+  // 赋值检测：顶层（字符串/括号外）赋值才视为语句；箭头函数 `=>`、比较运算与字符串里的 `=` 不算
+  if (hasTopLevelAssignment(expr)) return null;
   if (/^(java\.(log|toast|put|putCookie|removeCookie)|console\.)/.test(expr)) return null;
   try { new vm.Script(`(${expr})`); } catch (_) { return null; }
   const prefix = lines.slice(0, end).join('\n') + (semi >= 0 ? '\n' + last.slice(0, semi + 1) : '');

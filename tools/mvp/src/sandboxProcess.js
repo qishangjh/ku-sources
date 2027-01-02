@@ -334,9 +334,21 @@ function spawnResidentWorker() {
   return worker;
 }
 
+function refWorker(worker, on) {
+  try {
+    if (!worker || !worker.child) return;
+    const fn = on ? 'ref' : 'unref';
+    if (typeof worker.child[fn] === 'function') worker.child[fn]();
+    for (const stream of [worker.child.stdin, worker.child.stdout, worker.child.stderr]) {
+      if (stream && typeof stream[fn] === 'function') stream[fn]();
+    }
+  } catch (_) {}
+}
+
 function takeIdleWorker() {
   const w = resident.idle.pop();
   if (w && w.idleTimer) { clearTimeout(w.idleTimer); w.idleTimer = null; }
+  if (w) refWorker(w, true);
   return w;
 }
 
@@ -379,6 +391,8 @@ function releaseWorker(worker) {
   }, RESIDENT_IDLE_TTL_MS);
   if (worker.idleTimer.unref) worker.idleTimer.unref();
   resident.idle.push(worker);
+  // 空闲 worker 不阻止父进程退出（进程退出钩子会统一清理子进程）
+  refWorker(worker, false);
 }
 
 async function runResident(payload, timeoutMs) {

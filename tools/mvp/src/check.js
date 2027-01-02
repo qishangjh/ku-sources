@@ -851,6 +851,7 @@ async function checkSourceImpl(source, opts = {}) {
         const jsonPathExpr = expr.split('||')[0].trim().startsWith('$');
         let chapters = [];
         let tocNeedsJs = false;
+        let jsonFirstChapterUrl = '';
         if (isJsonToc && jsonPathExpr) {
           // JSON 目录接口（如晋江 chapterList API）：离线 JSONPath 解析章节数组
           try {
@@ -862,6 +863,21 @@ async function checkSourceImpl(source, opts = {}) {
               if (x && typeof x === 'object') return String(x[nameKey] ?? x.chaptername ?? x.title ?? x.name ?? '');
               return String(x ?? '');
             }).filter(Boolean);
+            // JSON 目录接口：按首章字段展开 ruleToc.chapterUrl 模板（如 ...chapter_newid={{$.chapter_newid}}）
+            const urlExpr = String((source.ruleToc || {}).chapterUrl || '').trim();
+            const firstItem = arr.find((x) => x && typeof x === 'object');
+            if (urlExpr && firstItem) {
+              const decl = urlExpr.split(/<js>|@js:/i)[0].trim();
+              if (decl.includes('{{')) {
+                jsonFirstChapterUrl = decl.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, inner) => {
+                  const r = evalSimpleJsonPath(firstItem, inner);
+                  return r.ok && r.value !== undefined && r.value !== null ? String(r.value) : '';
+                });
+              } else if (decl.startsWith('$')) {
+                const r = evalSimpleJsonPath(firstItem, decl);
+                if (r.ok && r.value !== undefined && r.value !== null) jsonFirstChapterUrl = String(r.value);
+              }
+            }
           } catch (_) {}
         } else {
           const tr = evaluateRule(expr, resp.body, resp.finalUrl, { vars });
@@ -893,7 +909,7 @@ async function checkSourceImpl(source, opts = {}) {
           const $toc = require('./rules').cheerio.load(resp.body);
           const firstRow = $toc('tr[itemprop~=chapter]').first();
           let firstLink = firstRow.find('a[href]').first();
-          let firstHref = firstLink.attr('href') || '';
+          let firstHref = jsonFirstChapterUrl || firstLink.attr('href') || '';
           let firstTitle = firstRow.text().trim();
           const chapterExpr = pickRule(source.ruleToc || {}, ['chapterUrl']);
           // 通用回退：非 tr[itemprop~=chapter] 的站点从 ruleToc.chapterUrl 或章节列表 CSS 提取首章链接
@@ -955,9 +971,23 @@ async function checkSourceImpl(source, opts = {}) {
               addLog('CONTENT', `HTTP ${cr.status} · ${block.reason}`, { status: 'failed', http_status: cr.status });
             } else {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
+            let contentJson;
+            try { contentJson = JSON.parse(cr.body); } catch (_) { contentJson = undefined; }
             const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl, { vars });
             if (crr.needsJs) {
-              const js = await runRuleJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, outputHints: ['result', 'Content', 'content'] }));
+              // `JSONPath 前缀 + @js:` 规则：先对 JSON 响应求值前缀，作为 result 交给脚本（如 chapter_img_list 换行串）
+              let prefixResult = '';
+              if (crr.jsPrefix) {
+                if (contentJson !== undefined && looksLikeJsonPathRule(crr.jsPrefix)) {
+                  const pr = evalSimpleJsonPath(contentJson, crr.jsPrefix.replace(/^@json:/i, '').split('||')[0].trim());
+                  if (pr.ok && pr.value !== undefined && pr.value !== null) {
+                    prefixResult = typeof pr.value === 'object' ? JSON.stringify(pr.value) : String(pr.value);
+                  }
+                } else {
+                  prefixResult = evaluateRule(crr.jsPrefix, cr.body, cr.finalUrl, { vars }).value || '';
+                }
+              }
+              const js = await runRuleJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, result: prefixResult, json: contentJson, outputHints: ['result', 'Content', 'content'] }));
               stage.content.status = js.ok ? (js.value ? 'passed' : 'failed') : 'needs_client_test';
               stage.content.error_kind = js.errorKind;
               (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'CONTENT', ...e }));
