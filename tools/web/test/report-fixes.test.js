@@ -33,7 +33,7 @@ test('凭据断言按形态判定：token= 代码表达式不误伤，字面值/
   assert.throws(() => assertNoPlaintextSecrets('github_pat_' + 'A'.repeat(30), { allowRuleTokens: true }), /脱敏断言失败/);
 });
 
-test('P0-1/2/3：真实源库导出成功 246 与混合选中、成功口径拆解、详情派生字段', async (t) => {
+test('P0-1/2/3：真实源库导出成功 248 与混合选中、成功口径拆解、详情派生字段', async (t) => {
   const store = new LibraryStore(SEED_DB, { allowSeed: true });
   const web = createServer(store, { logger: () => {} });
   const port = await listen(web);
@@ -43,14 +43,14 @@ test('P0-1/2/3：真实源库导出成功 246 与混合选中、成功口径拆�
   assert.equal(all.status, 200);
   const s = all.data.stats;
   assert.equal(s.total, 1768);
-  assert.equal(s.successful, 246);
+  assert.equal(s.successful, 248);
   assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
   assert.equal(s.successful_diagnostic, 0, '旧基线已全部降级，不再存在受保护的成功基线');
   assert.equal(all.data.items.filter((x) => x.diagnostic).length, 0);
 
   const exported = await req(port, 'POST', '/api/library/export', { scope: 'successful' });
   assert.equal(exported.status, 200, exported.data.error?.message);
-  assert.equal(exported.data.count, 246);
+  assert.equal(exported.data.count, 248);
   const mixed = await req(port, 'POST', '/api/library/export', { scope: 'selected', ids: [405, 138] });
   assert.equal(mixed.status, 200, mixed.data.error?.message);
   assert.equal(mixed.data.count, 2);

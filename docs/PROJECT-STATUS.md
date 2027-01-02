@@ -255,3 +255,11 @@
 - 沙箱常驻 worker：`sandboxWorker.js` 支持 `--resident` NDJSON 协议，`sandboxProcess.js` 异步求值改为常驻低权限 worker 池（默认 4，最多 8，空闲 60s 回收，超时/资源超限杀进程重建，SIGXCPU/SIGKILL 归类 `JS_SANDBOX_TIMEOUT`，OOM/SIGABRT 归类 `JS_SANDBOX_RESOURCE_LIMIT`），每次求值仍新建 vm context。
 - API 记忆化与信封瘦身：`store` 新增写事务提交即递增的 `dataVersion()`；`/api/library` 分页/筛选、`/ids`、`/options`、`/groups`、`/stats` 按版本号记忆化（上限 200 条）；`/api/v1` 只返回统一信封，不再复制 data 顶层旧版字段（旧 `/api` 保持兼容）。
 - 测试：`npm test` **263/263**（MVP 172 + DB 36 + Web 55）、Python **54/54**；同步 README 统计与测试断言。
+
+## 2027-01-02 · 修复看漫画发现/目录规则与漫画源诊断
+
+- 漫画源（type=2）共 90 条，修复前仅 7 条 `valid/ENABLE`；scriptProbe 全量复测后 9 条通过。
+- 修复 #223/#695 看漫画 M：`ruleToc.chapterList` 原为 `-$.data.[*]`（`-` 前缀 + `.[` 写法无法解析）→ 改为 `$.data`。
+- 引擎补齐：`check.js` JSON 目录解析支持 `ruleToc.chapterUrl` 的 `{{$.field}}` 模板展开（`chapter_newid`）；正文阶段支持 `JSONPath 前缀 + @js:` 时先把前缀结果作为 `result` 传入脚本；`jsRuntimeCore.js` 尾表达式提取不再把箭头函数 `=>` 误判为赋值。
+- 结果：#223/#695 复测 `valid/ENABLE`，成功 **246 → 248**（local 248 / client 0）；种子库 `VACUUM INTO` 重建。备份 `/workspace/backups/runtime-db-manga-20270102T062331Z/`。
+- 其余漫画源诊断：腾讯漫画 #72/#795 正文解密规则失效（新章节页无 `data:`/`picture` 结构，图片走异步加载）；极速漫画 #296、动漫之家 #691、漫画人 #693 正文 `eval(...)` 解密匹配失效（目录去掉前导 `-` 后可解析）；快看 #278/#671 脚本/客户端运行时依赖；知音漫客 #327 站点连接失败；包子 #674/#692 站点 502/不可达；搜索失效类需逐站重写选择器。
