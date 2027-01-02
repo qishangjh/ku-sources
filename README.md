@@ -296,6 +296,7 @@ reports/               项目实测日志与清单
 | 漫画源修复（2027-01-02） | 看漫画 #223/#695 目录规则 `-$.data.[*]` → `$.data`（原写法无法解析）；引擎补齐 JSON 目录 `chapterUrl` 的 `{{$.field}}` 模板展开、正文 `JSONPath 前缀 + @js` 的 result 传递、尾表达式提取对箭头函数 `=>` 的误判修复；两条源复测 `valid/ENABLE`，成功 **246 → 248** |
 | 仅搜索失效源修复（2027-01-02） | 全库 44 条「详情/目录/正文通过、仅搜索失败」源：引擎优先使用 `ruleSearch.checkKeyWord` 探测词、空结果判定延后到列表解析失败后（避免结果页侧栏「没有找到」文案误判）；修复 24 条源规则（清理搜索 URL 脚本前缀、表格型站点 `table.grid tr` 选择器、`class.bookbox`/`class.item`/`class.info` 新结构、迁移域名与搜索入口、补 `checkKeyWord`、去掉错误的 `charset` 等），成功 **248 → 272**（local 272 / client 0）；其余 20 条为站点搜索关闭、JS 签名接口或验证码/CF 挑战 |
 | 效率优化二轮（2027-01-02） | `/api/library` 分页缓存键去掉 page（按 scope/days/sort/filters 缓存过滤结果，翻页只切片：翻页 100ms → 4ms）；`listForFilter({summary:true})` 用 SQLite `json_extract` 取 report 摘要字段（不再全量 `JSON.parse`）；`/api/library/ids` 与分页共享过滤缓存；`/options` 用摘要模式；前端 `api()` 统一走 `/api/v1` 并解包统一信封（响应约 110KB → 55KB）；常驻沙箱 worker 按 hash 缓存 jsLib（1.4MB 只传一次：26ms → 5.4ms/次）、worker 池默认 8；CLI `validate` 并发上限 10 → 24 |
+| 客户端校验结果合并（2027-01-02） | 客户端导出 `bookSource (2).json` 129 条全部按 `identity_key` 命中且均为 `needs_client_test` 源，客户端均带失效标签：网站失效 53 / js失效 36 / 发现失效 18 / 搜索失效 14 / 发现目录失效 3 / 搜索目录失效 2 / 搜索正文失效 2 / 发现正文失效 1；写回 `unknown / REVIEW` 并追加 `未通过:<原因>`，成功 272 不变；`needs_client_test` 218 → 89、`unknown` 486 → 615 |
 | 「网站失效」清理 | 45 条两轮探测，5 条真失效删除（#84 / #239 / #369 / #207 / #160），40 条重标；总数 682 → 681（2026-12-29 删除两条重复 wap 飞卢源并新增 www 源）→ 680（2027-01-01 删除重复起点源 #794）→ 2338（同日导入上述 1658 条）→ 1768（2027-01-02 新源在线校验后按「未通过:网站失效」删除 570 条） |
 
 ## 已有书源（顺带一提）

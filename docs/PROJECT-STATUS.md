@@ -319,3 +319,11 @@
 - **服务端增量补丁**：`memoLibrary` 在版本变化时优先调用 `patchLibraryCache`——仅对受影响 id 重新 `store.get` + `briefItem`，就地替换/删除/追加到已缓存的 `lib|scoped|*` 列表（支持 manual / id 排序，并按 scope 重新套用旧口径过滤），其余 matched/meta/stats/groups 派生缓存按需重算；超过 30 个 id、非稳定排序或 `changesSince` 返回 `null` 时回退整表清空。
 - **实测**（1768 条种子库，单条更新后首读 `/api/library?page=1&pageSize=50`）：中位 **32.3ms → 10.4ms**，p90 **34.2ms → 15.9ms**；批量校验逐条写库期间轮询不再每次全表 `json_extract` 与重建 1768 条 brief。
 - **测试**：新增 `store.test.js` 变更日志 1 项、`memoCache.test.js` 增量补丁 1 项；修正 `report-fixes.test.js` 的 README 基线断言；`npm test` **282/282**（MVP 181 + DB 42 + Web 59）。
+
+## 2027-01-02 · 合并手机客户端校验结果（`bookSource (2).json`，129 条）
+
+- **匹配**：129 条客户端导出全部按 `identity_key` 命中，且均为库中 `needs_client_test` 源（与现有 272 条成功源无交集，不触碰成功基线）；客户端分组全部带失效标签：网站失效 53、js失效 36、发现失效 18、搜索失效 14、发现目录失效 3、搜索目录失效 2、搜索正文失效 2、发现正文失效 1。
+- **写回运行库**：129 条由 `needs_client_test / REVIEW` 更新为 `unknown / REVIEW`，`report_json` 记录客户端结果与失败标签（`error_kind` 为对应失效标签），分组追加 `未通过:<原因>`，同步清理源 JSON 与分组里的历史客户端失效标签；成功数 272（local 272）不变。
+- **口径变化**：`needs_client_test` 218 → 89、`unknown` 486 → 615；总数 1768、成功 272、未通过 1496 不变。
+- **种子库**：由运行库 `VACUUM INTO` 重建并清空 `backup_records`（`integrity_check=ok`）；旧种子库备份 `/workspace/backups/seed-db-merge-client-20270102T110517Z/library.sqlite`，运行库自动备份 `.runtime/backups/backup-20270102110449522-auto-pre-apply-client-validation-270a2c.sqlite`。
+- **测试**：`npm test` **282/282**（MVP 181 + DB 42 + Web 59）全部通过。
