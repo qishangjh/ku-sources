@@ -272,7 +272,7 @@ scripts/
   validate_json.py      BookSource 契约校验
   build_kuyue_sources.py / split_verified.py   书源库维护脚本（见下节）
 data/client-verifications.json   脱敏证据库
-docs/                  产品需求、架构设计、进度总览与类图/时序图；candidate-workflow.md 为 A/B/C 候选池实现说明
+docs/                  产品需求、架构设计、进度总览与类图/时序图；candidate-workflow.md 为 A/B/C 候选池实现说明，REPAIR-NOTES.md 为书源修复经验与迭代优化笔记
 reports/               项目实测日志与清单
 ```
 
