@@ -33,7 +33,7 @@ test('凭据断言按形态判定：token= 代码表达式不误伤，字面值/
   assert.throws(() => assertNoPlaintextSecrets('github_pat_' + 'A'.repeat(30), { allowRuleTokens: true }), /脱敏断言失败/);
 });
 
-test('P0-1/2/3：真实源库导出成功 554 与混合选中、成功口径拆解、详情派生字段', async (t) => {
+test('P0-1/2/3：真实源库导出成功 458 与混合选中、成功口径拆解、详情派生字段', async (t) => {
   const store = new LibraryStore(SEED_DB, { allowSeed: true });
   const web = createServer(store, { logger: () => {} });
   const port = await listen(web);
@@ -43,14 +43,14 @@ test('P0-1/2/3：真实源库导出成功 554 与混合选中、成功口径拆�
   assert.equal(all.status, 200);
   const s = all.data.stats;
   assert.equal(s.total, 1768);
-  assert.equal(s.successful, 554);
+  assert.equal(s.successful, 458);
   assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
-  assert.equal(s.successful_diagnostic, 54, '54 条复测失败但基线受保护的成功记录不得与本地实测通过混为一谈');
-  assert.equal(all.data.items.filter((x) => x.diagnostic).length, 54);
+  assert.equal(s.successful_diagnostic, 0, '旧基线已全部降级，不再存在受保护的成功基线');
+  assert.equal(all.data.items.filter((x) => x.diagnostic).length, 0);
 
   const exported = await req(port, 'POST', '/api/library/export', { scope: 'successful' });
   assert.equal(exported.status, 200, exported.data.error?.message);
-  assert.equal(exported.data.count, 554);
+  assert.equal(exported.data.count, 458);
   const mixed = await req(port, 'POST', '/api/library/export', { scope: 'selected', ids: [405, 138] });
   assert.equal(mixed.status, 200, mixed.data.error?.message);
   assert.equal(mixed.data.count, 2);
@@ -61,9 +61,9 @@ test('P0-1/2/3：真实源库导出成功 554 与混合选中、成功口径拆�
   const detail = await req(port, 'GET', '/api/library/34');
   assert.equal(detail.status, 200);
   const it = detail.data.item;
-  assert.equal(it.successful, true);
-  assert.equal(it.success_label, '基线成功 · 复测未通过');
-  assert.equal(it.diagnostic.baseline_protected, true);
+  assert.equal(it.successful, false, '旧基线已按最近一次校验结果降级');
+  assert.equal(it.diagnostic, null);
+  assert.equal(it.verdict, 'needs_client_test');
   assert.ok(it.error_label && it.error_label !== '—', '详情抽屉失败类型不再空白');
   assert.equal(it.type_label, '小说');
   assert.ok(it.source && typeof it.source === 'object', '原始行仍完整返回');

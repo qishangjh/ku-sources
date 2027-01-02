@@ -239,3 +239,11 @@
 - **问题 3**：`store.recordValidation` 的成功基线保护未区分 S0 确定性失败，564 条 `valid+ENABLE` 中有 10 条 S0 不通过（7 条 `bookSourceUrl` 非 http(s)、2 条缺必需规则键、1 条「书库」）。修复：`isS0Failure()` 命中 `CONTRACT_INVALID`/`s0_errors` 时无视 `preserveSuccess` 直接写 `invalid / QUARANTINE`；`replaceGroupWithMerged` 的基线保护同样要求 `validateS0(source)` 通过。
 - 清理：运行库中 10 条 S0 失败的成功源已降级为 `invalid / QUARANTINE`（分组追加 `未通过:CONTRACT_INVALID`，清除成功时间），成功 564 → **554**（local 203 / client 297 / diagnostic 54）；种子库由运行库 `VACUUM INTO` 重建（1768 条 / 成功 554 / invalid 487），同步测试断言与 README 统计。
 - 新增回归：`fetch.test.js` 4 项（排队不消耗超时、403 重试间隔、跨域重定向同域锁、hostLocks 清理）、`store.test.js` 1 项（S0 失败不受保护 + 合并路径校验）。
+
+## 2027-01-02 · 搜索失败严格口径、去掉旧基线并清理受影响成功源
+
+- 背景：KUreader 导出的 171 条校验不通过源中，46 条在我库 `stage.search.status='failed'` 却因发现分支通过仍判 `valid/ENABLE`；另有 54 条 legacy/受保护旧基线未经本地实测。确认引擎判定口径比客户端宽松。
+- 引擎（`tools/mvp/src/check.js`）：`allFourPass` 改为要求 `search passed`（仅当搜索入口 `not_applicable` 时才由发现分支作主分支）；搜索分支失败时硬失败（规则未命中/空结果/HTTP 异常）判 `rule_mismatch / QUARANTINE`，反爬/限流/超时/连接类软失败判 `unknown / REVIEW`（不自动禁用）。同步更新 `putGetCompat` 测试期望。
+- 数据清理：54 条旧基线（legacy/diagnostic）按最近一次校验结果降级（`needs_client_test` 15 / `unknown` 35 / `rule_mismatch` 4）；53 条「搜索失败仍通过」的本地成功源按新口径在线复测并写回（`rule_mismatch` 26、`unknown` 15、`needs_client_test` 1、搜索恢复 `valid` 11）。成功 **554 → 458**（local 161 / client 297 / diagnostic 0），总数 1768 不变；种子库由运行库 `VACUUM INTO` 重建。
+- 同步 Web 测试断言（458 / 161 / diagnostic 0 / 导出 458）与 README 统计；`npm test` **261/261**、Python **54/54**。
+- 备份：运行库 `/workspace/backups/runtime-db-strict-20270102T030850Z/`。
