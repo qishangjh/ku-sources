@@ -994,7 +994,11 @@ async function checkSourceImpl(source, opts = {}) {
     }
   }
 
-  const allFourPass = (stage.search.status === 'passed' || stage.discovery.status === 'passed')
+  // 严格口径：搜索入口存在（非 not_applicable）时必须以搜索通过为准，发现分支不得兜底搜索失败；
+  // 仅当搜索入口被禁用/不存在（not_applicable）时才允许发现分支作为主分支。
+  const searchPrimary = stage.search.status !== 'not_applicable';
+  const primaryPassed = searchPrimary ? stage.search.status === 'passed' : stage.discovery.status === 'passed';
+  const allFourPass = primaryPassed
     && stage.info.status === 'passed' && stage.toc.status === 'passed' && stage.content.status === 'passed';
 
   // authoritative verdict (diagnostic groups never affect this)
@@ -1002,10 +1006,25 @@ async function checkSourceImpl(source, opts = {}) {
   let verdict = 'valid';
   let disposition = 'ENABLE';
   let errorKind = null;
+  const SEARCH_SOFT_ERROR_KINDS = new Set([
+    'READ_TIMEOUT', 'UNREACHABLE', 'CF_CHALLENGE', 'RATE_LIMITED', 'ANTI_CRAWL_BLOCK', 'HTTP_403', 'HTTP_429',
+  ]);
+  const searchErrKind = String(stage.search.error_kind || '');
+  const searchSoftFail = stage.search.status === 'failed'
+    && (SEARCH_SOFT_ERROR_KINDS.has(searchErrKind) || /^HTTP_5\d\d$/.test(searchErrKind));
   if ([stage.search, stage.discovery, stage.info, stage.toc, stage.content].some((x) => x.status === 'needs_client_test')) {
     verdict = 'needs_client_test'; disposition = 'REVIEW'; errorKind = 'JS_RUNTIME_REQUIRED';
   } else if (allFourPass) {
     verdict = 'valid'; disposition = 'ENABLE';
+  } else if (searchPrimary && stage.search.status === 'failed') {
+    // 搜索失败严格：硬失败（规则未命中/空结果/HTTP 异常）判 rule_mismatch / QUARANTINE；超时/连接失败按软失败 REVIEW
+    if (stage.search.error_kind === 'EMPTY_SEARCH_RESULT') {
+      verdict = 'unknown'; disposition = 'REVIEW'; errorKind = 'EMPTY_SEARCH_RESULT';
+    } else if (searchSoftFail) {
+      verdict = 'unknown'; disposition = 'REVIEW'; errorKind = 'PARTIAL_CHAIN';
+    } else {
+      verdict = 'rule_mismatch'; disposition = 'QUARANTINE'; errorKind = 'CSS_TOKEN_MISS';
+    }
   } else if (stage.search.status === 'failed' && stage.discovery.status === 'failed') {
     verdict = 'rule_mismatch'; disposition = 'QUARANTINE'; errorKind = 'CSS_TOKEN_MISS';
   } else if (stage.search.error_kind === 'EMPTY_SEARCH_RESULT') {

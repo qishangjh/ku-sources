@@ -95,7 +95,8 @@ test('checkSource 在详情阶段先执行 ruleBookInfo.init 并让 @get 字段�
     ruleContent: { content: '#content@text' },
   };
   const result = await checkSource(source, { timeoutMs: 3000, allowPrivate: true });
-  assert.equal(result.verdict, 'valid', JSON.stringify(result.stages));
+  // 严格口径：搜索空结果不再由发现分支兜底判通过，但发现分支仍应完成 checkBook（info/content passed）
+  assert.equal(result.verdict, 'unknown', JSON.stringify(result.stages));
   assert.equal(result.stage_matrix.info.status, 'passed');
   assert.equal(result.stage_matrix.content.status, 'passed');
   assert.ok(result.log.some((l) => String(l.message || '').includes('ruleBookInfo.init=passed')));
