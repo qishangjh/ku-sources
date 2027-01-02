@@ -25,6 +25,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { assertNoPlaintextSecrets, redactDeep } = require('../mvp/src/prompt');
+const { validateS0 } = require('../mvp/src/check');
 const {
   resolveBackupDir, createBackup, listBackups, pruneBackups, inspectBackup, resolveBackupPath,
   DEFAULT_KEEP,
@@ -109,6 +110,13 @@ function isRowSuccessItem(row) {
 }
 function isSuccess(result) {
   return Boolean(result && result.verdict === 'valid' && result.disposition === 'ENABLE');
+}
+/** S0 是离线确定性契约校验：失败时不得被成功基线保护（preserveSuccess）豁免。 */
+function isS0Failure(result) {
+  if (!result || typeof result !== 'object') return false;
+  if (result.error_kind === 'CONTRACT_INVALID') return true;
+  if (Array.isArray(result.s0_errors) && result.s0_errors.length > 0) return true;
+  return false;
 }
 function sleepSync(ms) {
   try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) {}
@@ -605,7 +613,7 @@ class LibraryStore {
       const row = this.get(Number(id));
       if (!row) return null;
       const wasSuccess = row.last_validated_at_ms !== null && row.disposition === 'ENABLE' && row.verdict === 'valid';
-      const protectedBaseline = Boolean(preserveSuccess && wasSuccess && !ok);
+      const protectedBaseline = Boolean(preserveSuccess && wasSuccess && !ok && !isS0Failure(result));
       const effectiveOk = ok || protectedBaseline;
       const report = protectedBaseline ? { ...result, baseline_protected: true, baseline_note: '已有成功基线受保护，本次失败仅作诊断' } : result;
       const group = protectedBaseline ? stripAutoFailTags(splitGroups(row.group_name)).join(',')
@@ -703,7 +711,8 @@ class LibraryStore {
       if (!saved || !saved.id) throw Object.assign(new Error('合并替换一致性校验失败：目标书源未写入'), { code: 'MERGE_CONSISTENCY_FAILED' });
 
       let baselineProtected = false;
-      if (preserveSuccess && baseline && baseline.identity_key === key && rulesCompatible(baseline.source, source)) {
+      if (preserveSuccess && baseline && baseline.identity_key === key && rulesCompatible(baseline.source, source)
+          && validateS0(source).length === 0) {
         const baseGroup = stripAutoFailTags(splitGroups(String(source.bookSourceGroup || ''))).join(',');
         this.db.prepare(`
           UPDATE book_sources SET last_validated_at=?, last_validated_at_ms=?,

@@ -292,3 +292,32 @@ test('手工顺序：默认按 sort_order 展示与导出、子集重排不扰�
     reopened.close();
   } finally { try { store.close(); } catch (_) {} fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('S0 确定性校验失败不得被成功基线保护豁免', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-s0-protect-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('s0', '成功后被判非法'), origin: 'test' });
+    store.recordValidation(a.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    const before = store.get(a.id);
+    assert.ok(before.last_validated_at_ms);
+
+    const after = store.recordValidation(a.id,
+      { verdict: 'invalid', disposition: 'QUARANTINE', error_kind: 'CONTRACT_INVALID', all_four_pass: false, s0_errors: ['bookSourceUrl 非法'] },
+      { failGroup: 'CONTRACT_INVALID', preserveSuccess: true });
+    assert.equal(after.verdict, 'invalid', 'S0 失败不得继续留在 valid');
+    assert.equal(after.disposition, 'QUARANTINE', 'S0 失败不得继续留在 ENABLE');
+    assert.equal(after.last_validated_at_ms, null, 'S0 失败应清除成功时间');
+    assert.equal(after.last_validated_at, null);
+    assert.match(after.group_name, /未通过:CONTRACT_INVALID/);
+    assert.notEqual(after.result.baseline_protected, true, 'S0 失败不应标记 baseline_protected');
+
+    // 合并替换路径同样不得为 S0 非法的合并结果保留成功基线
+    const b = store.upsert({ source: sample('s0b', '合并目标'), origin: 'test' });
+    store.recordValidation(b.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    const badMerged = { ...sample('s0b', '合并结果非法'), bookSourceUrl: '绿柠APP' };
+    const rep = store.replaceGroupWithMerged({ ids: [b.id], source: badMerged });
+    assert.equal(rep.baseline_protected, false, 'S0 非法的合并结果不得保留成功基线');
+    assert.notEqual(rep.item.disposition, 'ENABLE');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

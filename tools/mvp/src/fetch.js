@@ -14,6 +14,8 @@ const { resolvePinnedUrl, makePinnedLookup, redactUrl } = require('./urlGuard');
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 const DEFAULT_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 const hostLocks = new Map();
+const hostLast = new Map();
+const HOST_LAST_TTL_MS = 10 * 60 * 1000;
 const MIN_HOST_INTERVAL_MS = 1000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -35,6 +37,39 @@ function isBrowserChallenge(resp) {
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function pruneHostLast(now) {
+  if (hostLast.size <= 500) return;
+  for (const [host, ts] of hostLast) {
+    if (now - ts > HOST_LAST_TTL_MS) hostLast.delete(host);
+  }
+}
+
+/**
+ * 在目标 host 的礼貌槽位内执行一次请求：
+ * 取锁（同域 1 并发）→ 等满 ≥1000ms 间隔 → 执行 → 记录时间并释放锁。
+ * 重定向每一跳与 403/429/503 每次重试都必须走这里，避免绕过同域限制。
+ * hostLocks 只保存排队链，最后一个持有者释放后立即删除，避免只增不减。
+ */
+async function withHostSlot(host, fn) {
+  const prev = hostLocks.get(host) || Promise.resolve();
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const tail = prev.then(() => gate);
+  hostLocks.set(host, tail);
+  await prev;
+  try {
+    const last = hostLast.get(host) || 0;
+    const wait = Math.max(0, MIN_HOST_INTERVAL_MS - (Date.now() - last));
+    if (wait > 0) await sleep(wait);
+    return await fn();
+  } finally {
+    hostLast.set(host, Date.now());
+    pruneHostLast(Date.now());
+    release();
+    if (hostLocks.get(host) === tail) hostLocks.delete(host);
+  }
+}
 
 function decodeBuffer(buf, charsetHint) {
   const head = buf.subarray(0, 2048).toString('latin1');
@@ -202,23 +237,19 @@ async function httpRequest(rawUrl, opts = {}) {
   const maxRedirects = Number.isFinite(Number(opts.maxRedirects)) ? Math.max(0, Number(opts.maxRedirects)) : MAX_REDIRECTS;
   const started = Date.now();
   const ac = new AbortController();
-  const timer = setTimeout(() => ac.abort(), timeoutMs);
   const onExternalAbort = () => ac.abort();
   if (opts.signal) {
     if (opts.signal.aborted) ac.abort();
     else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
-
-  const first = new URL(String(rawUrl || ''));
-  const host = first.host.toLowerCase();
-  const prev = hostLocks.get(host) || Promise.resolve();
-  let release;
-  const gate = new Promise((r) => { release = r; });
-  hostLocks.set(host, prev.then(() => gate));
-  await prev;
-  const last = hostLocks.get('__last__' + host) || 0;
-  const wait = Math.max(0, MIN_HOST_INTERVAL_MS - (Date.now() - last));
-  if (wait > 0) await sleep(wait);
+  let timer = null;
+  let timerStarted = false;
+  // 超时定时器在取得同域锁并等满间隔后才启动：同域排队不消耗自身超时
+  const startTimeoutTimer = () => {
+    if (timerStarted) return;
+    timerStarted = true;
+    timer = setTimeout(() => ac.abort(), timeoutMs);
+  };
 
   try {
     let currentUrl = rawUrl;
@@ -234,15 +265,27 @@ async function httpRequest(rawUrl, opts = {}) {
     const maxBlockRetries = Number.isFinite(Number(opts.maxBlockRetries))
       ? Math.max(0, Math.min(2, Number(opts.maxBlockRetries))) : 1;
     let retryCount = 0;
+    let pendingPinned = null;
 
     while (true) {
-      // 每次请求（含每次重定向）都重新解析并锁定 DNS，确保校验目标与连接目标一致
+      // 每次请求（含每次重定向/重试）都重新解析并锁定 DNS，确保校验目标与连接目标一致
       let pinned;
-      try { pinned = await resolvePinnedUrl(currentUrl, { allowPrivate: opts.allowPrivate }); }
-      catch (e) { e.redactedUrl = redactUrl(currentUrl); throw e; }
+      if (pendingPinned) {
+        pinned = pendingPinned;
+        pendingPinned = null;
+      } else {
+        try { pinned = await resolvePinnedUrl(currentUrl, { allowPrivate: opts.allowPrivate }); }
+        catch (e) { e.redactedUrl = redactUrl(currentUrl); throw e; }
+      }
       if (ac.signal.aborted) throw Object.assign(new Error('请求超时/取消'), { code: 'REQUEST_ABORTED' });
 
-      const r = await singleRequest(pinned, { method, headers, body, maxBytes, signal: ac.signal });
+      const host = pinned.url.host.toLowerCase();
+      // 每一跳/每次重试都重新取同域锁、等满间隔，再发包并在槽位内记录完成时间
+      const r = await withHostSlot(host, async () => {
+        startTimeoutTimer();
+        if (ac.signal.aborted) throw Object.assign(new Error('请求超时/取消'), { code: 'REQUEST_ABORTED' });
+        return singleRequest(pinned, { method, headers, body, maxBytes, signal: ac.signal });
+      });
       const status = r.resp.statusCode || 0;
       const location = r.resp.headers.location;
       if (REDIRECT_STATUSES.has(status) && location) {
@@ -256,6 +299,7 @@ async function httpRequest(rawUrl, opts = {}) {
           headers = Object.fromEntries(Object.entries(headers).filter(([k]) => !CREDENTIAL_HEADERS.has(k.toLowerCase())));
         }
         currentUrl = nextUrl;
+        pendingPinned = nextPinned;
         redirectCount++;
         if (status === 303) { method = 'GET'; body = undefined; }
         continue;
@@ -272,9 +316,9 @@ async function httpRequest(rawUrl, opts = {}) {
         retryCount++;
         await sleep(RETRY_BACKOFF_MS);
         if (ac.signal.aborted) throw Object.assign(new Error('请求超时/取消'), { code: 'REQUEST_ABORTED' });
+        pendingPinned = pinned; // 同一 URL 重试，复用本次 DNS 锁定结果
         continue;
       }
-      hostLocks.set('__last__' + host, Date.now());
       return {
         ok: status >= 200 && status < 300, status, url: currentUrl, finalUrl: currentUrl,
         method, contentType: ct, charset, body: text, bytes: r.bytes,
@@ -284,9 +328,8 @@ async function httpRequest(rawUrl, opts = {}) {
       };
     }
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort);
-    release();
   }
 }
 
@@ -294,4 +337,4 @@ function httpGet(url, opts = {}) {
   return httpRequest(url, { ...opts, method: 'GET' });
 }
 
-module.exports = { httpGet, httpRequest, decodeBuffer, isBrowserChallenge, MIN_HOST_INTERVAL_MS, MAX_BYTES };
+module.exports = { httpGet, httpRequest, decodeBuffer, isBrowserChallenge, MIN_HOST_INTERVAL_MS, MAX_BYTES, __debugHostLocks: () => ({ locks: hostLocks.size, last: hostLast.size }) };
