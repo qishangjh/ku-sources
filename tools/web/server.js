@@ -588,13 +588,68 @@ function createManualSessionStore(ttlMs = MANUAL_SESSION_TTL_MS) {
 // 数据版本号记忆化：读路径（列表/统计/分组/分面）按 store 数据版本号缓存，写事务提交后版本递增自动失效
 const libCaches = new WeakMap();
 const LIB_CACHE_MAX = 200;
+// 写后增量补丁上限：一次写事务触碰的 id 不超过该值时只替换受影响行，避免重跑全表查询与 brief 构造
+const PATCH_MAX_IDS = 30;
+
+/**
+ * 写后首读增量补丁：store 记录了每个写事务触碰的书源 id（changesSince）。
+ * 小批量单行更新（批量校验逐条写库、改分组、编辑书源等）只重算受影响行的 brief 并就地替换到
+ * 已缓存的 scoped 列表里；重排/删除批量/恢复等无法安全补丁的变化仍走整表失效。
+ * 仅对「手动顺序」与「按 id」两种稳定排序补丁（其余排序的位置依赖多字段，直接失效更稳妥）。
+ */
+function patchLibraryCache(store, entry, ver) {
+  const delta = typeof store.changesSince === 'function' ? store.changesSince(entry.version) : null;
+  if (!delta || delta.full || !delta.ids.length || delta.ids.length > PATCH_MAX_IDS) return false;
+  const scoped = [];
+  for (const [key, value] of entry.map) {
+    if (!key.startsWith('lib|scoped|')) continue;
+    const parts = key.split('|'); // lib | scoped | days | scope | sort
+    if (parts[4] !== 'manual' && parts[4] !== 'id') continue;
+    scoped.push({ key, value, days: Number(parts[2]), scope: parts[3], sort: parts[4] });
+  }
+  if (!scoped.length) return false;
+  const updates = new Map();
+  try {
+    for (const id of delta.ids) {
+      const row = store.get(id);
+      updates.set(id, row ? briefItem(row) : null); // null 表示该行已删除
+    }
+  } catch (_) { return false; }
+  for (const { key, value, days, scope, sort } of scoped) {
+    const arr = Array.isArray(value) ? value : [];
+    const existing = new Set(arr.map((x) => x.id));
+    let next = [];
+    for (const item of arr) {
+      if (!updates.has(item.id)) { next.push(item); continue; }
+      const fresh = updates.get(item.id);
+      if (fresh) next.push(fresh);
+    }
+    for (const [id, fresh] of updates) {
+      if (fresh && !existing.has(id)) next.push(fresh);
+    }
+    if (scope !== 'all') next = applyLegacyScope(next, scope, days);
+    if (sort === 'id') next.sort((a, b) => a.id - b.id);
+    entry.map.set(key, next);
+  }
+  // 派生缓存（matched/meta/stats/groups/options）依赖过滤与统计结果，按需重算
+  for (const key of [...entry.map.keys()]) {
+    if (!key.startsWith('lib|scoped|')) entry.map.delete(key);
+  }
+  return true;
+}
+
 function memoLibrary(store, key, compute) {
   const ver = typeof store.dataVersion === 'function' ? store.dataVersion() : null;
   if (ver === null) return compute();
   let entry = libCaches.get(store);
   if (!entry) { entry = { version: ver, map: new Map() }; libCaches.set(store, entry); }
-  // 版本递增后旧版本条目不再可达：整表清空，避免每次写入都遗留一份全量 brief 缓存（内存随写次数线性增长）
-  if (entry.version !== ver) { entry.map.clear(); entry.version = ver; }
+  if (entry.version !== ver) {
+    // 优先增量补丁；无法安全补丁时整表清空，避免旧版本条目滞留（内存随写次数线性增长）
+    let patched = false;
+    try { patched = patchLibraryCache(store, entry, ver); } catch (_) { patched = false; }
+    if (!patched) entry.map.clear();
+    entry.version = ver;
+  }
   const cache = entry.map;
   if (cache.has(key)) return cache.get(key);
   const value = compute();

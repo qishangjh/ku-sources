@@ -425,3 +425,39 @@ test('stats 成功口径拆解（本地/客户端/诊断基线/无报告基线�
     assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('变更日志：单行写记录受影响 id，重排/多版本间隔返回 null 要求整体失效', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-changelog-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('cl-a', '日志A'), origin: 'test' });
+    const b = store.upsert({ source: sample('cl-b', '日志B'), origin: 'test' });
+    // upsert 新建行也应记录 id
+    let v = store.dataVersion();
+    assert.deepEqual(store.changesSince(0).ids.sort((x, y) => x - y), [a.id, b.id].sort((x, y) => x - y));
+
+    store.updateGroup(a.id, '日志分组');
+    assert.deepEqual(store.changesSince(v), { ids: [a.id], full: false });
+    v = store.dataVersion();
+
+    store.recordValidation(b.id, { verdict: 'invalid', disposition: 'REVIEW', error_kind: 'NETWORK' });
+    assert.deepEqual(store.changesSince(v), { ids: [b.id], full: false });
+    v = store.dataVersion();
+
+    // 连续多次写：合并所有受影响 id
+    store.updateGroup(a.id, '日志分组2');
+    store.delete([b.id], { skipBackup: true });
+    assert.deepEqual(store.changesSince(v).ids.sort((x, y) => x - y), [a.id, b.id].sort((x, y) => x - y));
+
+    // 重排无法用单行补丁表达 → 返回 null
+    const v2 = store.dataVersion();
+    store.reorder([a.id]);
+    assert.equal(store.changesSince(v2), null);
+    // 当前版本无变更
+    assert.deepEqual(store.changesSince(store.dataVersion()), { ids: [], full: false });
+    // 未记录变更的分组目录操作后版本号递增，但日志出现空档 → 返回 null
+    const v3 = store.dataVersion();
+    store.createGroup('空分组日志');
+    assert.equal(store.changesSince(v3), null);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

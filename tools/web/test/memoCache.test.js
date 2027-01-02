@@ -59,3 +59,35 @@ test('写入触发版本递增后，旧版本列表缓存条目被清理且列�
     assert.ok(size <= 10, `第 ${i + 1} 轮写后旧版本缓存应已清理，实际条目数 ${size}`);
   }
 });
+
+test('单行更新走增量补丁：不重跑全表查询且列表/分组统计反映最新数据', async () => {
+  const first = await getJson('/api/library?page=1&pageSize=20');
+  const id = first.data.items[0].id;
+  let calls = 0;
+  const orig = store.listForFilter.bind(store);
+  store.listForFilter = (...args) => { calls += 1; return orig(...args); };
+  try {
+    const before = await getJson('/api/library?page=1&pageSize=20');
+    assert.equal(before.data.items.length, 20);
+    assert.equal(calls, 0, '命中缓存不应重新查询全表');
+
+    store.updateGroup(id, '增量补丁组');
+    const after = await getJson('/api/library?page=1&pageSize=20');
+    assert.equal(calls, 0, '单行更新后应走增量补丁，不重新全表查询');
+    const row = after.data.items.find((x) => x.id === id);
+    assert.ok(String(row.group_name || '').includes('增量补丁组'), '补丁后的列表应包含最新分组');
+    assert.ok(after.data.groups.groups.some((g) => g.name === '增量补丁组'), '分组统计应同步更新');
+    assert.ok(after.data.facets.options.group.some((o) => o.key === '增量补丁组'), '分面计数应同步更新');
+    assert.ok(memoCacheSize(store) <= 10, '补丁后缓存条目数应保持有限');
+
+    // 重排属于整体失效变化：仍应正确返回新顺序
+    const vBefore = store.dataVersion();
+    store.reorder([id, first.data.items[1].id]);
+    assert.ok(store.dataVersion() > vBefore);
+    const reordered = await getJson('/api/library?page=1&pageSize=20');
+    assert.equal(reordered.data.items.length, 20);
+  } finally {
+    store.listForFilter = orig;
+    store.updateGroup(id, '');
+  }
+});

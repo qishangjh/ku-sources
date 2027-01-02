@@ -312,3 +312,10 @@
   - `jobs` 全部查询/更新改用预编译语句，`progress.recent` 紧凑化（仅保留表格实时渲染字段），合并 current_item 与 progress_json 写入为单条 UPDATE。
   - MVP `check.js` 的详情/目录/正文页 DOM 按需解析一次并通过 `getDoc` 复用，`evalField`/行级提取共享当前 cheerio 实例；`fetch.js` 调整并发连接上限判定。
 - **测试**：新增 `rulesDocReuse.test.js` 3 项、`memoCache.test.js` 1 项、`store.test.js` 2 项、`jobs.test.js` 1 项、`sandboxJsLibCache.test.js` 1 项、`server.test.js` 1 项；`npm test` **280/280**（MVP 181 + DB 41 + Web 58）。
+
+## 2027-01-02 · 写后首读增量补丁（列表缓存不整表重建）
+
+- **store 变更日志**：`withTransaction` 顶层提交时记录本事务触碰的书源 id（`_noteChange` / `_noteFullChange`），新增 `changesSince(version)`；历史裁剪、未记录变更（如分组目录操作）或重排等结构变化返回 `null` 表示需整体失效。
+- **服务端增量补丁**：`memoLibrary` 在版本变化时优先调用 `patchLibraryCache`——仅对受影响 id 重新 `store.get` + `briefItem`，就地替换/删除/追加到已缓存的 `lib|scoped|*` 列表（支持 manual / id 排序，并按 scope 重新套用旧口径过滤），其余 matched/meta/stats/groups 派生缓存按需重算；超过 30 个 id、非稳定排序或 `changesSince` 返回 `null` 时回退整表清空。
+- **实测**（1768 条种子库，单条更新后首读 `/api/library?page=1&pageSize=50`）：中位 **32.3ms → 10.4ms**，p90 **34.2ms → 15.9ms**；批量校验逐条写库期间轮询不再每次全表 `json_extract` 与重建 1768 条 brief。
+- **测试**：新增 `store.test.js` 变更日志 1 项、`memoCache.test.js` 增量补丁 1 项；修正 `report-fixes.test.js` 的 README 基线断言；`npm test` **282/282**（MVP 181 + DB 42 + Web 59）。

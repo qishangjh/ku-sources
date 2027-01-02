@@ -152,6 +152,10 @@ class LibraryStore {
     }
     this._txDepth = 0;
     this._savepointSeq = 0;
+    // 变更日志：记录每个写事务触碰的书源 id，供上层列表缓存做增量补丁；
+    // full=true 表示结构/顺序变化（重排、恢复等）必须整体失效。
+    this._changeLog = [];
+    this._pendingChange = null;
     this._closed = true;
     this.db = null;
     this.migrationReport = null;
@@ -213,6 +217,8 @@ class LibraryStore {
   reopen() {
     if (!this._closed) this.close();
     this._dataVersion = (this._dataVersion || 0) + 1;
+    this._changeLog = [];
+    this._pendingChange = null;
     this._open();
     this._configure();
     this.migrationReport = runMigrations(this.db, {
@@ -250,8 +256,10 @@ class LibraryStore {
         throw e;
       }
     }
+    const outerChange = this._pendingChange;
     for (let attempt = 0; ; attempt++) {
       let began = false;
+      this._pendingChange = { ids: new Set(), full: false };
       try {
         this.db.exec(immediate ? 'BEGIN IMMEDIATE' : 'BEGIN');
         began = true;
@@ -260,9 +268,16 @@ class LibraryStore {
         if (r && typeof r.then === 'function') throw new Error('事务回调必须是同步函数');
         this.db.exec('COMMIT');
         this._txDepth = 0;
+        const pending = this._pendingChange;
+        this._pendingChange = outerChange;
         this._dataVersion += 1;
+        if (pending && (pending.full || pending.ids.size)) {
+          this._changeLog.push({ version: this._dataVersion, full: pending.full, ids: pending.full ? [] : [...pending.ids] });
+          if (this._changeLog.length > 200) this._changeLog.splice(0, this._changeLog.length - 200);
+        }
         return r;
       } catch (e) {
+        this._pendingChange = outerChange;
         if (began) {
           try { this.db.exec('ROLLBACK'); } catch (_) {}
         }
@@ -274,6 +289,43 @@ class LibraryStore {
         throw e;
       }
     }
+  }
+
+  /** 记录本事务内变更的书源 id；full=true 表示缓存必须整体失效。 */
+  _noteChange(id, { full = false } = {}) {
+    const pending = this._pendingChange;
+    if (!pending) return;
+    if (full) { pending.full = true; return; }
+    const n = Number(id);
+    if (Number.isInteger(n)) pending.ids.add(n);
+  }
+
+  _noteFullChange() {
+    if (this._pendingChange) this._pendingChange.full = true;
+  }
+
+  /**
+   * 查询自 version 以来提交的变更（供上层做增量缓存补丁）。
+   * 返回 { ids, full }；若历史已被裁剪、存在未记录变更（如分组目录调整）或发生整体变化，返回 null 表示需整体失效。
+   */
+  changesSince(version) {
+    const v = Number(version);
+    if (!Number.isFinite(v)) return null;
+    if (v === this._dataVersion) return { ids: [], full: false };
+    if (v > this._dataVersion) return null;
+    const log = this._changeLog || [];
+    if (!log.length) return null;
+    const ids = new Set();
+    let expect = v + 1;
+    for (const e of log) {
+      if (e.version < expect) continue;
+      if (e.version !== expect) return null;
+      if (e.full) return null;
+      for (const id of e.ids) ids.add(id);
+      expect += 1;
+    }
+    if (expect !== this._dataVersion + 1) return null;
+    return { ids: [...ids], full: false };
   }
 
   /** 需要时手动 checkpoint（WAL）。 */
@@ -501,6 +553,7 @@ class LibraryStore {
     const json = JSON.stringify(source);
     this._prepare('UPDATE book_sources SET group_name=?, source_json=?, source_hash=? WHERE id=?')
       .run(group, json, sourceHash(source), Number(id));
+    this._noteChange(id);
     return opts.returnItem === false ? null : this.get(Number(id));
   }
 
@@ -532,6 +585,7 @@ class LibraryStore {
           changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, key
         );
         this.syncGroupsForName(groupName);
+        this._noteChange(existing.id);
         return { ...this.getByKey(key), updated: true, rules_changed: changed };
       }
       this._prepare(`
@@ -542,7 +596,9 @@ class LibraryStore {
         Number(source.bookSourceType ?? 0), groupName, json, hash,
         String(origin), safeNotes, safeTpl, now, now, this.nextSortOrder());
       this.syncGroupsForName(groupName);
-      return { ...this.getByKey(key), updated: false, rules_changed: false };
+      const inserted = this.getByKey(key);
+      if (inserted) this._noteChange(inserted.id);
+      return { ...inserted, updated: false, rules_changed: false };
     });
   }
 
@@ -742,6 +798,7 @@ class LibraryStore {
         effectiveOk ? 'ENABLE' : String(result.disposition || 'REVIEW'),
         effectiveOk ? 1 : 0, JSON.stringify(report), String(logMd || ''), String(promptMd || ''), now,
         group, Number(id));
+      this._noteChange(id);
       return this.get(Number(id));
     });
   }
@@ -776,6 +833,7 @@ class LibraryStore {
       `).run(key, String(source.bookSourceName || ''), String(source.bookSourceUrl || ''), Number(source.bookSourceType ?? 0),
         group, json, hash, now,
         changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, changed ? 1 : 0, Number(id));
+      this._noteChange(id);
       this.syncGroupsForName(group);
       return { ...this.get(Number(id)), rules_changed: changed };
     });
@@ -790,6 +848,7 @@ class LibraryStore {
       const ph = chunk.map(() => '?').join(',');
       count += this._prepare(`DELETE FROM book_sources WHERE id IN (${ph})`).run(...chunk).changes;
     }
+    for (const id of list) this._noteChange(id);
     return count;
   }
 
@@ -890,11 +949,11 @@ class LibraryStore {
           if (!moreSpecific) continue;
           const base = stripAutoFailTags(splitGroups(cur)).join(',');
           const group = mergeFailGroup(base, label, false);
-          if (group && group !== cur) { stmt.run(group, r.id); updated += 1; }
+          if (group && group !== cur) { stmt.run(group, r.id); this._noteChange(r.id); updated += 1; }
           continue;
         }
         const group = mergeFailGroup(cur, label, false);
-        if (group && group !== cur) { stmt.run(group, r.id); updated += 1; }
+        if (group && group !== cur) { stmt.run(group, r.id); this._noteChange(r.id); updated += 1; }
       }
       return updated;
     });
@@ -927,6 +986,7 @@ class LibraryStore {
     `).run(checkedAt, ok ? checkedAt : null, Number.isFinite(ms) ? ms : null,
       String(rec.verdict || 'unknown'), String(rec.disposition || 'REVIEW'),
       rec.all_four_pass ? 1 : 0, JSON.stringify(summary), Number(id));
+    this._noteChange(id);
     return this.get(id);
   }
 
@@ -1033,6 +1093,7 @@ class LibraryStore {
         if (changes !== 1) throw Object.assign(new Error('客户端校验合并一致性校验失败 #' + row.id), { code: 'CLIENT_MERGE_CONSISTENCY_FAILED' });
         rowCache.set(row.id, { ...row, group_name: group, source_json: sourceJson, source_hash: sourceHashValue });
         if (ok) success += 1; else failed += 1;
+        this._noteChange(row.id);
         updatedIds.push(row.id);
       }
       return {
@@ -1201,6 +1262,7 @@ class LibraryStore {
     const ids = [...new Set((orderedIds || []).map(Number).filter(Number.isInteger))];
     if (!ids.length) return { updated: 0, order: [] };
     return this.withTransaction(() => {
+      this._noteFullChange(); // 排序位置变化无法靠单行补丁表达，整体失效缓存
       const rows = this._prepare('SELECT id, sort_order FROM book_sources ORDER BY sort_order ASC, id ASC').all();
       const all = rows.map((r) => r.id);
       const existing = new Set(all);
