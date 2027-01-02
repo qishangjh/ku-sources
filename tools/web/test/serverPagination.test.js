@@ -58,7 +58,7 @@ function oldDistinctOptions(items, filters, col) {
     key,
     label: col === 'group' ? (key === '__empty__' ? '（空分组）' : key) : (key === '__empty__' ? '（未知类型）' : key),
     count,
-  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh'));
 }
 
 let server, base, store;

@@ -231,3 +231,11 @@
 - 删除带 `未通过:网站失效` 标签的 **570** 条（全部为新增源、无成功基线）→ 运行库总数 **2338 → 1768**，成功 **424 → 564**。
 - 种子库由运行库 `VACUUM INTO` 重新生成（清空 `backup_records`，`integrity_check=ok`）：**1768 条 / 成功 564**（local 203 / client 307 / diagnostic 54），审核标记 151 条；原种子库备份至 `/workspace/backups/seed-db-20270102-full-20270101T171031Z/`。
 - 同步 Web 真实库基线测试断言（1768 / 564 / 203 / 510 / 分页 36 页）与 README 统计；`npm test` **256/256**、Python `unittest discover` **54/54**。
+
+## 2027-01-02 · 礼貌层并发/超时修复与 S0 失败不再受成功基线保护
+
+- **问题 1**：`fetch.js` 超时定时器在取得同域锁之前启动，同域排队会消耗自身超时（健康站点 300ms × 同域并发 3 × 超时 1500ms，第 2/3 个被误判 `REQUEST_ABORTED`）。修复：超时定时器移到取得同域锁并等满间隔之后启动。
+- **问题 2**：403/429/503 重试与重定向绕过了「同域 1 并发 + ≥1000ms 间隔」（实测 403 重试间隔 405ms，跨域重定向不锁目标域）。修复：新增 `withHostSlot(host, fn)` 统一封装「取锁→等满间隔→发包→记录完成时间→释放锁」，重定向每一跳与每次重试都走该槽位；`hostLocks` 释放后立即删除、`hostLast` 独立存储并带 TTL 清理。
+- **问题 3**：`store.recordValidation` 的成功基线保护未区分 S0 确定性失败，564 条 `valid+ENABLE` 中有 10 条 S0 不通过（7 条 `bookSourceUrl` 非 http(s)、2 条缺必需规则键、1 条「书库」）。修复：`isS0Failure()` 命中 `CONTRACT_INVALID`/`s0_errors` 时无视 `preserveSuccess` 直接写 `invalid / QUARANTINE`；`replaceGroupWithMerged` 的基线保护同样要求 `validateS0(source)` 通过。
+- 清理：运行库中 10 条 S0 失败的成功源已降级为 `invalid / QUARANTINE`（分组追加 `未通过:CONTRACT_INVALID`，清除成功时间），成功 564 → **554**（local 203 / client 297 / diagnostic 54）；种子库由运行库 `VACUUM INTO` 重建（1768 条 / 成功 554 / invalid 487），同步测试断言与 README 统计。
+- 新增回归：`fetch.test.js` 4 项（排队不消耗超时、403 重试间隔、跨域重定向同域锁、hostLocks 清理）、`store.test.js` 1 项（S0 失败不受保护 + 合并路径校验）。
