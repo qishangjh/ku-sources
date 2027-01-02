@@ -299,3 +299,16 @@
   - 常驻 worker 池默认 4 → 8（上限 16，`KU_SANDBOX_WORKERS` 可覆盖）。
   - CLI `validate --workers` 上限 10 → 24（跨域源批量校验可继续提速）。
 - **测试**：新增 `sandboxJsLibCache.test.js` 2 项、`store.test.js` 摘要一致性 1 项、`serverPagination.test.js` 分页缓存与前端 v1 断言 2 项；`npm test` **271/271**（MVP 177 + DB 37 + Web 57）、Python **54/54**。
+
+## 2027-01-02 · P1 修复与 SQL 读写优化（jsLib 缓存一致性 / memo 清理 / 语句缓存）
+
+- **P1 修复**：
+  - 常驻沙箱 worker 与父进程的 jsLib 缓存统一为容量 4 的 LRU 并同序淘汰；worker 未命中时显式返回 `jsLibMiss`，父进程重发完整 jsLib 重试一次，避免静默在无 jsLib 环境下求值。
+  - `memoLibrary` 按数据版本整表清理旧条目（不再按 `version|key` 累积），写入触发版本递增后释放旧版本全量缓存，修复内存随写次数线性增长。
+  - `/api/library/reorder` 响应不再回传全量书源 brief（前端保存后自行 `refreshLib()`），响应由 ~1.4MB 降至仅重排统计；`dedupe`/`update` 改用 `listForFilter({ summary: true, withSource: true })` 窄投影，`merge-client` 改用 `listLite()`。
+- **SQL/DB 优化**：
+  - `store` 增加 `_prepare` 语句缓存；连接初始化补充 `busy_timeout/foreign_keys/temp_store=MEMORY`，并启用 `mmap_size=256MB` 减少页拷贝。
+  - `reorder` 子集重排改为增量更新未命中行；删除改为分块 `WHERE id IN (...)` 批量执行；`stats`/`groupStats` 下推到 SQL 聚合；`applyClientValidation` 批量预取窄行（id/分组/source_json/source_hash），不再逐条 `SELECT *` 解析大 `report_json`。
+  - `jobs` 全部查询/更新改用预编译语句，`progress.recent` 紧凑化（仅保留表格实时渲染字段），合并 current_item 与 progress_json 写入为单条 UPDATE。
+  - MVP `check.js` 的详情/目录/正文页 DOM 按需解析一次并通过 `getDoc` 复用，`evalField`/行级提取共享当前 cheerio 实例；`fetch.js` 调整并发连接上限判定。
+- **测试**：新增 `rulesDocReuse.test.js` 3 项、`memoCache.test.js` 1 项、`store.test.js` 2 项、`jobs.test.js` 1 项、`sandboxJsLibCache.test.js` 1 项、`server.test.js` 1 项；`npm test` **280/280**（MVP 181 + DB 41 + Web 58）。

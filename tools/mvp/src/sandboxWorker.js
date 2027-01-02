@@ -66,6 +66,9 @@ async function runOnce() {
 function runResident() {
   let buffer = '';
   const jsLibCache = new Map();
+  // 与父进程（sandboxProcess.js JSLIB_CACHE_MAX）保持一致的 LRU 容量：
+  // 父进程只有在确认 worker 仍持有该 hash 时才只发 hash，两侧必须同序淘汰。
+  const JSLIB_CACHE_MAX = 4;
   process.stdin.setEncoding('utf-8');
   process.stdin.on('data', (chunk) => {
     buffer += chunk;
@@ -87,15 +90,25 @@ function runResident() {
       }
       const payload = req && req.payload && typeof req.payload === 'object' ? req.payload : {};
       // 同一常驻 worker 复用已传输的 jsLib：仅首次带完整内容，后续按 hash 取缓存
+      let jsLibMiss = false;
       if (payload.jsLibHash) {
         if (typeof payload.jsLib === 'string' && payload.jsLib) {
-          if (jsLibCache.size >= 4) jsLibCache.clear();
+          if (jsLibCache.has(payload.jsLibHash)) jsLibCache.delete(payload.jsLibHash);
           jsLibCache.set(payload.jsLibHash, payload.jsLib);
+          while (jsLibCache.size > JSLIB_CACHE_MAX) jsLibCache.delete(jsLibCache.keys().next().value);
         } else if (jsLibCache.has(payload.jsLibHash)) {
-          payload.jsLib = jsLibCache.get(payload.jsLibHash);
+          const cached = jsLibCache.get(payload.jsLibHash);
+          jsLibCache.delete(payload.jsLibHash);
+          jsLibCache.set(payload.jsLibHash, cached);
+          payload.jsLib = cached;
+        } else {
+          // 缓存未命中：显式告知父进程，由父进程重发完整 jsLib，避免静默在无 jsLib 环境下执行
+          jsLibMiss = true;
         }
       }
-      process.stdout.write(JSON.stringify({ id, result: runPayload(payload) }) + '\n');
+      const result = runPayload(payload);
+      if (jsLibMiss) result.jsLibMiss = true;
+      process.stdout.write(JSON.stringify({ id, result }) + '\n');
     }
   });
   process.stdin.on('end', () => process.exit(0));

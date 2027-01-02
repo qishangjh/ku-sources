@@ -410,6 +410,8 @@ test('批量校验进度：运行中轮询 /api/library/validate/status 能看�
   assert.ok(Array.isArray(mid.data.progress.active) && mid.data.progress.active.length === 1, '应能看到当前进行中的书源');
   assert.ok(Array.isArray(mid.data.progress.recent) && mid.data.progress.recent.length >= 1, '应返回最近完成的行用于实时刷新表格');
   assert.match(mid.data.progress.recent[0].group_name, /未通过:/, '失败行的分组应实时带上未通过原因');
+  assert.equal(mid.data.progress.recent[0].log_md, undefined, '进度 recent 不应携带 log_md 大字段');
+  assert.equal(mid.data.progress.recent[0].prompt_md, undefined, '进度 recent 不应携带 prompt_md 大字段');
   const done = await task;
   assert.equal(done.total, 3);
   const after = await getWeb(web.address().port, '/api/library/validate/status');
@@ -526,7 +528,10 @@ test('源库分组与顺序 API：分组管理、批量打标签、手工排序�
 
   const reordered = await post('/api/library/reorder', { ordered_ids: [c.id, a.id, b.id] });
   assert.equal(reordered.status, 200);
-  assert.deepEqual(reordered.data.items.map((x) => x.id), [c.id, a.id, b.id]);
+  assert.equal(reordered.data.updated, 3);
+  assert.equal(reordered.data.items, undefined);
+  const afterReorder = await getWeb(webPort, '/api/library?sort=manual');
+  assert.deepEqual(afterReorder.data.items.map((x) => x.id), [c.id, a.id, b.id]);
   const exported = await post('/api/library/export', { scope: 'successful' });
   assert.equal(exported.data.count, 0);
   const all = await post('/api/library/export', { scope: 'selected', ids: [c.id, a.id, b.id] });

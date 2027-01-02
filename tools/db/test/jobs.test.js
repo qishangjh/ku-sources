@@ -319,3 +319,38 @@ test('completeItem 幂等保护：重复调用不会重复计数', async () => {
     assert.deepEqual(jm.getJobItems(job.id)[0].result, { ok: 1 }, '二次完成不得覆盖首次结果');
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('progress.recent 紧凑存储：只保留渲染字段，不落库 log_md/prompt_md 等大字段', async () => {
+  const tmp = tmpDir();
+  const store = new LibraryStore(path.join(tmp, 'recent.sqlite'), { autoBackup: false });
+  try {
+    const jm = new JobManager(store, { maxConcurrent: 1 });
+    const big = 'x'.repeat(5000);
+    jm.registerHandler('compact', {
+      processItem(item, job, ctx) {
+        const brief = {
+          id: item.payload.source_id, name: '书源A', url: 'https://example.com', type: 0, type_label: '小说',
+          group_name: '综合书源,未通过:搜索失效', successful: false, error_type: 'PARTIAL_CHAIN',
+          error_label: '部分链路失败（搜索）', failed_stages: ['搜索'], verdict: 'rule_mismatch', disposition: 'REVIEW',
+          diagnostic: null, notes: '备注', template: 'tpl', identity_key: 'k', origin: 'test',
+          success_label: '历史基线成功', log_md: big, prompt_md: big,
+        };
+        ctx.completeItem(brief, { success: false, brief });
+      },
+    });
+    const job = jm.createJob({ type: 'compact', items: [{ key: 'a', label: '书源A', payload: { source_id: 1 } }] });
+    jm.enqueue(job.id);
+    await jm.waitForJob(job.id, { timeoutMs: 5000 });
+    const progress = jm.getJob(job.id).progress;
+    assert.equal(progress.recent.length, 1);
+    const r = progress.recent[0];
+    assert.equal(r.id, 1);
+    assert.equal(r.group_name, '综合书源,未通过:搜索失效');
+    assert.equal(r.error_label, '部分链路失败（搜索）');
+    assert.equal(r.ok, false);
+    assert.equal(r.log_md, undefined, 'recent 不应写入 log_md');
+    assert.equal(r.prompt_md, undefined, 'recent 不应写入 prompt_md');
+    assert.equal(r.notes, undefined, 'recent 不应写入备注等非渲染字段');
+    assert.ok(JSON.stringify(progress.recent).length < 2000, 'recent 应为紧凑结构');
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

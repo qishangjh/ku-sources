@@ -117,7 +117,7 @@ git clone https://github.com/qishangjh/ku-sources.git && cd ku-sources
 npm run setup     # 仅首次：安装唯一外部依赖 cheerio（需要 Node 22+，SQLite 用内置 node:sqlite）
 npm start         # 启动 Web：http://127.0.0.1:8765
 npm run stats     # 命令行看源库统计（总数 / 校验成功 / 待重测）
-npm test          # 全部离线回归（MVP 177 + DB 37 + Web 57 = 271）
+npm test          # 全部离线回归（MVP 181 + DB 41 + Web 58 = 280）
 ```
 
 种子库 `tools/db/data/library.sqlite` 已随仓库提交（1768 条：校验成功 272、未通过 1496，含审核标记 149 条与手机客户端校验合并结果），克隆后无需导入即可直接使用：首次启动自动复制到用户运行库 `.runtime/library.sqlite` 并完成版本化迁移，种子库本身只读；`.runtime/` 是本机运行库、备份与临时目录，不进仓库。可用 `BOOKSOURCE_DB` 指定其他用户运行库路径、`BOOKSOURCE_BACKUP_DIR` 指定备份目录。
@@ -223,7 +223,7 @@ python3 scripts/client_evidence.py apply --report <report.json> --out <derived.j
 
 # 离线回归测试（须在 world-traversable 路径运行，见下方环境说明）
 python3 -m unittest discover -s scripts -p 'test_*.py'
-(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（271 项）
+(cd tools/mvp && npm test) && (cd tools/db && npm test) && (cd tools/web && npm test)   # 或根目录 npm test（280 项）
 python3 scripts/scan_credentials.py --json                                            # 统一凭据形态门禁，命中退出码 1
 ```
 
@@ -231,7 +231,7 @@ python3 scripts/scan_credentials.py --json                                      
 
 - **依赖**：Node.js ≥22（内置 `node:test`），`npm run setup` 安装唯一第三方依赖 `cheerio`；Python 3.11（仅标准库 `unittest`）；JDK 17+ / Maven 3.8+ 仅在需要运行 `poc/rules-engine/build-jvm.sh` 双引擎对照时安装。
 - **路径可遍历要求**：独立低权限 JS 沙箱以 `nobody` 降权运行，要求源码所在路径对低权限用户可遍历。请在 `/workspace` 等 world-traversable 路径克隆与测试；若置于 `/root` 为 `drwx------` 的私有深层目录，会出现约 36 项 `JS_SANDBOX_ISOLATION_ERROR` **环境误报**（非代码回归）。
-- **现行门禁基线**：`npm test` **271/271**（MVP 177 + DB 37 + Web 57）、Python `unittest discover` **54/54**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
+- **现行门禁基线**：`npm test` **280/280**（MVP 181 + DB 41 + Web 58）、Python `unittest discover` **54/54**（含 SEC-01 扫描器 8 项）、`validate_json.py --input sources/verified.json --expected-type -1 --allow-root-collisions` **223/223**、POC 双引擎 **12/12**；`scripts/scan_credentials.py --json` 凭据形态扫描按 §10.4 门禁执行（未授权脱敏前，`sources/excluded-389.json` 存在 1 处已上报的历史残留）。
 
 ## 目录结构（工具主线）
 

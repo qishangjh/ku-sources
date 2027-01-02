@@ -298,9 +298,10 @@ function pickRule(ruleObj, keys) {
 async function evalField(expr, html, baseUrl, stepLog, fieldName, ctx = {}, jsCtx = {}) {
   if (!expr) return { value: '', status: 'skipped', events: [] };
   const start = Date.now();
-  const r = evaluateRule(expr, html, baseUrl, { vars: jsCtx.vars });
+  const { $, getDoc, ...restJsCtx } = jsCtx;
+  const r = evaluateRule(expr, html, baseUrl, { vars: jsCtx.vars, $, getDoc });
   if (r.needsJs) {
-    const js = await runRuleJs(r.jsCode, { html, baseUrl, ...ctx, ...jsCtx });
+    const js = await runRuleJs(r.jsCode, { html, baseUrl, ...ctx, ...restJsCtx });
     const passed = js.ok === true && String(js.value ?? '').trim() !== '';
     stepLog.push({
       field: fieldName, status: passed ? 'passed' : 'needs_client_test',
@@ -338,16 +339,16 @@ async function extractFirstBook(html, baseUrl, rule, branch, stepLog, jsCtx = {}
   let fieldNeedsJs = false;
   const jsEvents = [];
   for (let i = 0; i < sel.elements.length; i++) {
-    const rootHtml = $.html(sel.elements.eq(i));
-    const $d = loadDoc(rootHtml);
+    const rootEl = sel.elements.eq(i);
+    const rootHtml = $.html(rootEl);
     const evalRel = async (expr) => {
       if (!expr) return { value: '', needsJs: false };
-      const r = evaluateRule(expr, rootHtml, baseUrl, { $: $d, root: $d.root(), vars: jsCtx.vars });
+      const r = evaluateRule(expr, rootHtml, baseUrl, { $, root: rootEl, vars: jsCtx.vars });
       if (!r.needsJs) return { value: r.value.trim(), needsJs: false };
       // 只读 @js: 在隔离沙箱内求值；java.getElement 等映射到当前行已解析 DOM，禁网
       // 支持内联形式 tag.a.0@data-bid@js:...（r.jsPrefix 为前段选择器结果）与 @js: 前缀形式
       const prefix = r.jsPrefix !== undefined ? r.jsPrefix : String(expr).split(/@js:/i)[0].trim();
-      const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $: $d, root: $d.root(), vars: jsCtx.vars }).value : '';
+      const prior = prefix ? evaluateRule(prefix, rootHtml, baseUrl, { $, root: rootEl, vars: jsCtx.vars }).value : '';
       const js = await runRuleJs(r.jsCode, { html: rootHtml, baseUrl, result: prior, ...jsCtx });
       for (const ev of js.events || []) jsEvents.push({ field: `${branch}.js`, ...ev });
       if (!js.ok) fieldNeedsJs = true;
@@ -782,9 +783,11 @@ async function checkSourceImpl(source, opts = {}) {
           addLog('INFO', `HTTP ${resp.status} · ${block.reason}`, { status: 'failed', http_status: resp.status });
         } else {
         // Legado ruleBookInfo.init 可包含 @put:{...} 变量预取，须先于详情字段求值
+        let $detailDoc = null;
+        const detailDoc = () => ($detailDoc || ($detailDoc = loadDoc(resp.body)));
         const initExpr = pickRule(source.ruleBookInfo || {}, ['init']);
         if (initExpr) {
-          const ir = evaluateRule(initExpr, resp.body, resp.finalUrl, { vars });
+          const ir = evaluateRule(initExpr, resp.body, resp.finalUrl, { vars, getDoc: detailDoc });
           if (ir.needsJs) {
             sandboxEvents.push({ phase: 'INFO', kind: 'init_js_unsupported', reason: 'ruleBookInfo.init 含脚本，按客户端实测处理' });
           }
@@ -792,7 +795,7 @@ async function checkSourceImpl(source, opts = {}) {
         }
         const nameExpr = pickRule(source.ruleBookInfo || {}, ['name']);
         const info = await evalField(nameExpr, resp.body, resp.finalUrl, steps, 'info.name', { result: resp.body },
-          probeCtx({ outputHints: ['result', 'name'] }));
+          probeCtx({ outputHints: ['result', 'name'], getDoc: detailDoc }));
         // 未提供 ruleBookInfo.name 是可选字段缺失，不是详情链路失败（酷阅仅在有规则时校验）
         stage.info.status = info.status === 'skipped' ? 'passed' : info.status;
         stage.info.error_kind = info.status === 'skipped' ? null : (info.errorKind || null);
@@ -803,7 +806,7 @@ async function checkSourceImpl(source, opts = {}) {
         if (info.status === 'passed' && info.errorKind === 'JS_SANDBOX_NETWORK_BLOCKED') kuyueGroups.add('js失效');
         const tocExpr = pickRule(source.ruleBookInfo || {}, ['tocUrl']);
         if (tocExpr) {
-          const tr = evaluateRule(tocExpr, resp.body, resp.finalUrl, { vars });
+          const tr = evaluateRule(tocExpr, resp.body, resp.finalUrl, { vars, getDoc: detailDoc });
           if (tr.value) {
             book.tocUrl = new URL(tr.value.trim().split('\n')[0], resp.finalUrl).toString();
           } else if (tr.needsJs) {
@@ -852,6 +855,9 @@ async function checkSourceImpl(source, opts = {}) {
         let chapters = [];
         let tocNeedsJs = false;
         let jsonFirstChapterUrl = '';
+        // 目录页 DOM 按需解析一次，供 chapterList / chapterUrl / 首章提取复用（避免同页 3–6 次 cheerio.load）
+        let $tocDoc = null;
+        const tocDoc = () => ($tocDoc || ($tocDoc = loadDoc(resp.body)));
         if (isJsonToc && jsonPathExpr) {
           // JSON 目录接口（如晋江 chapterList API）：离线 JSONPath 解析章节数组
           try {
@@ -880,12 +886,12 @@ async function checkSourceImpl(source, opts = {}) {
             }
           } catch (_) {}
         } else {
-          const tr = evaluateRule(expr, resp.body, resp.finalUrl, { vars });
+          const tr = evaluateRule(expr, resp.body, resp.finalUrl, { vars, getDoc: tocDoc });
           const tocJs = expr.match(/<js>([\s\S]*?)<\/js>/i) || expr.match(/@js:([\s\S]*)$/i);
           if (tr.needsJs || tocJs) {
             // 脚本型 chapterList（如 `ol li a\n<js>...</js>`）：声明式结果作为 result 交给沙箱
             const prefix = String(expr).split(/<js>|@js:/i)[0].trim().replace(/^@css:/i, '');
-            const base = prefix ? evaluateRule(prefix, resp.body, resp.finalUrl, { vars }).value : '';
+            const base = prefix ? evaluateRule(prefix, resp.body, resp.finalUrl, { vars, getDoc: tocDoc }).value : '';
             const js = await runRuleJs(tr.needsJs ? tr.jsCode : tocJs[1],
               probeCtx({ html: resp.body, baseUrl: resp.finalUrl, result: base, vars: { src: resp.body }, outputHints: ['result', 'chapters', 'Json'] }));
             (js.events || []).forEach((e) => sandboxEvents.push({ phase: 'TOC', ...e }));
@@ -906,7 +912,7 @@ async function checkSourceImpl(source, opts = {}) {
           steps.push({ field: 'toc.chapterList', status: 'passed', hits: filtered.length, value: picked.map((x) => redact(x).slice(0, 60)).join(' | ') });
           addLog('TOC', `HTTP ${resp.status} · chapterList 命中 ${filtered.length} 章 → ${picked.map((x) => redact(x).slice(0, 40)).join(' | ')}`, { status: 'passed' });
           // 3) content: first chapter page (URL from chapter list or toc page)
-          const $toc = require('./rules').cheerio.load(resp.body);
+          const $toc = tocDoc();
           const firstRow = $toc('tr[itemprop~=chapter]').first();
           let firstLink = firstRow.find('a[href]').first();
           let firstHref = jsonFirstChapterUrl || firstLink.attr('href') || '';
@@ -922,14 +928,14 @@ async function checkSourceImpl(source, opts = {}) {
                 // 章节列表可能混有分组标题（如 <h2>专题</h2>），逐个尝试直到取到首章链接
                 for (const el of listSel.elements.toArray()) {
                   const $el = $toc(el);
-                  const valIn = evaluateRule(declarative, $toc.html($el), resp.finalUrl, { vars }).value;
+                  const valIn = evaluateRule(declarative, resp.body, resp.finalUrl, { vars, $: $toc, root: $el }).value;
                   const href = String(valIn || '').split('\n').map((x) => x.trim())
                     .find((x) => x && !/^(javascript:|#)/i.test(x)) || '';
                   if (href) { firstHref = href; firstTitle = $el.text().trim(); break; }
                 }
               }
               if (!firstHref) {
-                const val = evaluateRule(declarative, resp.body, resp.finalUrl, { vars }).value;
+                const val = evaluateRule(declarative, resp.body, resp.finalUrl, { vars, $: $toc }).value;
                 firstHref = val.split('\n').map((x) => x.trim()).find((x) => /^(\/\/|https?:\/\/|\/)/.test(x)) || '';
               }
             }
@@ -973,7 +979,9 @@ async function checkSourceImpl(source, opts = {}) {
             const contentExpr = pickRule(source.ruleContent || {}, ['content']);
             let contentJson;
             try { contentJson = JSON.parse(cr.body); } catch (_) { contentJson = undefined; }
-            const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl, { vars });
+            let $contentDoc = null;
+            const contentDoc = () => ($contentDoc || ($contentDoc = loadDoc(cr.body)));
+            const crr = evaluateRule(contentExpr, cr.body, cr.finalUrl, { vars, getDoc: contentDoc });
             if (crr.needsJs) {
               // `JSONPath 前缀 + @js:` 规则：先对 JSON 响应求值前缀，作为 result 交给脚本（如 chapter_img_list 换行串）
               let prefixResult = '';
@@ -984,7 +992,7 @@ async function checkSourceImpl(source, opts = {}) {
                     prefixResult = typeof pr.value === 'object' ? JSON.stringify(pr.value) : String(pr.value);
                   }
                 } else {
-                  prefixResult = evaluateRule(crr.jsPrefix, cr.body, cr.finalUrl, { vars }).value || '';
+                  prefixResult = evaluateRule(crr.jsPrefix, cr.body, cr.finalUrl, { vars, getDoc: contentDoc }).value || '';
                 }
               }
               const js = await runRuleJs(crr.jsCode, probeCtx({ html: cr.body, baseUrl: cr.finalUrl, result: prefixResult, json: contentJson, outputHints: ['result', 'Content', 'content'] }));

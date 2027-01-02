@@ -113,20 +113,83 @@ function optionList(col, items, filters, nowMs) {
 
 /** 一次性算出侧栏与各列筛选弹窗所需的全部计数，供前端直接消费。 */
 function computeFacets(items, filters, stats = {}, groupStats = {}, { nowMs = Date.now() } = {}) {
-  const total = filterItems(items, filters, { nowMs }).length;
-  const options = {
-    status: optionList('status', items, filters, nowMs),
-    group: optionList('group', items, filters, nowMs),
-    type: optionList('type', items, filters, nowMs),
-    auto: optionList('auto', items, filters, nowMs),
+  const f = normalizeFilters(filters);
+  const list = Array.isArray(items) ? items : [];
+  const baseFor = (col) => list.filter((x) =>
+    ['status', 'group', 'type', 'auto'].every((c) => c === col || matchCol(x, c, f[c], nowMs))
+    && matchSearch(x, f.search));
+
+  // 每列只做一次基础过滤 + 一次单遍计数，避免按每个选项重复 filter（原实现约 30 遍全量扫描）
+  const baseStatus = baseFor('status');
+  const statusCounts = new Map(STATUS_KEYS.map((k) => [k, 0]));
+  const inc = (k) => statusCounts.set(k, statusCounts.get(k) + 1);
+  for (const x of baseStatus) {
+    const tags = splitTags(x.group_name);
+    inc('all');
+    if (x.successful === true && !x.diagnostic) inc('success');
+    if (x.successful === true) inc('baseline');
+    if (x.success_basis === 'local_four_pass') inc('confirmed');
+    if (x.successful === true && Boolean(x.diagnostic)) inc('diagnostic');
+    if (x.successful !== true) inc('fail');
+    if (x.last_validated_at === null) inc('null');
+    const parsed = x.last_validated_at === null ? null : Date.parse(x.last_validated_at);
+    for (const days of [3, 7, 30]) {
+      if (x.last_validated_at === null || parsed < nowMs - days * DAY_MS) inc('due' + days);
+    }
+    if (tags.some((t) => t.startsWith('审核:'))) inc('audit');
+    if (!tags.some((t) => !t.startsWith('未通过:') && !t.startsWith('审核:'))) inc('ungrouped');
+  }
+  const statusOptions = STATUS_KEYS.map((key) => ({ key, label: key, count: statusCounts.get(key) }));
+
+  const tallyCol = (col, base) => {
+    const opts = distinctOptions(base, col, nowMs);
+    const counts = new Map();
+    for (const x of base) {
+      if (col === 'type') {
+        const k = String(x.type_label || '') || '__empty__';
+        counts.set(k, (counts.get(k) || 0) + 1);
+        continue;
+      }
+      const tags = splitTags(x.group_name);
+      if (col === 'group' && !userTags(x).length) {
+        counts.set('__empty__', (counts.get('__empty__') || 0) + 1);
+        continue;
+      }
+      const seen = new Set();
+      for (const t of tags) {
+        if (seen.has(t)) continue;
+        seen.add(t);
+        counts.set(t, (counts.get(t) || 0) + 1);
+      }
+    }
+    return [
+      { key: 'all', label: '全部', count: base.length },
+      ...opts.map((o) => ({ ...o, count: counts.get(o.key) || 0 })),
+    ];
   };
+
+  const options = {
+    status: statusOptions,
+    group: tallyCol('group', baseFor('group')),
+    type: tallyCol('type', baseFor('type')),
+    auto: tallyCol('auto', baseFor('auto')),
+  };
+  const total = f.status === 'all'
+    ? baseStatus.length
+    : baseStatus.filter((x) => matchCol(x, 'status', f.status, nowMs)).length;
+  let due3 = 0;
+  let audit = 0;
+  for (const x of list) {
+    if (x.last_validated_at === null || Date.parse(x.last_validated_at) < nowMs - 3 * DAY_MS) due3 += 1;
+    if (splitTags(x.group_name).some((t) => t.startsWith('审核:'))) audit += 1;
+  }
   const quick = {
-    all: stats.total ?? items.length,
+    all: stats.total ?? list.length,
     success: (stats.successful ?? 0) - (stats.successful_diagnostic ?? 0),
     confirmed: stats.successful_local ?? 0,
     diagnostic: stats.successful_diagnostic ?? 0,
-    due3: items.filter((x) => isDue(x, 3, nowMs)).length,
-    audit: items.filter((x) => splitTags(x.group_name).some((t) => t.startsWith('审核:'))).length,
+    due3,
+    audit,
     ungrouped: groupStats.ungrouped ?? 0,
   };
   return { filtered_total: total, options, quick };

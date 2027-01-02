@@ -24,6 +24,8 @@ const SANDBOX_GID = 65534;
 // P0-3：真实语料 jsLib 最大 1.42 MB（番茄小说），提高 payload 上限以容纳并给出精确诊断，
 // 不静默截断；同步提高堆上限，CPU/墙钟/输出/文件描述符限制保持不变。
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
+// 与 sandboxWorker.js 的 LRU 容量保持一致；父进程镜像 worker 侧访问顺序以判断 hash 是否仍命中
+const JSLIB_CACHE_MAX = 4;
 const MAX_OUTPUT_BYTES = 512 * 1024;
 const MEMORY_MB = 256;
 
@@ -275,7 +277,7 @@ function spawnResidentWorker() {
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(canDropPrivileges ? { uid: SANDBOX_UID, gid: SANDBOX_GID } : {}),
   });
-  const worker = { child, pending: new Map(), buffer: '', stderr: '', closed: false, canDropPrivileges, diagnostics, idleTimer: null, seq: 0, killReason: null, jsLibHashes: new Set() };
+  const worker = { child, pending: new Map(), buffer: '', stderr: '', closed: false, canDropPrivileges, diagnostics, idleTimer: null, seq: 0, killReason: null, jsLibHashes: new Map() };
   resident.total += 1;
   resident.all.add(worker);
   child.stdout.setEncoding('utf-8');
@@ -398,8 +400,11 @@ function releaseWorker(worker) {
 async function runResident(payload, timeoutMs) {
   const worker = await acquireWorker();
   if (!worker) return null;
-  const id = String(++worker.seq) + '-' + crypto.randomBytes(4).toString('hex');
-  const raw = await new Promise((resolve) => {
+  const jsLibHash = payload && typeof payload.jsLib === 'string' && payload.jsLib
+    ? crypto.createHash('sha1').update(payload.jsLib).digest('hex')
+    : null;
+  const sendOnce = () => new Promise((resolve) => {
+    const id = String(++worker.seq) + '-' + crypto.randomBytes(4).toString('hex');
     const timer = setTimeout(() => {
       worker.pending.delete(id);
       worker.killReason = 'timeout';
@@ -409,22 +414,38 @@ async function runResident(payload, timeoutMs) {
     worker.pending.set(id, { resolve, timer });
     // jsLib 按内容 hash 在常驻 worker 侧缓存：同一 worker 只需首次传输（1.4MB），后续仅传 hash
     let outgoing = payload;
-    if (payload && typeof payload.jsLib === 'string' && payload.jsLib) {
-      const jsLibHash = crypto.createHash('sha1').update(payload.jsLib).digest('hex');
-      if (worker.jsLibHashes.has(jsLibHash)) {
+    let sentFullJsLib = false;
+    if (jsLibHash) {
+      const hit = worker.jsLibHashes.has(jsLibHash);
+      if (hit) {
+        // 镜像 worker 侧 LRU：命中后移到队尾
+        worker.jsLibHashes.delete(jsLibHash);
+        worker.jsLibHashes.set(jsLibHash, true);
         outgoing = { ...payload, jsLib: undefined, jsLibHash };
       } else {
-        worker.jsLibHashes.add(jsLibHash);
         outgoing = { ...payload, jsLibHash };
+        sentFullJsLib = true;
       }
     }
-    try { worker.child.stdin.write(JSON.stringify({ id, payload: outgoing }) + '\n'); }
-    catch (e) {
+    try {
+      worker.child.stdin.write(JSON.stringify({ id, payload: outgoing }) + '\n');
+      if (sentFullJsLib) {
+        worker.jsLibHashes.set(jsLibHash, true);
+        while (worker.jsLibHashes.size > JSLIB_CACHE_MAX) worker.jsLibHashes.delete(worker.jsLibHashes.keys().next().value);
+      }
+    } catch (e) {
+      if (sentFullJsLib) worker.jsLibHashes.delete(jsLibHash);
       clearTimeout(timer);
       worker.pending.delete(id);
       resolve({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '隔离进程写入失败: ' + String(e.message || e).slice(0, 120) }], errorKind: 'JS_SANDBOX_ISOLATION_ERROR' });
     }
   });
+  let raw = await sendOnce();
+  // worker 侧缓存缺失（LRU 不同步/进程刚重启）时重发完整 jsLib 重试一次，保证脚本环境一致
+  if (raw && raw.jsLibMiss === true && jsLibHash && !worker.closed) {
+    worker.jsLibHashes.delete(jsLibHash);
+    raw = await sendOnce();
+  }
   const timedOut = raw && raw.__timeout === true;
   const out = finalizeResidentResult(worker, raw);
   if (timedOut) out.isolation.timedOut = true;

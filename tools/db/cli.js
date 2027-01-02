@@ -141,7 +141,10 @@ async function main() {
     }
     if (cmd === 'dedupe') {
       const threshold = Math.max(0.5, Math.min(1, Number(arg('threshold', 0.86))));
-      const result = detectDuplicates(store.list().map((r) => ({ ...brief(r), source: r.source })), { threshold });
+      const result = detectDuplicates(
+        store.listForFilter({ sort: 'manual', summary: true, withSource: true }).map((r) => ({ ...brief(r), source: r.source })),
+        { threshold },
+      );
       const groups = arg('include-preserved') ? result.groups : result.groups.filter((g) => !g.preserved_collision);
       console.log(JSON.stringify({ threshold, groups, summary: {
         total_groups: groups.length,
@@ -171,7 +174,7 @@ async function main() {
       if (!file) throw new Error('用法：merge-client --file <客户端导出.json> [--group-only] [--dry-run]');
       const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
       const sources = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.sources) ? parsed.sources : [parsed]);
-      const plan = planClientMerge(sources, store.list(), { groupOnly: process.argv.includes('--group-only') });
+      const plan = planClientMerge(sources, store.listLite(), { groupOnly: process.argv.includes('--group-only') });
       const dryRun = process.argv.includes('--dry-run');
       const sourceLabel = 'client:' + path.basename(file);
       const applied = dryRun ? null : store.applyClientValidation(plan.entries, { source: sourceLabel });

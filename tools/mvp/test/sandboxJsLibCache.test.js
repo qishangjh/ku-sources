@@ -24,3 +24,19 @@ test('常驻 worker 切换不同 jsLib 时结果不串', async () => {
   assert.equal(b.value, 'B1');
   assert.equal(a2.value, 'A2');
 });
+
+test('常驻 worker 超过缓存容量淘汰后复用旧 jsLib 仍正确（父/子 LRU 同步）', async () => {
+  const base = { scriptProbe: false, source: {}, baseUrl: 'https://x/', key: 'k', page: 1, result: 'r' };
+  const lib = (tag) => `function tag(n){return '${tag}'+n}`;
+  for (const tag of ['A', 'B', 'C', 'D', 'E', 'F']) {
+    const r = await runJsAsync('tag(1)', { ...base, jsLib: lib(tag) });
+    assert.equal(r.ok, true, `jsLib ${tag} 应执行成功`);
+    assert.equal(r.value, tag + '1');
+  }
+  // 最早进入缓存的 A/B 已被 LRU 淘汰：再次请求必须重新下发完整 jsLib，不能静默在缺失环境下执行
+  for (const tag of ['A', 'B', 'C', 'F']) {
+    const r = await runJsAsync('tag(2)', { ...base, jsLib: lib(tag) });
+    assert.equal(r.ok, true, `复用 jsLib ${tag} 应执行成功`);
+    assert.equal(r.value, tag + '2');
+  }
+});

@@ -591,14 +591,22 @@ const LIB_CACHE_MAX = 200;
 function memoLibrary(store, key, compute) {
   const ver = typeof store.dataVersion === 'function' ? store.dataVersion() : null;
   if (ver === null) return compute();
-  let cache = libCaches.get(store);
-  if (!cache) { cache = new Map(); libCaches.set(store, cache); }
-  const fullKey = ver + '|' + key;
-  if (cache.has(fullKey)) return cache.get(fullKey);
+  let entry = libCaches.get(store);
+  if (!entry) { entry = { version: ver, map: new Map() }; libCaches.set(store, entry); }
+  // 版本递增后旧版本条目不再可达：整表清空，避免每次写入都遗留一份全量 brief 缓存（内存随写次数线性增长）
+  if (entry.version !== ver) { entry.map.clear(); entry.version = ver; }
+  const cache = entry.map;
+  if (cache.has(key)) return cache.get(key);
   const value = compute();
   if (cache.size >= LIB_CACHE_MAX) cache.delete(cache.keys().next().value);
-  cache.set(fullKey, value);
+  cache.set(key, value);
   return value;
+}
+
+/** 仅测试/诊断用：当前 store 对应的记忆化缓存条目数。 */
+function memoCacheSize(store) {
+  const entry = libCaches.get(store);
+  return entry ? entry.map.size : 0;
 }
 
 function createApp(store, opts = {}) {
@@ -806,8 +814,9 @@ async function dispatch(req, res, app, ctx) {
         const filterKey = `${days}|${scope}|${sort}|${JSON.stringify(filters)}`;
         const matched = memoLibrary(store, `lib|matched|${filterKey}`, () => filterItems(scoped, filters));
         const meta = memoLibrary(store, `lib|meta|${filterKey}`, () => {
-          const stats = store.stats(days);
-          const groups = store.groupStats();
+          // stats/groups 只依赖数据版本与 days，不随筛选条件变化：单独缓存，切换筛选时不重复统计
+          const stats = memoLibrary(store, `lib|stats|${days}`, () => store.stats(days));
+          const groups = memoLibrary(store, 'lib|groups', () => store.groupStats());
           const facets = computeFacets(scoped, filters, stats, groups);
           return { stats, groups, facets };
         });
@@ -1193,7 +1202,7 @@ async function dispatch(req, res, app, ctx) {
       try { sources = JSON.parse(sources); } catch (_) { throw badRequest('客户端书源不是合法 JSON', 'INVALID_JSON'); }
     }
     if (!Array.isArray(sources) || !sources.length) throw badRequest('请提供客户端导出的书源 JSON 数组');
-    const plan = planClientMerge(sources, store.list(), { groupOnly: body.groupOnly === true });
+    const plan = planClientMerge(sources, store.listLite(), { groupOnly: body.groupOnly === true });
     return sendOk(res, ctx, {
       summary: plan.summary,
       entries: plan.entries.slice(0, 100),
@@ -1420,7 +1429,10 @@ async function dispatch(req, res, app, ctx) {
   if (pathname === '/api/library/dedupe') {
     const threshold = Math.max(0.5, Math.min(1, Number(body.threshold) || 0.86));
     const includePreserved = body.include_preserved === true;
-    const result = detectDuplicates(store.list().map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
+    const result = detectDuplicates(
+      store.listForFilter({ sort: 'manual', summary: true, withSource: true }).map((row) => ({ ...briefItem(row), source: row.source })),
+      { threshold },
+    );
     const groups = includePreserved ? result.groups : result.groups.filter((g) => !g.preserved_collision);
     return sendOk(res, ctx, {
       threshold, include_preserved: includePreserved, groups,
@@ -1459,7 +1471,8 @@ async function dispatch(req, res, app, ctx) {
   if (pathname === '/api/library/reorder') {
     if (body.ordered_ids !== undefined && !Array.isArray(body.ordered_ids)) throw badRequest('ordered_ids 必须是数组');
     const rep = store.reorder(body.ordered_ids || []);
-    return sendOk(res, ctx, { ...rep, items: store.list().map(briefItem) });
+    // 前端保存顺序后会自行 refreshLib()，无需回传全量书源 brief（避免 1.4MB 响应与全表读取）
+    return sendOk(res, ctx, rep);
   }
 
   if (pathname === '/api/library/update') {
@@ -1482,7 +1495,7 @@ async function dispatch(req, res, app, ctx) {
       input = { name: body.name || '', url: String(body.url), type: body.type };
     }
     if (!input || !input.url) throw badRequest('缺少 source 或 url');
-    const rows = store.list().filter((r) => r.id !== excludeId);
+    const rows = store.listForFilter({ sort: 'manual', summary: true, withSource: true }).filter((r) => r.id !== excludeId);
     const matches = findSimilar(input, rows.map((row) => ({ ...briefItem(row), source: row.source })), { threshold });
     return sendOk(res, ctx, {
       total: matches.length, threshold,
@@ -1734,4 +1747,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createServer, createApp, ApiError, makeLogMd, failGroupLabel, briefItem, createManualSessionStore, MANUAL_SESSION_TTL_MS };
+module.exports = { createServer, createApp, ApiError, makeLogMd, failGroupLabel, briefItem, createManualSessionStore, MANUAL_SESSION_TTL_MS, memoCacheSize };

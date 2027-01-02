@@ -387,7 +387,7 @@ function selectElements(expr, html, baseUrl, opts = {}) {
   const raw = String(expr || '').trim();
   if (!raw) return { $: loadDoc(html), elements: null, needsJs: false, jsCode: null, hits: 0 };
   if (isScriptRule(raw)) return { $: loadDoc(html), elements: null, needsJs: true, jsCode: extractJs(raw), hits: 0 };
-  const $ = opts.$ || loadDoc(html);
+  const $ = opts.$ || (typeof opts.getDoc === 'function' ? opts.getDoc() : loadDoc(html));
   const vars = opts.vars || null;
   const put = splitPutRule(raw);
   if (put.putBody && vars) applyPutMap(put.putBody, { $, root: opts.root || $.root(), html, baseUrl, vars, json: opts.json });
@@ -414,7 +414,7 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
   if (!raw) return { value: '', hits: 0, needsJs: false, jsCode: null, error: null };
   const vars = opts.vars || null;
   const put = splitPutRule(raw);
-  const putEntries = put.putBody && vars ? applyPutMap(put.putBody, { $: opts.$ || loadDoc(html), root: opts.root, html, baseUrl, vars, json: opts.json }) : [];
+  const putEntries = put.putBody && vars ? applyPutMap(put.putBody, { $: opts.$ || (typeof opts.getDoc === 'function' ? opts.getDoc() : loadDoc(html)), root: opts.root, html, baseUrl, vars, json: opts.json }) : [];
   if (put.putBody) raw = put.main;
   if (!raw) return { value: '', hits: putEntries.length ? 1 : 0, needsJs: false, jsCode: null, error: null };
   if (isScriptRule(raw)) {
@@ -431,7 +431,7 @@ function evaluateRule(expr, html, baseUrl, opts = {}) {
     }
     return { value: '', hits: 0, needsJs: false, jsCode: null, error: null };
   }
-  const $ = opts.$ || loadDoc(html);
+  const $ = opts.$ || (typeof opts.getDoc === 'function' ? opts.getDoc() : loadDoc(html));
   const root = opts.root || $.root();
   const fallbackParts = splitTop(stripReplace(raw), '||');
   let lastErr = null;

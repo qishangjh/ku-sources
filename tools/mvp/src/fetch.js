@@ -41,17 +41,33 @@ function isBrowserChallenge(resp) {
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+function activeSocketCount(agent) {
+  const sockets = agent && agent.sockets;
+  if (!sockets) return 0;
+  let n = 0;
+  for (const k of Object.keys(sockets)) n += sockets[k].length;
+  return n;
+}
+
 function agentForHost(pinned) {
   const key = `${pinned.url.protocol}//${pinned.url.host}`;
   let agent = hostAgents.get(key);
-  if (agent) return agent;
+  if (agent) {
+    // LRU：命中后移到队尾，保证淘汰的是最久未使用的 host
+    hostAgents.delete(key);
+    hostAgents.set(key, agent);
+    return agent;
+  }
   const AgentCtor = pinned.url.protocol === 'https:' ? https.Agent : http.Agent;
   agent = new AgentCtor({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1, keepAliveMsecs: 30000 });
   if (hostAgents.size >= MAX_HOST_AGENTS) {
-    const oldest = hostAgents.keys().next().value;
-    const oldAgent = hostAgents.get(oldest);
-    hostAgents.delete(oldest);
-    try { oldAgent.destroy(); } catch (_) {}
+    // 跳过仍有在途连接的 agent，避免掐断正在进行的请求；全忙时允许暂时超出上限（受并发数约束）
+    for (const [k, oldAgent] of hostAgents) {
+      if (activeSocketCount(oldAgent) > 0) continue;
+      hostAgents.delete(k);
+      try { oldAgent.destroy(); } catch (_) {}
+      if (hostAgents.size < MAX_HOST_AGENTS) break;
+    }
   }
   hostAgents.set(key, agent);
   return agent;

@@ -346,3 +346,82 @@ test('listForFilter summary 模式与完整解析的关键 report 字段一致',
     assert.equal(brief.all_four_pass, full.all_four_pass);
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('listLite 轻量投影与 summary+source 不读取大文本列', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-lite-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('lite-a', '轻量书源A'), origin: 'test', notes: '备注' });
+    const lite = store.listLite();
+    const row = lite.find((x) => x.id === a.id);
+    assert.ok(row);
+    assert.equal(row.name, '轻量书源A');
+    assert.equal(row.identity_key, a.identity_key);
+    assert.equal(row.source, undefined, '默认不解析 source_json');
+    assert.equal(row.log_md, undefined);
+    assert.equal(row.prompt_md, undefined);
+    assert.equal(row.result, undefined);
+    const withSource = store.listLite({ withSource: true }).find((x) => x.id === a.id);
+    assert.equal(withSource.source.bookSourceName, '轻量书源A');
+
+    const summarySrc = store.listForFilter({ sort: 'manual', summary: true, withSource: true }).find((x) => x.id === a.id);
+    assert.equal(summarySrc.source.bookSourceName, '轻量书源A');
+    assert.equal(summarySrc.log_md, undefined);
+    assert.equal(summarySrc.prompt_md, undefined);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('SQL 优化回归：子集重排不重写未命中行、分组名含 LIKE 通配符可重命名、批量删除计数正确', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-sqlopt-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('so-a', '优化A'), origin: 'test' });
+    const b = store.upsert({ source: sample('so-b', '优化B'), origin: 'test' });
+    const c = store.upsert({ source: sample('so-c', '优化C'), origin: 'test' });
+    const d = store.upsert({ source: sample('so-d', '优化D'), origin: 'test' });
+    // 制造带间隔的历史 sort_order，验证子集重排只改动命中行
+    const setOrder = store.db.prepare('UPDATE book_sources SET sort_order=? WHERE id=?');
+    [[a, 10], [b, 20], [c, 30], [d, 40]].forEach(([r, o]) => setOrder.run(o, r.id));
+    store.reorder([d.id, a.id, c.id]);
+    assert.deepEqual(store.list().map((r) => r.id), [d.id, b.id, a.id, c.id]);
+    const orders = new Map(store.db.prepare('SELECT id, sort_order FROM book_sources').all().map((r) => [r.id, r.sort_order]));
+    assert.equal(orders.get(b.id), 20, '未命中的行 sort_order 不应被重写');
+    assert.deepEqual([orders.get(d.id), orders.get(a.id), orders.get(c.id)], [10, 30, 40]);
+
+    // 分组名含 % / _ 时 LIKE 预筛需要正确转义
+    store.updateGroup(a.id, '100%_组');
+    const renamed = store.renameGroup('100%_组', '纯数字组');
+    assert.equal(renamed.renamed, 1);
+    assert.equal(store.get(a.id).group_name, '纯数字组');
+    assert.equal(store.get(b.id).group_name, '', '其他行不应被 LIKE 通配符误伤');
+
+    // 批量删除一条 SQL 完成并返回准确条数
+    assert.equal(store.delete([b.id, c.id], { skipBackup: true }), 2);
+    assert.equal(store.stats().total, 2);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('stats 成功口径拆解（本地/客户端/诊断基线/无报告基线）与 SQL 提取结果一致', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-stats-sql-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const local = store.upsert({ source: sample('st-local', '本地通过'), origin: 'test' });
+    const client = store.upsert({ source: sample('st-client', '客户端通过'), origin: 'test' });
+    const diag = store.upsert({ source: sample('st-diag', '诊断基线'), origin: 'test' });
+    const base = store.upsert({ source: sample('st-base', '无报告基线'), origin: 'test' });
+    store.recordValidation(local.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    store.recordValidation(client.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: false, source: 'client:test.json' });
+    store.recordValidation(diag.id, { verdict: 'valid', disposition: 'ENABLE', all_four_pass: true });
+    store.db.prepare("UPDATE book_sources SET report_json=? WHERE id=?").run(JSON.stringify({ verdict: 'invalid', disposition: 'REVIEW' }), diag.id);
+    store.db.prepare("UPDATE book_sources SET last_validated_at='2026-01-01T00:00:00.000Z', last_validated_at_ms=?, disposition='ENABLE', verdict='valid', report_json=NULL WHERE id=?").run(Date.parse('2026-01-01T00:00:00.000Z'), base.id);
+
+    const s = store.stats();
+    assert.equal(s.total, 4);
+    assert.equal(s.successful, 4);
+    assert.equal(s.successful_local, 1);
+    assert.equal(s.successful_client, 1);
+    assert.equal(s.successful_diagnostic, 1);
+    assert.equal(s.successful_baseline, 1);
+    assert.equal(s.successful_local + s.successful_client + s.successful_baseline + s.successful_diagnostic, s.successful);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

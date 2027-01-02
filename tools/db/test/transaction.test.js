@@ -78,24 +78,19 @@ test('事务原子性：批量打标签 / 客户端校验合并 / 批量导入�
     assert.equal(store.groupStats().groups.some((g) => g.name === '新分组'), false, '失败回滚不应留下空分组');
 
     // 客户端校验合并：第二条写入前失败 → 第一条也回滚
-    const origGet = store.get.bind(store);
-    store.get = (id) => {
-      if (Number(id) === b.id || (store._failOnB && Number(id) === b.id)) throw new Error('simulated-client-failure');
-      return origGet(id);
-    };
-    // 用包装计数：第一次 get(a) 正常，get(b) 抛错
+    const origLoadClientRow = store._loadClientRow.bind(store);
     let getCalls = 0;
-    store.get = (id) => {
+    store._loadClientRow = (id, cache) => {
       getCalls += 1;
       if (Number(id) === b.id) throw new Error('simulated-client-failure');
-      return origGet(id);
+      return origLoadClientRow(id, cache);
     };
     try {
       assert.throws(() => store.applyClientValidation([
         { id: a.id, ok: true, failGroups: [] },
         { id: b.id, ok: false, failGroups: ['网站失效'] },
       ], { skipBackup: true }), /simulated-client-failure/);
-    } finally { store.get = origGet; }
+    } finally { store._loadClientRow = origLoadClientRow; }
     assert.equal(store.get(a.id).last_validated_at, null);
     assert.equal(store.get(b.id).group_name, '');
 
