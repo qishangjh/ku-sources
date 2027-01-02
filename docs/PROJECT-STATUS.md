@@ -247,3 +247,11 @@
 - 数据清理：54 条旧基线（legacy/diagnostic）按最近一次校验结果降级（`needs_client_test` 15 / `unknown` 35 / `rule_mismatch` 4）；53 条「搜索失败仍通过」的本地成功源按新口径在线复测并写回（`rule_mismatch` 26、`unknown` 15、`needs_client_test` 1、搜索恢复 `valid` 11）。成功 **554 → 458**（local 161 / client 297 / diagnostic 0），总数 1768 不变；种子库由运行库 `VACUUM INTO` 重建。
 - 同步 Web 测试断言（458 / 161 / diagnostic 0 / 导出 458）与 README 统计；`npm test` **261/261**、Python **54/54**。
 - 备份：运行库 `/workspace/backups/runtime-db-strict-20270102T030850Z/`。
+
+## 2027-01-02 · 客户端标签清理与性能优化（keep-alive / 沙箱常驻 worker / API 记忆化）
+
+- 客户端标签清理：297 条 `client:bookSource.json` 客户端标签成功源全部按当前引擎重新在线校验并写回（85 `valid/ENABLE` 转本地实测成功、51 `rule_mismatch`、74 `needs_client_test`、87 `unknown`），`successful_client` 归零；成功 **458 → 246**（local 246 / client 0 / diagnostic 0），种子库由运行库 `VACUUM INTO` 重建。备份 `/workspace/backups/runtime-db-clientclean-20270102T031622Z/`。
+- 礼貌层 keep-alive：`fetch.js` 按 host 复用 `http.Agent`/`https.Agent`（`keepAlive:true, maxSockets:1`），同域多请求不再重复 TCP/TLS 握手；新增连接复用测试（同 host 两次请求仅 1 次 connection）。
+- 沙箱常驻 worker：`sandboxWorker.js` 支持 `--resident` NDJSON 协议，`sandboxProcess.js` 异步求值改为常驻低权限 worker 池（默认 4，最多 8，空闲 60s 回收，超时/资源超限杀进程重建，SIGXCPU/SIGKILL 归类 `JS_SANDBOX_TIMEOUT`，OOM/SIGABRT 归类 `JS_SANDBOX_RESOURCE_LIMIT`），每次求值仍新建 vm context。
+- API 记忆化与信封瘦身：`store` 新增写事务提交即递增的 `dataVersion()`；`/api/library` 分页/筛选、`/ids`、`/options`、`/groups`、`/stats` 按版本号记忆化（上限 200 条）；`/api/v1` 只返回统一信封，不再复制 data 顶层旧版字段（旧 `/api` 保持兼容）。
+- 测试：`npm test` **263/263**（MVP 172 + DB 36 + Web 55）、Python **54/54**；同步 README 统计与测试断言。
