@@ -232,7 +232,7 @@ function runInIsolatedProcessAsyncOnce(payload, timeoutMs = 8000) {
  * 常驻低权限 worker 池：校验会话内复用同一批隔离进程，避免每次脚本求值都支付 node 启动开销。
  * 每个 worker 仍以 nobody + 最小 env + 权限模型运行，每次求值在 worker 内新建 vm context。
  */
-const RESIDENT_MAX = Math.max(1, Math.min(8, Number(process.env.KU_SANDBOX_WORKERS) || 4));
+const RESIDENT_MAX = Math.max(1, Math.min(16, Number(process.env.KU_SANDBOX_WORKERS) || 8));
 const RESIDENT_IDLE_TTL_MS = 60 * 1000;
 const resident = { idle: [], waiters: [], total: 0, all: new Set() };
 
@@ -275,7 +275,7 @@ function spawnResidentWorker() {
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(canDropPrivileges ? { uid: SANDBOX_UID, gid: SANDBOX_GID } : {}),
   });
-  const worker = { child, pending: new Map(), buffer: '', stderr: '', closed: false, canDropPrivileges, diagnostics, idleTimer: null, seq: 0, killReason: null };
+  const worker = { child, pending: new Map(), buffer: '', stderr: '', closed: false, canDropPrivileges, diagnostics, idleTimer: null, seq: 0, killReason: null, jsLibHashes: new Set() };
   resident.total += 1;
   resident.all.add(worker);
   child.stdout.setEncoding('utf-8');
@@ -407,7 +407,18 @@ async function runResident(payload, timeoutMs) {
       resolve({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '隔离进程执行超时/资源超限' }], errorKind: 'JS_SANDBOX_TIMEOUT', __timeout: true });
     }, Math.max(1000, timeoutMs + 1500));
     worker.pending.set(id, { resolve, timer });
-    try { worker.child.stdin.write(JSON.stringify({ id, payload }) + '\n'); }
+    // jsLib 按内容 hash 在常驻 worker 侧缓存：同一 worker 只需首次传输（1.4MB），后续仅传 hash
+    let outgoing = payload;
+    if (payload && typeof payload.jsLib === 'string' && payload.jsLib) {
+      const jsLibHash = crypto.createHash('sha1').update(payload.jsLib).digest('hex');
+      if (worker.jsLibHashes.has(jsLibHash)) {
+        outgoing = { ...payload, jsLib: undefined, jsLibHash };
+      } else {
+        worker.jsLibHashes.add(jsLibHash);
+        outgoing = { ...payload, jsLibHash };
+      }
+    }
+    try { worker.child.stdin.write(JSON.stringify({ id, payload: outgoing }) + '\n'); }
     catch (e) {
       clearTimeout(timer);
       worker.pending.delete(id);

@@ -799,20 +799,25 @@ async function dispatch(req, res, app, ctx) {
       if (hasPage) {
         const pageSize = Math.max(1, Math.min(500, Number(url.searchParams.get('pageSize')) || 50));
         const pageRaw = url.searchParams.get('page') || '';
-        const cacheKey = `lib|page|${days}|${scope}|${sort}|${JSON.stringify(filters)}|${pageRaw}|${pageSize}`;
-        const data = memoLibrary(store, cacheKey, () => {
-          const scoped = applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days);
-          const matched = filterItems(scoped, filters);
-          const total = matched.length;
-          const pages = Math.max(1, Math.ceil(total / pageSize));
-          const page = Math.min(Math.max(1, Number(pageRaw) || 1), pages);
-          const items = matched.slice((page - 1) * pageSize, page * pageSize);
+        // 缓存键不含 page：按 scope/days/sort/filters 缓存全量过滤结果，翻页只切片，避免每翻一页全量重算
+        const scoped = memoLibrary(store, `lib|scoped|${days}|${scope}|${sort}`, () => (
+          applyLegacyScope(store.listForFilter({ sort, summary: true }).map(briefItem), scope, days)
+        ));
+        const filterKey = `${days}|${scope}|${sort}|${JSON.stringify(filters)}`;
+        const matched = memoLibrary(store, `lib|matched|${filterKey}`, () => filterItems(scoped, filters));
+        const meta = memoLibrary(store, `lib|meta|${filterKey}`, () => {
           const stats = store.stats(days);
           const groups = store.groupStats();
           const facets = computeFacets(scoped, filters, stats, groups);
-          return { items, stats, groups, facets, pagination: { page, page_size: pageSize, total, pages } };
+          return { stats, groups, facets };
         });
-        return sendOk(res, ctx, data, { meta: { pagination: data.pagination } });
+        const total = matched.length;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const page = Math.min(Math.max(1, Number(pageRaw) || 1), pages);
+        const items = matched.slice((page - 1) * pageSize, page * pageSize);
+        const pagination = { page, page_size: pageSize, total, pages };
+        const data = { items, stats: meta.stats, groups: meta.groups, facets: meta.facets, pagination };
+        return sendOk(res, ctx, data, { meta: { pagination } });
       }
       const data = memoLibrary(store, `lib|all|${days}|${scope}|${sort}|${JSON.stringify(filters)}`, () => ({
         items: store.list({ scope, days, search: filters.search, sort }).map(briefItem),
@@ -823,15 +828,16 @@ async function dispatch(req, res, app, ctx) {
     }
     if (pathname === '/api/library/ids') {
       const { days, scope, sort, filters } = parseLibraryQuery(url);
-      const data = memoLibrary(store, `ids|${days}|${scope}|${sort}|${JSON.stringify(filters)}`, () => {
-        const matched = filterItems(applyLegacyScope(store.listForFilter({ sort }).map(briefItem), scope, days), filters);
-        return { ids: matched.map((x) => x.id), total: matched.length };
-      });
-      return sendOk(res, ctx, data);
+      const scoped = memoLibrary(store, `lib|scoped|${days}|${scope}|${sort}`, () => (
+        applyLegacyScope(store.listForFilter({ sort, summary: true }).map(briefItem), scope, days)
+      ));
+      const filterKey = `${days}|${scope}|${sort}|${JSON.stringify(filters)}`;
+      const matched = memoLibrary(store, `lib|matched|${filterKey}`, () => filterItems(scoped, filters));
+      return sendOk(res, ctx, { ids: matched.map((x) => x.id), total: matched.length });
     }
     if (pathname === '/api/library/options') {
       const data = memoLibrary(store, 'options', () => ({
-        items: store.listForFilter({ sort: 'manual' }).map((x) => ({
+        items: store.listForFilter({ sort: 'manual', summary: true }).map((x) => ({
           id: x.id, name: x.name, url: x.url,
           successful: x.last_validated_at !== null && x.disposition === 'ENABLE' && x.verdict === 'valid',
         })),

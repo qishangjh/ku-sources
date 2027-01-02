@@ -65,6 +65,7 @@ async function runOnce() {
 
 function runResident() {
   let buffer = '';
+  const jsLibCache = new Map();
   process.stdin.setEncoding('utf-8');
   process.stdin.on('data', (chunk) => {
     buffer += chunk;
@@ -85,6 +86,15 @@ function runResident() {
         continue;
       }
       const payload = req && req.payload && typeof req.payload === 'object' ? req.payload : {};
+      // 同一常驻 worker 复用已传输的 jsLib：仅首次带完整内容，后续按 hash 取缓存
+      if (payload.jsLibHash) {
+        if (typeof payload.jsLib === 'string' && payload.jsLib) {
+          if (jsLibCache.size >= 4) jsLibCache.clear();
+          jsLibCache.set(payload.jsLibHash, payload.jsLib);
+        } else if (jsLibCache.has(payload.jsLibHash)) {
+          payload.jsLib = jsLibCache.get(payload.jsLibHash);
+        }
+      }
       process.stdout.write(JSON.stringify({ id, result: runPayload(payload) }) + '\n');
     }
   });

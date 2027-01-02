@@ -579,18 +579,63 @@ class LibraryStore {
   }
 
   /** 轻量全量投影：排除 source_json / log_md / prompt_md，供服务端筛选与分面计算，避免无谓的解析与传输。 */
-  listForFilter({ sort = 'manual' } = {}) {
+  listForFilter({ sort = 'manual', summary = false } = {}) {
     this._ensureOpen();
     const orderBy = SORT_MODES[sort] || SORT_MODES.manual;
+    if (!summary) {
+      const sql = `SELECT id, name, url, type, group_name, identity_key, origin, notes, template,
+        created_at, updated_at, last_checked_at, last_validated_at, last_validated_at_ms,
+        verdict, disposition, all_four_pass, report_json
+        FROM book_sources ORDER BY ${orderBy}`;
+      return this.db.prepare(sql).all().map((r) => {
+        const { report_json, ...rest } = r;
+        return {
+          ...rest,
+          result: report_json ? JSON.parse(report_json) : null,
+          all_four_pass: r.all_four_pass === null ? null : Boolean(r.all_four_pass),
+        };
+      });
+    }
+    // 摘要模式：列表/筛选/统计只需 report 的关键字段，用 SQLite json_extract 提取，
+    // 避免对 1768 条全量 JSON.parse 大 report_json（steps/log/evidence 等）。
     const sql = `SELECT id, name, url, type, group_name, identity_key, origin, notes, template,
       created_at, updated_at, last_checked_at, last_validated_at, last_validated_at_ms,
-      verdict, disposition, all_four_pass, report_json
+      verdict, disposition, all_four_pass,
+      CASE WHEN report_json IS NULL OR report_json = '' THEN 0 ELSE 1 END AS has_report,
+      json_extract(report_json, '$.verdict') AS r_verdict,
+      json_extract(report_json, '$.disposition') AS r_disposition,
+      json_extract(report_json, '$.error_kind') AS r_error_kind,
+      json_extract(report_json, '$.checked_at') AS r_checked_at,
+      json_extract(report_json, '$.baseline_protected') AS r_baseline_protected,
+      json_extract(report_json, '$.baseline_note') AS r_baseline_note,
+      json_extract(report_json, '$.source') AS r_source,
+      json_extract(report_json, '$.all_four_pass') AS r_all_four_pass,
+      json_extract(report_json, '$.failed_stages') AS r_failed_stages,
+      json_extract(report_json, '$.kuyue_groups') AS r_kuyue_groups,
+      json_extract(report_json, '$.stage_matrix') AS r_stage_matrix
       FROM book_sources ORDER BY ${orderBy}`;
+    const safeJson = (text) => { try { return text ? JSON.parse(text) : null; } catch (_) { return null; } };
+    const truthy = (v) => v === 1 || v === true || v === '1';
     return this.db.prepare(sql).all().map((r) => {
-      const { report_json, ...rest } = r;
+      const {
+        has_report, r_verdict, r_disposition, r_error_kind, r_checked_at, r_baseline_protected,
+        r_baseline_note, r_source, r_all_four_pass, r_failed_stages, r_kuyue_groups, r_stage_matrix, ...rest
+      } = r;
       return {
         ...rest,
-        result: report_json ? JSON.parse(report_json) : null,
+        result: has_report ? {
+          verdict: r_verdict ?? null,
+          disposition: r_disposition ?? null,
+          error_kind: r_error_kind ?? null,
+          checked_at: r_checked_at ?? null,
+          baseline_protected: r_baseline_protected === null ? undefined : truthy(r_baseline_protected),
+          baseline_note: r_baseline_note ?? null,
+          source: r_source ?? null,
+          all_four_pass: truthy(r_all_four_pass),
+          failed_stages: safeJson(r_failed_stages),
+          kuyue_groups: safeJson(r_kuyue_groups),
+          stage_matrix: safeJson(r_stage_matrix) || {},
+        } : null,
         all_four_pass: r.all_four_pass === null ? null : Boolean(r.all_four_pass),
       };
     });

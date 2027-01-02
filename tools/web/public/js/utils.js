@@ -69,12 +69,18 @@ export function fmtShort(s) { return s ? localStamp(s).slice(5, 16) : '—'; }
 
 export async function api(path, body, method) {
   const m = method || (body === undefined ? 'GET' : 'POST');
-  const resp = await fetch(path, m === 'GET' || m === 'DELETE' ? { method: m } : {
+  // 统一走 /api/v1：只返回统一信封（业务数据在 data.data），不再复制顶层旧字段，响应约减半
+  const url = path.startsWith('/api/') ? '/api/v1/' + path.slice('/api/'.length) : path;
+  const resp = await fetch(url, m === 'GET' || m === 'DELETE' ? { method: m } : {
     method: m, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}),
   });
-  const data = await resp.json();
-  if (!resp.ok || (data.code !== undefined && data.code !== 0)) throw new Error(data.message || ('HTTP ' + resp.status));
-  return data;
+  const envelope = await resp.json();
+  if (!resp.ok || (envelope.code !== undefined && envelope.code !== 0)) throw new Error(envelope.message || ('HTTP ' + resp.status));
+  // 解包统一信封：payload 在 envelope.data；旧格式（无 success 标记）保持整包兼容
+  if (envelope && typeof envelope === 'object' && envelope.success === true && 'data' in envelope) {
+    return envelope.data === undefined ? null : envelope.data;
+  }
+  return envelope;
 }
 
 export function download(name, text) {

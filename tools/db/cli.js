@@ -113,7 +113,7 @@ async function main() {
           : store.list();
       if (!rows.length) { console.log(JSON.stringify({ scope, total: 0, results: [] }, null, 2)); return 0; }
       const timeoutMs = Number(arg('timeout', 10000));
-      const workers = Math.max(1, Math.min(10, Number(arg('workers', 4))));
+      const workers = Math.max(1, Math.min(24, Number(arg('workers', 4))));
       const scriptProbe = process.argv.includes('--script-probe');
       const results = await mapWithConcurrency(rows, workers, async (row) => {
         try { return await validateOne(store, row, timeoutMs, true, scriptProbe); }
