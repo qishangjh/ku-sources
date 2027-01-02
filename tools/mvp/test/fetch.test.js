@@ -129,3 +129,21 @@ test('同域锁在请求结束后释放且不残留 hostLocks 条目', async (t)
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(__debugHostLocks().locks, 0, '请求结束后 hostLocks 不应残留条目');
 });
+
+test('同 host 顺序请求复用 keep-alive 连接（不再每次重新握手）', async (t) => {
+  let connections = 0;
+  const body = '<html></html>';
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': String(Buffer.byteLength(body)) });
+    res.end(body);
+  });
+  server.on('connection', () => { connections += 1; });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const r1 = await httpGet(url, { timeoutMs: 5000 });
+  const r2 = await httpGet(url, { timeoutMs: 5000 });
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, true);
+  assert.equal(connections, 1, '同 host 两次请求应复用同一条 keep-alive 连接');
+});

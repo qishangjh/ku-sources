@@ -14,6 +14,9 @@ const { resolvePinnedUrl, makePinnedLookup, redactUrl } = require('./urlGuard');
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 const DEFAULT_ACCEPT = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8';
 const hostLocks = new Map();
+// 按 host 复用 keep-alive 连接（同域仍 maxSockets=1）：一条源多次请求不再每次重新 TCP/TLS 握手
+const hostAgents = new Map();
+const MAX_HOST_AGENTS = 200;
 const hostLast = new Map();
 const HOST_LAST_TTL_MS = 10 * 60 * 1000;
 const MIN_HOST_INTERVAL_MS = 1000;
@@ -37,6 +40,22 @@ function isBrowserChallenge(resp) {
 }
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+function agentForHost(pinned) {
+  const key = `${pinned.url.protocol}//${pinned.url.host}`;
+  let agent = hostAgents.get(key);
+  if (agent) return agent;
+  const AgentCtor = pinned.url.protocol === 'https:' ? https.Agent : http.Agent;
+  agent = new AgentCtor({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1, keepAliveMsecs: 30000 });
+  if (hostAgents.size >= MAX_HOST_AGENTS) {
+    const oldest = hostAgents.keys().next().value;
+    const oldAgent = hostAgents.get(oldest);
+    hostAgents.delete(oldest);
+    try { oldAgent.destroy(); } catch (_) {}
+  }
+  hostAgents.set(key, agent);
+  return agent;
+}
 
 function pruneHostLast(now) {
   if (hostLast.size <= 500) return;
@@ -195,7 +214,7 @@ function singleRequest(pinned, { method, headers, body, maxBytes, signal }) {
       headers: reqHeaders,
       lookup: makePinnedLookup(pinned),
       ...(isHttps ? { servername: pinned.hostname } : {}),
-      agent: false,
+      agent: agentForHost(pinned),
     });
     let settled = false;
     const onAbort = () => {
@@ -337,4 +356,4 @@ function httpGet(url, opts = {}) {
   return httpRequest(url, { ...opts, method: 'GET' });
 }
 
-module.exports = { httpGet, httpRequest, decodeBuffer, isBrowserChallenge, MIN_HOST_INTERVAL_MS, MAX_BYTES, __debugHostLocks: () => ({ locks: hostLocks.size, last: hostLast.size }) };
+module.exports = { httpGet, httpRequest, decodeBuffer, isBrowserChallenge, MIN_HOST_INTERVAL_MS, MAX_BYTES, __debugHostLocks: () => ({ locks: hostLocks.size, last: hostLast.size, agents: hostAgents.size }), __destroyAgents: () => { for (const a of hostAgents.values()) { try { a.destroy(); } catch (_) {} } hostAgents.clear(); } };

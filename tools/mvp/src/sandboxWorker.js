@@ -4,12 +4,46 @@
  * 仅从 stdin 读取 JSON payload（不接收 argv/宿主环境变量），调用 jsRuntimeCore 求值，
  * 网络仅经 makeSyncHttp → scriptHttpWorker（统一 urlGuard 策略）。
  * 输出严格限定为 { ok, value, events, errorKind, sharedVars }。
+ *
+ * 支持两种模式：
+ *  - 单次模式（默认）：stdin 读全量 payload → 求值一次 → 输出结果后退出；
+ *  - 常驻模式（`--resident`）：按 NDJSON 行读取 `{id,payload}`，逐条求值并输出 `{id,result}`，
+ *    供校验会话复用进程，避免每次脚本求值都支付 node 启动开销（每次求值仍新建 vm context）。
  */
 const { runJsCore, makeSyncHttp, DEFAULT_PROBE_TIMEOUT_MS } = require('./jsRuntimeCore');
 
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
 
-async function main() {
+function buildCtx(payload) {
+  const timeoutMs = Math.min(15000, Math.max(1000, Number(payload.timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS));
+  return {
+    ...payload,
+    timeoutMs,
+    sharedVars: payload.sharedVars && typeof payload.sharedVars === 'object' ? { ...payload.sharedVars } : Object.create(null),
+    syncHttp: payload.scriptProbe === true ? makeSyncHttp() : undefined,
+  };
+}
+
+function runPayload(payload) {
+  try {
+    const r = runJsCore(payload.code, buildCtx(payload));
+    return {
+      ok: r.ok === true,
+      value: String(r.value ?? '').slice(0, 64 * 1024),
+      events: Array.isArray(r.events) ? r.events.slice(0, 100) : [],
+      errorKind: r.errorKind || null,
+      sharedVars: r.sharedVars && typeof r.sharedVars === 'object' ? r.sharedVars : undefined,
+    };
+  } catch (e) {
+    return {
+      ok: false, value: '',
+      events: [{ kind: 'sandbox_error', reason: '沙箱执行异常: ' + String((e && e.message) || e).slice(0, 160) }],
+      errorKind: 'JS_SANDBOX_ERROR',
+    };
+  }
+}
+
+async function runOnce() {
   const chunks = [];
   let size = 0;
   for await (const chunk of process.stdin) {
@@ -26,21 +60,37 @@ async function main() {
     process.stdout.write(JSON.stringify({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '沙箱输入 JSON 非法' }], errorKind: 'JS_SANDBOX_ERROR' }));
     return;
   }
-  const timeoutMs = Math.min(15000, Math.max(1000, Number(payload.timeoutMs) || DEFAULT_PROBE_TIMEOUT_MS));
-  const ctx = {
-    ...payload,
-    timeoutMs,
-    sharedVars: payload.sharedVars && typeof payload.sharedVars === 'object' ? { ...payload.sharedVars } : Object.create(null),
-    syncHttp: payload.scriptProbe === true ? makeSyncHttp() : undefined,
-  };
-  const r = runJsCore(payload.code, ctx);
-  process.stdout.write(JSON.stringify({
-    ok: r.ok === true,
-    value: String(r.value ?? '').slice(0, 64 * 1024),
-    events: Array.isArray(r.events) ? r.events.slice(0, 100) : [],
-    errorKind: r.errorKind || null,
-    sharedVars: r.sharedVars && typeof r.sharedVars === 'object' ? r.sharedVars : undefined,
-  }));
+  process.stdout.write(JSON.stringify(runPayload(payload)));
 }
 
-main();
+function runResident() {
+  let buffer = '';
+  process.stdin.setEncoding('utf-8');
+  process.stdin.on('data', (chunk) => {
+    buffer += chunk;
+    let idx;
+    while ((idx = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 1);
+      if (!line.trim()) continue;
+      let req;
+      try { req = JSON.parse(line); }
+      catch (_) {
+        process.stdout.write(JSON.stringify({ id: null, result: { ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '沙箱输入 JSON 非法' }], errorKind: 'JS_SANDBOX_ERROR' } }) + '\n');
+        continue;
+      }
+      const id = req && req.id !== undefined ? req.id : null;
+      if (Buffer.byteLength(line) > MAX_PAYLOAD_BYTES) {
+        process.stdout.write(JSON.stringify({ id, result: { ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '沙箱输入过大' }], errorKind: 'JS_SANDBOX_PAYLOAD_LIMIT' } }) + '\n');
+        continue;
+      }
+      const payload = req && req.payload && typeof req.payload === 'object' ? req.payload : {};
+      process.stdout.write(JSON.stringify({ id, result: runPayload(payload) }) + '\n');
+    }
+  });
+  process.stdin.on('end', () => process.exit(0));
+  process.stdin.resume();
+}
+
+if (process.argv.includes('--resident')) runResident();
+else runOnce();

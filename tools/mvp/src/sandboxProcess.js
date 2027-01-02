@@ -186,8 +186,8 @@ function interpretResult(r, canDropPrivileges, diagnostics) {
   }
 }
 
-/** 非阻塞异步版本的隔离进程调用，供 checkSource 使用，避免阻塞 Web 事件循环。 */
-function runInIsolatedProcessAsync(payload, timeoutMs = 8000) {
+/** 一次性异步隔离进程（常驻池不可用时的回退路径）。 */
+function runInIsolatedProcessAsyncOnce(payload, timeoutMs = 8000) {
   const diagnostics = [];
   const input = JSON.stringify(payload || {});
   if (Buffer.byteLength(input) > MAX_PAYLOAD_BYTES) {
@@ -227,5 +227,201 @@ function runInIsolatedProcessAsync(payload, timeoutMs = 8000) {
     child.stdin.end(input);
   });
 }
+
+/**
+ * 常驻低权限 worker 池：校验会话内复用同一批隔离进程，避免每次脚本求值都支付 node 启动开销。
+ * 每个 worker 仍以 nobody + 最小 env + 权限模型运行，每次求值在 worker 内新建 vm context。
+ */
+const RESIDENT_MAX = Math.max(1, Math.min(8, Number(process.env.KU_SANDBOX_WORKERS) || 4));
+const RESIDENT_IDLE_TTL_MS = 60 * 1000;
+const resident = { idle: [], waiters: [], total: 0, all: new Set() };
+
+function residentIsolation(worker) {
+  const degradationReasons = worker.diagnostics.filter((d) => d !== 'windows_no_setuid');
+  return {
+    isolated: true,
+    uid: worker.canDropPrivileges ? SANDBOX_UID : (typeof process.getuid === 'function' ? process.getuid() : null),
+    degraded: degradationReasons.length > 0,
+    reasons: worker.diagnostics.slice(),
+    timedOut: false,
+    killedByResourceLimit: false,
+  };
+}
+
+function finalizeResidentResult(worker, raw) {
+  const out = raw && typeof raw === 'object' ? raw : {};
+  const events = Array.isArray(out.events) ? out.events.slice() : [];
+  const isolation = residentIsolation(worker);
+  const platformOnlyDegraded = IS_WIN && worker.diagnostics.length === 1 && worker.diagnostics[0] === 'windows_no_setuid';
+  if (isolation.degraded && !platformOnlyDegraded) events.push({ kind: 'sandbox_isolation_degraded', reasons: isolation.reasons });
+  return {
+    ok: out.ok === true,
+    value: out.value ?? '',
+    events,
+    errorKind: out.errorKind || (out.ok ? null : 'JS_SANDBOX_ERROR'),
+    isolation,
+    sharedVars: out.sharedVars,
+  };
+}
+
+function spawnResidentWorker() {
+  const { command, args, nodeBin } = buildCommand({}, 1000);
+  const canDropPrivileges = typeof process.getuid === 'function' && process.getuid() === 0 && worldExecutable(nodeBin);
+  const diagnostics = [];
+  if (!canDropPrivileges) diagnostics.push(IS_WIN ? 'windows_no_setuid' : (process.getuid?.() === 0 ? 'node_binary_not_world_executable' : 'not_root_no_setuid'));
+  const child = spawn(command, [...args, '--resident'], {
+    cwd: prepareCwd(),
+    env: sandboxEnv(),
+    stdio: ['pipe', 'pipe', 'pipe'],
+    ...(canDropPrivileges ? { uid: SANDBOX_UID, gid: SANDBOX_GID } : {}),
+  });
+  const worker = { child, pending: new Map(), buffer: '', stderr: '', closed: false, canDropPrivileges, diagnostics, idleTimer: null, seq: 0, killReason: null };
+  resident.total += 1;
+  resident.all.add(worker);
+  child.stdout.setEncoding('utf-8');
+  child.stderr.setEncoding('utf-8');
+  child.stderr.on('data', (d) => { if (worker.stderr.length < 4096) worker.stderr += d; });
+  child.stdin.on('error', () => {});
+  child.stdout.on('data', (chunk) => {
+    worker.buffer += chunk;
+    let idx;
+    while ((idx = worker.buffer.indexOf('\n')) >= 0) {
+      const line = worker.buffer.slice(0, idx);
+      worker.buffer = worker.buffer.slice(idx + 1);
+      if (!line.trim()) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch (_) { continue; }
+      const p = worker.pending.get(msg.id);
+      if (!p) continue;
+      worker.pending.delete(msg.id);
+      clearTimeout(p.timer);
+      p.resolve(msg.result || {});
+    }
+  });
+  const onGone = (info = {}) => {
+    if (worker.closed) return;
+    worker.closed = true;
+    if (worker.idleTimer) { clearTimeout(worker.idleTimer); worker.idleTimer = null; }
+    const i = resident.idle.indexOf(worker);
+    if (i >= 0) resident.idle.splice(i, 1);
+    resident.all.delete(worker);
+    resident.total = Math.max(0, resident.total - 1);
+    const code = info.code ?? null;
+    const signal = info.signal ?? null;
+    let errorKind = 'JS_SANDBOX_ISOLATION_ERROR';
+    let reason = '隔离进程异常终止';
+    if (worker.killReason === 'timeout' || signal === 'SIGXCPU' || code === 137
+        || ((signal === 'SIGKILL' || signal === 'SIGTERM') && worker.killReason !== 'idle')) {
+      errorKind = 'JS_SANDBOX_TIMEOUT';
+      reason = '隔离进程执行超时/资源超限';
+    } else if (code === 134 || signal === 'SIGABRT' || /out of memory|heap limit|SIGXCPU|Aborted/i.test(worker.stderr)) {
+      errorKind = 'JS_SANDBOX_RESOURCE_LIMIT';
+      reason = '隔离进程资源超限';
+    } else if (info.err) {
+      reason = '隔离进程错误: ' + info.err.message;
+    } else if (signal || code !== null) {
+      reason = '隔离进程异常终止: ' + (signal || code);
+    }
+    for (const [, p] of worker.pending) {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason }], errorKind });
+    }
+    worker.pending.clear();
+    drainWaiters();
+  };
+  child.on('error', (e) => onGone({ err: e }));
+  child.on('close', (code, signal) => onGone({ code, signal }));
+  return worker;
+}
+
+function takeIdleWorker() {
+  const w = resident.idle.pop();
+  if (w && w.idleTimer) { clearTimeout(w.idleTimer); w.idleTimer = null; }
+  return w;
+}
+
+function drainWaiters() {
+  while (resident.waiters.length) {
+    let w = takeIdleWorker();
+    if (!w && resident.total < RESIDENT_MAX) {
+      try { w = spawnResidentWorker(); } catch (_) { w = null; }
+    }
+    if (!w) break;
+    const resolve = resident.waiters.shift();
+    resolve(w);
+  }
+}
+
+function acquireWorker() {
+  return new Promise((resolve) => {
+    let w = takeIdleWorker();
+    if (!w && resident.total < RESIDENT_MAX) {
+      try { w = spawnResidentWorker(); } catch (_) { w = null; }
+    }
+    if (w) return resolve(w);
+    if (resident.waiters.length >= 64) return resolve(null);
+    resident.waiters.push(resolve);
+    drainWaiters();
+  });
+}
+
+function releaseWorker(worker) {
+  if (!worker || worker.closed) return;
+  if (resident.waiters.length) {
+    const resolve = resident.waiters.shift();
+    resolve(worker);
+    return;
+  }
+  worker.idleTimer = setTimeout(() => {
+    worker.idleTimer = null;
+    worker.killReason = 'idle';
+    try { worker.child.kill('SIGKILL'); } catch (_) {}
+  }, RESIDENT_IDLE_TTL_MS);
+  if (worker.idleTimer.unref) worker.idleTimer.unref();
+  resident.idle.push(worker);
+}
+
+async function runResident(payload, timeoutMs) {
+  const worker = await acquireWorker();
+  if (!worker) return null;
+  const id = String(++worker.seq) + '-' + crypto.randomBytes(4).toString('hex');
+  const raw = await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      worker.pending.delete(id);
+      worker.killReason = 'timeout';
+      try { worker.child.kill('SIGKILL'); } catch (_) {}
+      resolve({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '隔离进程执行超时/资源超限' }], errorKind: 'JS_SANDBOX_TIMEOUT', __timeout: true });
+    }, Math.max(1000, timeoutMs + 1500));
+    worker.pending.set(id, { resolve, timer });
+    try { worker.child.stdin.write(JSON.stringify({ id, payload }) + '\n'); }
+    catch (e) {
+      clearTimeout(timer);
+      worker.pending.delete(id);
+      resolve({ ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '隔离进程写入失败: ' + String(e.message || e).slice(0, 120) }], errorKind: 'JS_SANDBOX_ISOLATION_ERROR' });
+    }
+  });
+  const timedOut = raw && raw.__timeout === true;
+  const out = finalizeResidentResult(worker, raw);
+  if (timedOut) out.isolation.timedOut = true;
+  if (!worker.closed && !timedOut) releaseWorker(worker);
+  return out;
+}
+
+/** 非阻塞异步隔离调用：优先复用常驻 worker 池，池不可用时回退一次性隔离进程。 */
+async function runInIsolatedProcessAsync(payload, timeoutMs = 8000) {
+  const input = JSON.stringify(payload || {});
+  if (Buffer.byteLength(input) > MAX_PAYLOAD_BYTES) {
+    return { ok: false, value: '', events: [{ kind: 'sandbox_error', reason: '脚本输入超过大小上限' }], errorKind: 'JS_SANDBOX_PAYLOAD_LIMIT', isolation: { isolated: true, degraded: true, reasons: ['payload_too_large'] } };
+  }
+  const residentResult = await runResident(payload, timeoutMs);
+  if (residentResult) return residentResult;
+  return runInIsolatedProcessAsyncOnce(payload, timeoutMs);
+}
+
+process.on('exit', () => {
+  for (const w of resident.all) {
+    try { w.child.kill('SIGKILL'); } catch (_) {}
+  }
+});
 
 module.exports = { runInIsolatedProcess, runInIsolatedProcessAsync, lowPrivilegeNode, SANDBOX_UID, SANDBOX_GID, MAX_OUTPUT_BYTES };
