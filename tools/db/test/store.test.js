@@ -321,3 +321,28 @@ test('S0 确定性校验失败不得被成功基线保护豁免', () => {
     assert.notEqual(rep.item.disposition, 'ENABLE');
   } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('listForFilter summary 模式与完整解析的关键 report 字段一致', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'booksource-summary-'));
+  const store = new LibraryStore(path.join(tmp, 'library.sqlite'));
+  try {
+    const a = store.upsert({ source: sample('sum-a', '摘要模式书源A'), origin: 'test' });
+    const report = {
+      verdict: 'rule_mismatch', disposition: 'QUARANTINE', error_kind: 'PARTIAL_CHAIN', all_four_pass: false,
+      failed_stages: ['search'], kuyue_groups: ['搜索失效'],
+      stage_matrix: { search: { status: 'failed' }, info: { status: 'passed' } },
+      steps: [{ field: 'x' }], log: [{ message: 'big' }], evidence: [{ url: 'https://e.com' }],
+      checked_at: '2027-01-02T00:00:00.000Z',
+    };
+    store.recordValidation(a.id, report, { failGroup: '搜索失效', preserveSuccess: false });
+    const full = store.listForFilter({ sort: 'manual' }).find((x) => x.id === a.id);
+    const brief = store.listForFilter({ sort: 'manual', summary: true }).find((x) => x.id === a.id);
+    for (const key of ['verdict', 'disposition', 'error_kind', 'all_four_pass', 'failed_stages', 'kuyue_groups', 'baseline_protected', 'checked_at']) {
+      assert.deepEqual(brief.result[key], full.result[key], `result.${key} 应一致`);
+    }
+    assert.equal(brief.result.stage_matrix.search.status, 'failed');
+    assert.equal(brief.result.steps, undefined, '摘要模式不携带 steps/log/evidence 大字段');
+    assert.equal(brief.verdict, full.verdict);
+    assert.equal(brief.all_four_pass, full.all_four_pass);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
+});

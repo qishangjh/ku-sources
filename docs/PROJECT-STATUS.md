@@ -286,3 +286,16 @@
 
 - 新增 `docs/REPAIR-NOTES.md`：沉淀修复标准流程、引擎口径经验（checkKeyWord、空结果判定时机、搜索严格口径、JSONPath/模板/尾表达式、礼貌层与性能）、站点案例库（飞卢/番茄/起点/看漫画/表格站/编码/域名迁移等）、常见坑与排查技巧、未修清单与引擎/工具链迭代建议、修复检查清单。
 - README 目录说明补充 `REPAIR-NOTES.md` 入口。
+
+## 2027-01-02 · 效率优化二轮（列表缓存/摘要解析/v1 前端/jsLib 缓存/并发上限）
+
+- **Web/DB 读路径**：
+  - `/api/library` 分页缓存键去掉 `page`，按 `scope/days/sort/filters` 缓存 scoped 与 matched 全量结果，翻页只切片；筛选变化复用 scoped 缓存（实测翻页 100ms → 4ms，筛选切换 24–52ms）。
+  - `store.listForFilter({ summary: true })`：SQLite `json_extract` 提取 report 摘要字段（verdict/disposition/error_kind/all_four_pass/failed_stages/kuyue_groups/baseline_protected/stage_matrix 等），不再对 1768 条全量 `JSON.parse` 大 `report_json`；`/api/library` 分页、`/ids`、`/options` 使用摘要模式。
+  - `/api/library/ids` 与分页共享 `matched` 缓存。
+  - 前端 `utils.js` 的 `api()` 统一走 `/api/v1` 并解包统一信封（响应 110KB → 55KB），旧 `/api` 保持兼容。
+- **校验/沙箱**：
+  - 常驻沙箱 worker 按 sha1 hash 缓存 jsLib：同一 worker 仅首次传输（1.4MB），后续只传 hash；实测含 1.4MB jsLib 脚本求值 26ms → 5.4ms/次。
+  - 常驻 worker 池默认 4 → 8（上限 16，`KU_SANDBOX_WORKERS` 可覆盖）。
+  - CLI `validate --workers` 上限 10 → 24（跨域源批量校验可继续提速）。
+- **测试**：新增 `sandboxJsLibCache.test.js` 2 项、`store.test.js` 摘要一致性 1 项、`serverPagination.test.js` 分页缓存与前端 v1 断言 2 项；`npm test` **271/271**（MVP 177 + DB 37 + Web 57）、Python **54/54**。

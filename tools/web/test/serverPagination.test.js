@@ -210,3 +210,24 @@ test('数据版本号记忆化：重复查询命中缓存，写操作提交后�
   assert.ok(String(row.group_name || '').includes('缓存失效验证组'), '写后查询应反映最新数据（缓存已失效）');
   store.updateGroup(firstId, '');
 });
+
+test('分页缓存：翻页复用过滤结果且数据正确，筛选变化复用 scoped 结果', async () => {
+  const p1 = await get('/api/library?page=1&pageSize=50&sort=id');
+  const p2 = await get('/api/library?page=2&pageSize=50&sort=id');
+  assert.equal(p2.json.data.items.length, 50);
+  assert.equal(p2.json.data.pagination.page, 2);
+  assert.equal(p2.json.data.pagination.total, p1.json.data.pagination.total);
+  // 两页 id 不重叠
+  const ids1 = new Set(p1.json.data.items.map((x) => x.id));
+  assert.ok(p2.json.data.items.every((x) => !ids1.has(x.id)), '翻页结果不应与上一页重复');
+  // 筛选切换后 total 变化但 items 符合筛选
+  const f = await get('/api/library?page=1&pageSize=50&sort=id&status=baseline');
+  assert.ok(f.json.data.items.every((x) => x.successful === true));
+  assert.ok(f.json.data.pagination.total <= p1.json.data.pagination.total);
+});
+
+test('前端 api() 统一走 /api/v1 并解包统一信封', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'utils.js'), 'utf8');
+  assert.match(src, /\/api\/v1\//);
+  assert.match(src, /envelope\.data/);
+});
