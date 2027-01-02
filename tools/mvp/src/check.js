@@ -553,8 +553,12 @@ async function checkSourceImpl(source, opts = {}) {
     addLog('SEARCH', sp.error, { status: 'skipped' });
   }
   if (!sp.disabled && !sp.error && !searchAborted) {
-    for (let ki = 0; ki < PROBE_KEYS.length; ki++) {
-      const key = PROBE_KEYS[ki];
+    // 对齐客户端：ruleSearch.checkKeyWord 是源作者声明的校验关键词，优先作为首个探测词
+    const checkKeyword = String(((source.ruleSearch || {}).checkKeyWord) || '').trim();
+    const probeKeys = checkKeyword && checkKeyword !== '-' && !PROBE_KEYS.includes(checkKeyword)
+      ? [checkKeyword, ...PROBE_KEYS] : PROBE_KEYS;
+    for (let ki = 0; ki < probeKeys.length; ki++) {
+      const key = probeKeys[ki];
       const parsed = parseSearchUrl(searchExpr, baseUrl, key);
       if (parsed.error) {
         stage.search = { status: 'not_applicable', error_kind: null, latency_ms: 0, reason: parsed.error };
@@ -592,13 +596,9 @@ async function checkSourceImpl(source, opts = {}) {
         const isJsonResponse = /json/i.test(resp.contentType || '') || /^[\s]*[\[{]/.test(resp.body || '');
         const isJsonPathRule = looksLikeJsonPathRule((source.ruleSearch || {}).bookList)
           || /<js>|@js:/i.test(String((source.ruleSearch || {}).bookList || '').split('||')[0]);
-        const searchBlock = detectAntiCrawl(resp, { isSearch: true });
-        if (searchBlock && searchBlock.kind === 'EMPTY_SEARCH_RESULT') {
-          stage.search = { status: 'failed', error_kind: 'EMPTY_SEARCH_RESULT', latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
-          addLog('SEARCH', `探测词「${key}」${searchBlock.reason}`, { status: 'failed' });
-          if (ki + 1 < PROBE_KEYS.length) continue;
-          break;
-        }
+        // 空结果判定放到列表解析失败之后：结果页侧栏/推荐位常含「没有找到」等文案，
+        // 若在解析前判定会把有结果的页面误判为空结果。
+        const searchBlock = detectAntiCrawl(resp, { isSearch: false });
         if (searchBlock) {
           stage.search = { status: 'failed', error_kind: searchBlock.kind, latency_ms: stage.search.latency_ms, reason: searchBlock.reason };
           kuyueGroups.add(/403|429|RATE_LIMITED|CF_CHALLENGE|ANTI_CRAWL/i.test(searchBlock.kind) ? '反爬拦截' : '网站失效');
@@ -632,7 +632,7 @@ async function checkSourceImpl(source, opts = {}) {
         if (br.status === 'failed' || !br.book) {
           stage.search = { status: 'failed', error_kind: 'CSS_TOKEN_MISS', latency_ms: stage.search.latency_ms, reason: 'ruleSearch.bookList 未命中' };
           // 空结果页/空 JSON 换词复核，避免把「无搜索结果」误判为「搜索失效」
-          if (looksLikeEmptySearch(resp) && ki + 1 < PROBE_KEYS.length) {
+          if (looksLikeEmptySearch(resp) && ki + 1 < probeKeys.length) {
             addLog('SEARCH', `探测词「${key}」未命中且响应为空结果，换词复核`, { status: 'failed' });
             continue;
           }
